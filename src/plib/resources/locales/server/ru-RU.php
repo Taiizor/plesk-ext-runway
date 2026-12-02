@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'Показать последние строки журнала приложения или развёртывания: --logs <домен> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Список сохранённых релизов для домена: --releases <домен> [-json]',
     'cli.commands.rollback' => 'Откатить домен на сохранённый релиз и дождаться результата: --rollback <домен> <релиз> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'Выполнить ограниченную разовую команду в среде приложения: --task <домен> -cmd=<команда> [-timeout=N] [-json]',
 ];

@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'Az alkalmazás vagy telepítés legutóbbi naplósorainak megjelenítése: --logs <domain> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'A domain megőrzött kiadásainak listázása: --releases <domain> [-json]',
     'cli.commands.rollback' => 'A domain visszaállítása egy megőrzött kiadásra és az eredmény megvárása: --rollback <domain> <kiadás> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'Korlátozott egyszeri parancs futtatása az alkalmazás környezetében: --task <domain> -cmd=<parancs> [-timeout=N] [-json]',
 ];

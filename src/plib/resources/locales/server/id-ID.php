@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'Tampilkan baris log aplikasi atau penerapan terbaru: --logs <domain> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Daftar rilis yang disimpan untuk suatu domain: --releases <domain> [-json]',
     'cli.commands.rollback' => 'Kembalikan domain ke rilis tersimpan dan tunggu hasilnya: --rollback <domain> <rilis> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'Jalankan perintah satu kali terbatas di lingkungan aplikasi: --task <domain> -cmd=<perintah> [-timeout=N] [-json]',
 ];

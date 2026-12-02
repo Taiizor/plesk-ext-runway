@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => '显示最近的应用或部署日志行：--logs <域名> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => '列出域名保留的发布版本：--releases <域名> [-json]',
     'cli.commands.rollback' => '将域名回滚到保留的版本并等待结果：--rollback <域名> <版本> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => '在应用环境中运行受限的一次性命令：--task <域名> -cmd=<命令> [-timeout=N] [-json]',
 ];

@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'Mostra les darreres línies de registre de l\'aplicació o desplegament: --logs <domini> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Llista les versions conservades per a un domini: --releases <domini> [-json]',
     'cli.commands.rollback' => 'Reverteix un domini a una versió conservada i espera el resultat: --rollback <domini> <versió> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'Executa una ordre puntual acotada en l\'entorn de l\'aplicació: --task <domini> -cmd=<ordre> [-timeout=N] [-json]',
 ];

@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'Hiển thị các dòng nhật ký ứng dụng hoặc triển khai gần đây: --logs <tên-miền> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Liệt kê các bản phát hành được giữ lại cho tên miền: --releases <tên-miền> [-json]',
     'cli.commands.rollback' => 'Khôi phục tên miền về một bản phát hành được giữ lại và chờ kết quả: --rollback <tên-miền> <bản-phát-hành> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'Chạy một lệnh dùng một lần có giới hạn trong môi trường ứng dụng: --task <tên-miền> -cmd=<lệnh> [-timeout=N] [-json]',
 ];

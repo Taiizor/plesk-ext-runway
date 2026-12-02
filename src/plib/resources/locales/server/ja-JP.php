@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'アプリケーションまたはデプロイログの最新行を表示: --logs <ドメイン> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'ドメインの保存済みリリース一覧を表示: --releases <ドメイン> [-json]',
     'cli.commands.rollback' => 'ドメインを保存済みリリースにロールバックして結果を待機: --rollback <ドメイン> <リリース> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'アプリケーション環境で制限付きの単発コマンドを実行: --task <ドメイン> -cmd=<コマンド> [-timeout=N] [-json]',
 ];

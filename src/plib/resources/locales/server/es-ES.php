@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'Muestra las líneas recientes del registro de aplicación o despliegue: --logs <dominio> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Lista las versiones conservadas de un dominio: --releases <dominio> [-json]',
     'cli.commands.rollback' => 'Revierte un dominio a una versión conservada y espera el resultado: --rollback <dominio> <versión> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'Ejecuta un comando puntual acotado en el entorno de la aplicación: --task <dominio> -cmd=<comando> [-timeout=N] [-json]',
 ];

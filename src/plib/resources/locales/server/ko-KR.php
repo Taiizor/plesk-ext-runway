@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => '최근 애플리케이션 또는 배포 로그 줄 표시: --logs <도메인> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => '도메인의 보존된 릴리스 목록 표시: --releases <도메인> [-json]',
     'cli.commands.rollback' => '도메인을 보존된 릴리스로 롤백하고 결과 대기: --rollback <도메인> <릴리스> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => '애플리케이션 환경에서 제한된 일회성 명령을 실행합니다: --task <도메인> -cmd=<명령> [-timeout=N] [-json]',
 ];

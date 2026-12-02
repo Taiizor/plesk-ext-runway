@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'Afișează liniile recente ale jurnalului aplicației sau implementării: --logs <domeniu> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Listează versiunile păstrate pentru un domeniu: --releases <domeniu> [-json]',
     'cli.commands.rollback' => 'Revine cu un domeniu la o versiune păstrată și așteaptă rezultatul: --rollback <domeniu> <versiune> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'Rulează o comandă punctuală limitată în mediul aplicației: --task <domeniu> -cmd=<comandă> [-timeout=N] [-json]',
 ];

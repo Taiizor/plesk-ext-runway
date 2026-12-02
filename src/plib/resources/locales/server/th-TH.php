@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'แสดงบรรทัดบันทึกล่าสุดของแอปพลิเคชันหรือการปรับใช้: --logs <โดเมน> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'แสดงรายการรุ่นที่เก็บรักษาไว้สำหรับโดเมน: --releases <โดเมน> [-json]',
     'cli.commands.rollback' => 'ย้อนกลับโดเมนไปยังรุ่นที่เก็บรักษาไว้และรอผลลัพธ์: --rollback <โดเมน> <รุ่น> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'เรียกใช้คำสั่งครั้งเดียวที่มีขอบเขตจำกัดในสภาพแวดล้อมของแอปพลิเคชัน: --task <โดเมน> -cmd=<คำสั่ง> [-timeout=N] [-json]',
 ];

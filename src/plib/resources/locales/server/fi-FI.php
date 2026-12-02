@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'Näytä sovellus- tai julkaisulokin viimeisimmät rivit: --logs <verkkotunnus> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Listaa verkkotunnuksen säilytetyt julkaisut: --releases <verkkotunnus> [-json]',
     'cli.commands.rollback' => 'Palauta verkkotunnus säilytettyyn julkaisuun ja odota tulosta: --rollback <verkkotunnus> <julkaisu> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'Suorittaa rajatun kertaluonteisen komennon sovellusympäristössä: --task <verkkotunnus> -cmd=<komento> [-timeout=N] [-json]',
 ];

@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'Zobrazí poslední řádky protokolu aplikace nebo nasazení: --logs <doména> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Vypíše uchovaná vydání pro doménu: --releases <doména> [-json]',
     'cli.commands.rollback' => 'Vrátí doménu na uchované vydání a počká na výsledek: --rollback <doména> <vydání> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'Spustí omezený jednorázový příkaz v prostředí aplikace: --task <doména> -cmd=<příkaz> [-timeout=N] [-json]',
 ];

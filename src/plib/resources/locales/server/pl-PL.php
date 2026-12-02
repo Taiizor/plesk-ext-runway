@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'Wyświetla ostatnie wiersze dziennika aplikacji lub wdrożenia: --logs <domena> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Wyświetla zachowane wydania dla domeny: --releases <domena> [-json]',
     'cli.commands.rollback' => 'Cofa domenę do zachowanego wydania i czeka na wynik: --rollback <domena> <wydanie> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'Uruchamia ograniczone jednorazowe polecenie w środowisku aplikacji: --task <domena> -cmd=<polecenie> [-timeout=N] [-json]',
 ];

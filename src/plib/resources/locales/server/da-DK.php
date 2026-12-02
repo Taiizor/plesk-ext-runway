@@ -134,5 +134,5 @@ return [
     'cli.commands.logs' => 'Vis seneste linjer i applikations- eller udrulningslog: --logs <domæne> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Vis gemte udgivelser for et domæne: --releases <domæne> [-json]',
     'cli.commands.rollback' => 'Rul et domæne tilbage til en gemt udgivelse og vent på resultatet: --rollback <domæne> <udgivelse> [-no-wait]',
-    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    'cli.commands.task' => 'Kører en afgrænset engangskommando i applikationens miljø: --task <domæne> -cmd=<kommando> [-timeout=N] [-json]',
 ];
