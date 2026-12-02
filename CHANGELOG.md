@@ -10,6 +10,8 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-02
+
 ### Added
 
 - Per-domain reverse proxy tuning under **Advanced**: `proxyTimeout` (10–3600 seconds) and
@@ -36,6 +38,7 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
 - Overview polling now passes `summary_only=1` to `api/metrics` to skip unused 1-hour SQLite
   bucket aggregation queries.
 - `Reconcile::run()` now serializes rapid Plesk event bursts via an advisory `flock` lock.
+- Translated all new UI/CLI strings and completed all remaining `systemd` service active/sub-state labels (`Domain.status.serviceActive` / `serviceSub`) across all 32 panel locales.
 
 ### Fixed
 
@@ -552,7 +555,8 @@ Hardening from the pre-release security review (no released version was affected
   release workflow fails when the tag and `src/meta.xml` differ. CI runs customer-smoke and the
   Go runtime matrix and fails on every shell syntax error.
 
-[Unreleased]: https://github.com/Taiizor/plesk-ext-runway/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/Taiizor/plesk-ext-runway/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/Taiizor/plesk-ext-runway/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Taiizor/plesk-ext-runway/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Taiizor/plesk-ext-runway/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Taiizor/plesk-ext-runway/compare/v1.1.0...v1.2.0

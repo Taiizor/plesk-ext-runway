@@ -1,3 +1,13 @@
+# 1.5.0-1 (2 December 2026)
+
+* [+] Per-domain reverse proxy tuning under Advanced: proxyTimeout (10–3600 seconds) and proxyBuffering (off for SSE/streaming).
+* [+] Bounded one-off command runner (Run command drawer on Project, `POST api/app/task`, and `--task <domain> -cmd=<command>` CLI) with runtime quick-command presets and redacted stored secret values.
+* [+] Server-wide Optional operations template defaults in Settings with admin one-click "Fill from server defaults" per domain, Telegram/Slack/Discord webhook format presets, dry-run Test webhook, and release timestamps and sizes.
+* [+] Overview multi-select bulk actions (Start, Restart, Stop), status filter chips, auto-detected database Unix sockets on Isolation, curated Framework Presets, and an "Enable and start after creation" sample option.
+* [+] Enhanced Logs tab (300/1000/2000 lines, full `.log` download, filter counts) and extended CLI (`--logs`, `--releases`, `--rollback`, `--task`, `-json`).
+* [*] Phased/held APT library version matching during dependency installation; overview metrics polling optimization (`summary_only=1`) and locked Reconcile synchronization; complete localization across all 32 panel locales.
+* [-] Fixed Toolchains runtime usage counts, Operations panel Test webhook errors and checkbox spacing, `.env` quote/backslash round-trips, health test button rendering, Log download button label/output, and admin authorization on `api/metrics`.
+
 # 1.4.0-1 (24 November 2026)
 
 * [+] Optional application isolation for every runtime, set by the administrator: bubblewrap confines builds and services to the application's own files, with source code read-only while the application runs, declared writable folders, private caches, granted Unix sockets and optional offline networking.
