@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'Недопустимая операция.',
     'errorPlanRuntime' => 'Эта среда выполнения не разрешена тарифным планом подписки.',
     'planLimitApps' => 'Runway: включённые приложения',
     'planLimitMemory' => 'Runway: память на приложение (МиБ)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Показать последние строки журнала приложения или развёртывания: --logs <домен> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Список сохранённых релизов для домена: --releases <домен> [-json]',
     'cli.commands.rollback' => 'Откатить домен на сохранённый релиз и дождаться результата: --rollback <домен> <релиз> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

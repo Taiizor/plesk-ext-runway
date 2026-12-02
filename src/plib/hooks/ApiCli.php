@@ -89,6 +89,11 @@ class Modules_Runway_ApiCli extends pm_Hook_ApiCli
         $this->dispatch('rollback');
     }
 
+    public function taskCommand()
+    {
+        $this->dispatch('task');
+    }
+
     /**
      * @param string $command
      */

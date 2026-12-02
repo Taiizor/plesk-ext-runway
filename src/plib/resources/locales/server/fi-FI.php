@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'Virheellinen toiminto.',
     'errorPlanRuntime' => 'Tilauksen palvelusuunnitelma ei salli tätä ajoympäristöä.',
     'planLimitApps' => 'Runway: käytössä olevat sovellukset',
     'planLimitMemory' => 'Runway: muisti sovellusta kohden (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Näytä sovellus- tai julkaisulokin viimeisimmät rivit: --logs <verkkotunnus> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Listaa verkkotunnuksen säilytetyt julkaisut: --releases <verkkotunnus> [-json]',
     'cli.commands.rollback' => 'Palauta verkkotunnus säilytettyyn julkaisuun ja odota tulosta: --rollback <verkkotunnus> <julkaisu> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

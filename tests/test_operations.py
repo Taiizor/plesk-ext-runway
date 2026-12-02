@@ -302,6 +302,7 @@ class OperationsTests(unittest.TestCase):
         self.assertTrue(Path(release_path, "wwwroot").is_symlink())
         self.assertEqual("succeeded", self.h.ops_history(17)[0]["state"])
         self.assertEqual("customer", self.h.ops_history(17)[0]["actor"])
+        self.assertGreater(self.h.ops_release_state(17)["records"][0].get("size_bytes", 0), 0)
 
     def test_full_failed_classic_deploy_restores_old_mapping_and_records_failure(self):
         patches = self.deployment_fixture()

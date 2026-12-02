@@ -63,7 +63,6 @@ class pm_WebServer
     public function updateDomainConfiguration($domain) {}
 }
 class Modules_Runway_Exception extends Exception {}
-class Modules_Runway_ValidationException extends Modules_Runway_Exception {}
 class Modules_Runway_Runtime
 {
     const TOOLCHAIN_NONE = 'none';
@@ -81,11 +80,16 @@ class Modules_Runway_Log
 }
 class Modules_Runway_Helper
 {
-    public static function call($command, array $payload = []) { return ['ok' => true]; }
+    public static $calls = [];
+    public static function call($command, array $payload = [])
+    {
+        self::$calls[] = [$command, $payload];
+        return ['ok' => true, 'exit_code' => 0, 'output' => 'ok', 'timed_out' => false, 'duration_seconds' => 0.1];
+    }
 }
 
 $root = dirname(__DIR__, 2) . '/src/plib/library/';
-foreach (['Settings.php', 'Access.php', 'Policies.php', 'WebConfig.php', 'App.php'] as $file) {
+foreach (['ValidationException.php', 'Settings.php', 'Access.php', 'Policies.php', 'WebConfig.php', 'App.php'] as $file) {
     require $root . $file;
 }
 
@@ -164,10 +168,58 @@ $app->save();
 $storedDefault = json_decode($domain->getSetting(Modules_Runway_App::SETTING_KEY), true);
 assert_true(!isset($storedDefault['proxyTimeout']) && !isset($storedDefault['proxyBuffering']), 'Default proxy values must be omitted from compact storage');
 
-// 4. Settings validation
+// 4. Settings validation and opsDefaults
 $settingsErrors = Modules_Runway_Settings::update(['portMin' => 30000, 'portMax' => 29000, 'updateAuto' => 'bad']);
 assert_true(isset($settingsErrors['portMax']) && isset($settingsErrors['updateAuto']), 'Settings::update must validate port ranges and booleans');
-assert_true(Modules_Runway_Settings::update(['portMin' => 26000, 'portMax' => 27000, 'updateAuto' => false]) === [], 'Valid settings must save');
+$badOps = Modules_Runway_Settings::update([
+    'opsDefaults' => [
+        'notifications' => true,
+        'notification_url' => 'http://127.0.0.1/hook',
+        'history_limit' => 999,
+    ],
+]);
+assert_true(isset($badOps['ops_notification_url']) && isset($badOps['ops_history_limit']), 'Settings opsDefaults must validate webhook URL and bounds');
+assert_true(Modules_Runway_Settings::update([
+    'portMin' => 26000,
+    'portMax' => 27000,
+    'updateAuto' => false,
+    'opsDefaults' => [
+        'history' => true,
+        'history_limit' => 50,
+        'notification_format' => 'slack',
+        'notification_url' => 'https://hooks.slack.com/services/T0/B0/XYZ',
+        'notification_events' => ['deploy_failed', 'app_stop'],
+    ],
+]) === [], 'Valid settings with opsDefaults must save');
 assert_true(Modules_Runway_Settings::get('portMin') === 26000 && Modules_Runway_Settings::get('updateAuto') === false, 'Updated settings must persist');
+$allSettings = Modules_Runway_Settings::all();
+assert_true(
+    $allSettings['opsDefaults']['history'] === true
+    && $allSettings['opsDefaults']['history_limit'] === 50
+    && $allSettings['opsDefaults']['notification_format'] === 'slack',
+    'Settings::all must expose validated opsDefaults'
+);
+
+// 5. App::control() and App::runTask()
+$app = new Modules_Runway_App($domain);
+Modules_Runway_Helper::$calls = [];
+$taskResult = $app->runTask('echo ok', 30, 'admin');
+assert_true($taskResult['exit_code'] === 0 && end(Modules_Runway_Helper::$calls)[0] === 'app-task', 'runTask must invoke helper app-task');
+$taskBadCmd = false;
+try {
+    $app->runTask("bad\ncmd", 30, 'admin');
+} catch (Modules_Runway_ValidationException $e) {
+    $taskBadCmd = isset($e->getErrors()['command']);
+}
+assert_true($taskBadCmd, 'runTask must reject multiline commands');
+$taskBadTimeout = false;
+try {
+    $app->runTask('echo ok', 2, 'admin');
+} catch (Modules_Runway_ValidationException $e) {
+    $taskBadTimeout = isset($e->getErrors()['timeout']);
+}
+assert_true($taskBadTimeout, 'runTask must reject out-of-range timeouts');
+$ctl = $app->control('restart', true);
+assert_true($ctl['message'] === 'messageAction_restartPlain' && end(Modules_Runway_Helper::$calls)[1]['plain'] === true, 'control plain restart must forward plain flag');
 
 echo "PHP core contracts passed.\n";

@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'Érvénytelen művelet.',
     'errorPlanRuntime' => 'Ezt a futtatókörnyezetet az előfizetés szolgáltatáscsomagja nem engedélyezi.',
     'planLimitApps' => 'Runway: engedélyezett alkalmazások',
     'planLimitMemory' => 'Runway: memória alkalmazásonként (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Az alkalmazás vagy telepítés legutóbbi naplósorainak megjelenítése: --logs <domain> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'A domain megőrzött kiadásainak listázása: --releases <domain> [-json]',
     'cli.commands.rollback' => 'A domain visszaállítása egy megőrzött kiadásra és az eredmény megvárása: --rollback <domain> <kiadás> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

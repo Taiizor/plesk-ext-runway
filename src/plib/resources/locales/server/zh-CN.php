@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => '无效的操作。',
     'errorPlanRuntime' => '订阅的服务方案不允许使用此运行时。',
     'planLimitApps' => 'Runway：已启用的应用程序数',
     'planLimitMemory' => 'Runway：每个应用程序的内存（MiB）',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => '显示最近的应用或部署日志行：--logs <域名> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => '列出域名保留的发布版本：--releases <域名> [-json]',
     'cli.commands.rollback' => '将域名回滚到保留的版本并等待结果：--rollback <域名> <版本> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

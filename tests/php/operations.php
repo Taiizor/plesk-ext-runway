@@ -153,6 +153,8 @@ $limits = (new Modules_Runway_Limits())->getLimits();
 check(count($limits) === 4 && $limits['app_count']['default'] === false, 'Plesk limits must default unlimited');
 $permissions = (new Modules_Runway_Permissions())->getPermissions();
 check(count($permissions) === 10 && $permissions['runtime_dotnet']['default'] === true, 'Runtime permissions should preserve existing plan access');
+$customerOps = Modules_Runway_Operations::call($app, ['action' => 'status']);
+check(array_key_exists('serverDefaults', $customerOps) && $customerOps['serverDefaults'] === null, 'Customer operations status must hide admin serverDefaults');
 
 Modules_Runway_Settings::set('planPolicies', false);
 $app = new Modules_Runway_App($domain);

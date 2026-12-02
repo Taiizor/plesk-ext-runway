@@ -22,6 +22,7 @@
  *   --logs <domain> [-deploy] [-lines=N] [-json] show recent application or deploy logs
  *   --releases <domain> [-json]                  list retained isolated releases
  *   --rollback <domain> <release> [-no-wait]     roll back to a retained isolated release
+ *   --task <domain> -cmd=<cmd> [-timeout=N] [-json] run a bounded one-off command in app env
  *   --reconcile                                  converge the services with Plesk now
  *   --check-update                               ask GitHub for the latest Runway release
  *   --update [-no-wait]                          update Runway to the latest release (waits by default)
@@ -51,6 +52,7 @@ class Modules_Runway_Cli
         'logs' => '<domain> [-deploy] [-lines=N] [-json]',
         'releases' => '<domain> [-json]',
         'rollback' => '<domain> <release> [-no-wait]',
+        'task' => '<domain> -cmd=<command> [-timeout=N] [-json]',
         'reconcile' => '',
         'check-update' => '',
         'update' => '[-no-wait]',
@@ -67,6 +69,7 @@ class Modules_Runway_Cli
         'logs' => ['deploy', 'lines', 'json'],
         'releases' => ['json'],
         'rollback' => ['no-wait'],
+        'task' => ['cmd', 'timeout', 'json'],
         'update' => ['no-wait'],
     ];
 
@@ -154,6 +157,19 @@ class Modules_Runway_Cli
                     return $this->releases($this->domain($command, $args), !empty($flags['json']));
                 case 'rollback':
                     return $this->rollback($args, empty($flags['no-wait']));
+                case 'task':
+                    if (!isset($flags['cmd']) || $flags['cmd'] === true || trim((string)$flags['cmd']) === '') {
+                        throw new InvalidArgumentException('Option -cmd=<command> is required.');
+                    }
+                    $timeout = 60;
+                    if (isset($flags['timeout'])) {
+                        $raw = trim((string)$flags['timeout']);
+                        if (!ctype_digit($raw) || (int)$raw < 5 || (int)$raw > 300) {
+                            throw new InvalidArgumentException('Option -timeout must be a number between 5 and 300.');
+                        }
+                        $timeout = (int)$raw;
+                    }
+                    return $this->task($this->domain($command, $args), (string)$flags['cmd'], $timeout, !empty($flags['json']));
                 case 'reconcile':
                     return $this->reconcile();
                 case 'check-update':
@@ -748,6 +764,33 @@ class Modules_Runway_Cli
     }
 
     /**
+     * --task <domain> -cmd=<command> [-timeout=N] [-json]
+     *
+     * @param pm_Domain $domain
+     * @param string $command
+     * @param int $timeout
+     * @param bool $json
+     * @return int
+     */
+    private function task(pm_Domain $domain, $command, $timeout, $json = false)
+    {
+        $app = $this->requireConfigured($domain);
+        $result = $app->runTask($command, $timeout, 'cli');
+        if ($json) {
+            $this->line(json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            return !empty($result['exit_code']) || !empty($result['timed_out']) ? self::EXIT_FAILED : self::EXIT_OK;
+        }
+        $output = isset($result['output']) ? rtrim((string)$result['output'], "\r\n") : '';
+        if ($output !== '') {
+            $this->line($output);
+        }
+        $code = isset($result['exit_code']) ? (int)$result['exit_code'] : 1;
+        $duration = isset($result['duration_seconds']) ? $result['duration_seconds'] : '?';
+        $this->line('Exit code: ' . $code . ' (' . $duration . 's)' . (!empty($result['timed_out']) ? ' [timed out]' : ''));
+        return $code === 0 && empty($result['timed_out']) ? self::EXIT_OK : self::EXIT_FAILED;
+    }
+
+    /**
      * --reconcile
      *
      * @return int
@@ -861,8 +904,8 @@ class Modules_Runway_Cli
                 if (!in_array($flag, $allowed, true)) {
                     throw new InvalidArgumentException('Unknown option ' . $argument . '.');
                 }
-                if ($flag === 'lines' && $eq === false) {
-                    throw new InvalidArgumentException('Option -lines requires a value (-lines=N).');
+                if (in_array($flag, ['lines', 'cmd', 'timeout'], true) && $eq === false) {
+                    throw new InvalidArgumentException('Option -' . $flag . ' requires a value (-' . $flag . '=...).');
                 }
                 $flags[$flag] = $eq !== false ? substr($rawFlag, $eq + 1) : true;
                 continue;

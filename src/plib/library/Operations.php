@@ -26,6 +26,8 @@ class Modules_Runway_Operations
         }
         if ($action === 'status' || $action === 'save') {
             $result['policy'] = Modules_Runway_Policies::describe($app->getDomain());
+            $result['serverDefaults'] = Modules_Runway_Access::isAdmin() && class_exists('Modules_Runway_Settings')
+                ? Modules_Runway_Settings::opsDefaults() : null;
         }
         if ($action === 'save') {
             $app->getDomain()->setSetting('runwayRecoveryBackup', !empty($result['options']['backup']) ? '1' : '0');

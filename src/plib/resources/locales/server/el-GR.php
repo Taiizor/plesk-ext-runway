@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'Μη έγκυρη ενέργεια.',
     'errorPlanRuntime' => 'Αυτό το περιβάλλον εκτέλεσης δεν επιτρέπεται από το πακέτο υπηρεσιών της συνδρομής.',
     'planLimitApps' => 'Runway: ενεργοποιημένες εφαρμογές',
     'planLimitMemory' => 'Runway: μνήμη ανά εφαρμογή (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Εμφάνιση πρόσφατων γραμμών καταγραφής εφαρμογής ή ανάπτυξης: --logs <domain> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Λίστα διατηρημένων εκδόσεων για έναν τομέα: --releases <domain> [-json]',
     'cli.commands.rollback' => 'Επαναφορά τομέα σε διατηρημένη έκδοση και αναμονή αποτελέσματος: --rollback <domain> <release> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

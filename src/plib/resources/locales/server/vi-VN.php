@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'Thao tác không hợp lệ.',
     'errorPlanRuntime' => 'Gói dịch vụ của thuê bao không cho phép môi trường chạy này.',
     'planLimitApps' => 'Runway: số ứng dụng được bật',
     'planLimitMemory' => 'Runway: bộ nhớ mỗi ứng dụng (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Hiển thị các dòng nhật ký ứng dụng hoặc triển khai gần đây: --logs <tên-miền> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Liệt kê các bản phát hành được giữ lại cho tên miền: --releases <tên-miền> [-json]',
     'cli.commands.rollback' => 'Khôi phục tên miền về một bản phát hành được giữ lại và chờ kết quả: --rollback <tên-miền> <bản-phát-hành> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

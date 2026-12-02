@@ -134,6 +134,67 @@ class ApiController extends pm_Controller_Action
         });
     }
 
+    /**
+     * POST api/bulk-control {site_ids: int[], op: start|stop|restart|deploy}: applies an action
+     * to multiple domain-authorized configured applications and reports per-domain results.
+     */
+    public function bulkControlAction()
+    {
+        $this->respond(function () {
+            $this->requirePost();
+            $body = $this->body();
+            $op = isset($body['op']) && is_string($body['op']) ? $body['op'] : '';
+            if (!in_array($op, ['start', 'stop', 'restart', 'deploy'], true)) {
+                throw new Modules_Runway_ValidationException(['op' => [pm_Locale::lmsg('errorInvalidOperation')]]);
+            }
+            $rawIds = isset($body['site_ids']) && is_array($body['site_ids']) ? $body['site_ids'] : [];
+            $siteIds = [];
+            foreach ($rawIds as $value) {
+                if (is_scalar($value) && ctype_digit((string)$value) && (int)$value > 0) {
+                    $id = (int)$value;
+                    if (!in_array($id, $siteIds, true)) {
+                        $siteIds[] = $id;
+                    }
+                }
+            }
+            if (!$siteIds || count($siteIds) > 50) {
+                throw new Modules_Runway_ValidationException(['site_ids' => [pm_Locale::lmsg('errorInvalidValue')]]);
+            }
+            $results = [];
+            $succeeded = 0;
+            $failed = 0;
+            foreach ($siteIds as $id) {
+                $name = '#' . $id;
+                try {
+                    $domain = pm_Domain::getByDomainId($id);
+                    $name = (string)$domain->getName();
+                    if (!Modules_Runway_Access::canManage($domain)) {
+                        throw new pm_Exception(pm_Locale::lmsg('errorAccessDenied'));
+                    }
+                    $app = new Modules_Runway_App($domain);
+                    $outcome = $app->control($op, false);
+                    $results[] = [
+                        'site_id' => $id,
+                        'domain' => $name,
+                        'ok' => true,
+                        'message' => $outcome['message'],
+                        'job' => isset($outcome['job']) ? $outcome['job'] : null,
+                    ];
+                    $succeeded++;
+                } catch (Exception $e) {
+                    $results[] = [
+                        'site_id' => $id,
+                        'domain' => $name,
+                        'ok' => false,
+                        'error' => $e->getMessage(),
+                    ];
+                    $failed++;
+                }
+            }
+            return ['op' => $op, 'results' => $results, 'succeeded' => $succeeded, 'failed' => $failed];
+        });
+    }
+
     // -----------------------------------------------------------------------
     // Administrator
     // -----------------------------------------------------------------------
@@ -612,6 +673,7 @@ class ApiController extends pm_Controller_Action
         $mode = $listen === Modules_Runway_App::LISTEN_NONE
             ? Modules_Runway_App::MODE_WORKER
             : ($app->get('mode') === Modules_Runway_App::MODE_PATH ? Modules_Runway_App::MODE_PATH : Modules_Runway_App::MODE_WEB);
+        $enable = isset($body['enable']) && in_array($body['enable'], [true, 1, '1', 'true', 'on', 'yes'], true);
         $values = [
             'runtime' => $runtime,
             'listen' => $listen,
@@ -620,6 +682,9 @@ class ApiController extends pm_Controller_Action
             'buildCmd' => isset($defaults['build_cmd']) ? (string)$defaults['build_cmd'] : '',
             'startCmd' => isset($defaults['start_cmd']) ? (string)$defaults['start_cmd'] : '',
         ];
+        if ($enable) {
+            $values['enabled'] = true;
+        }
         $errors = $app->update($values, Modules_Runway_Access::isAdmin());
         if ($errors) {
             throw new Modules_Runway_ValidationException($errors);
@@ -877,36 +942,10 @@ class ApiController extends pm_Controller_Action
     {
         $this->requirePost();
         $app = $this->appModel();
-        if (!$app->isConfigured()) {
-            throw new Modules_Runway_Exception(pm_Locale::lmsg('errorNotConfigured'));
-        }
         $body = $this->body();
         $op = isset($body['op']) && is_string($body['op']) ? $body['op'] : '';
-        $domainId = (int)$app->getDomain()->getId();
         $plain = isset($body['plain']) && in_array($body['plain'], [true, 1, '1', 'true', 'on', 'yes'], true);
-        switch ($op) {
-            case 'start':
-            case 'stop':
-            case 'restart':
-                $payload = ['domain_id' => $domainId, 'action' => $op];
-                if ($op === 'restart' && $plain) {
-                    $payload['plain'] = true;
-                }
-                $result = Modules_Runway_Helper::call('app-action', $payload);
-                if (!empty($result['job'])) {
-                    return ['message' => pm_Locale::lmsg('messageSwitchStarted'), 'job' => (string)$result['job']];
-                }
-                if ($op === 'restart' && $plain) {
-                    return ['message' => pm_Locale::lmsg('messageAction_restartPlain')];
-                }
-                return ['message' => pm_Locale::lmsg('messageAction_' . $op)];
-            case 'deploy':
-                // "Build & restart" is an explicit start: a stopped application runs again afterwards.
-                $result = Modules_Runway_Helper::call('app-deploy', ['domain_id' => $domainId, 'build' => true, 'start' => true]);
-                return ['message' => pm_Locale::lmsg('messageDeployStarted'), 'job' => $result['job']];
-            default:
-                throw new Modules_Runway_ValidationException(['op' => [pm_Locale::lmsg('errorInvalidOperation')]]);
-        }
+        return $app->control($op, $plain);
     }
 
     /**
@@ -972,23 +1011,9 @@ class ApiController extends pm_Controller_Action
     {
         $this->requirePost();
         $app = $this->appModel();
-        if (!$app->isConfigured()) {
-            throw new Modules_Runway_Exception(pm_Locale::lmsg('errorNotConfigured'));
-        }
         $body = $this->body();
-        $command = isset($body['command']) && is_scalar($body['command']) && !is_bool($body['command'])
-            ? trim((string)$body['command']) : '';
-        if ($command === '' || strlen($command) > 1000 || preg_match('/[\x00-\x1f\x7f]/', $command)) {
-            throw new Modules_Runway_ValidationException(['command' => [pm_Locale::lmsg('errorTaskCmd')]]);
-        }
-        $timeout = 60;
-        if (array_key_exists('timeout', $body) && $body['timeout'] !== null && $body['timeout'] !== '') {
-            $raw = is_scalar($body['timeout']) && !is_bool($body['timeout']) ? trim((string)$body['timeout']) : 'x';
-            if (!ctype_digit($raw) || (int)$raw < 5 || (int)$raw > 300) {
-                throw new Modules_Runway_ValidationException(['timeout' => [pm_Locale::lmsg('errorTaskTimeout')]]);
-            }
-            $timeout = (int)$raw;
-        }
+        $command = array_key_exists('command', $body) ? $body['command'] : '';
+        $timeout = array_key_exists('timeout', $body) ? $body['timeout'] : 60;
         $actor = 'panel';
         try {
             $login = pm_Session::getClient()->getProperty('login');
@@ -998,12 +1023,7 @@ class ApiController extends pm_Controller_Action
         } catch (Exception $e) {
             $actor = 'panel';
         }
-        return Modules_Runway_Helper::call('app-task', [
-            'domain_id' => (int)$app->getDomain()->getId(),
-            'command' => $command,
-            'timeout' => $timeout,
-            'actor' => $actor,
-        ]);
+        return $app->runTask($command, $timeout, $actor);
     }
 
     /**

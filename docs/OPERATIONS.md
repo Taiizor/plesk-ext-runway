@@ -189,9 +189,8 @@ disabled or removed. Release mode does not change the document root automaticall
 
 ## Protocol and storage
 
-Domain-authorized `GET api/app/operations` returns options, history, audit events, releases and
-last notification. `POST` accepts `action`: `save` (`options`), `history` (`id`), `diagnostics`,
-`rollback` (`id`), `export`, `import` (`backup`, `restore_secrets`), or `clear-releases`. Existing
+Domain-authorized `GET api/app/operations` returns options, history, audit events, releases (including `created_at` and recorded `size_bytes`), `serverDefaults` (administrators only, from `Modules_Runway_Settings::opsDefaults()`), and last notification. `POST` accepts `action`: `save` (`options`), `history` (`id`), `diagnostics`,
+`rollback` (`id`), `export`, `import` (`backup`, `restore_secrets`), `test-notification`, or `clear-releases`. Existing
 session/domain access and POST CSRF rules apply. Root command `operations` uses `domain_id` and
 the same names, plus an internal `validate-import` action. Recovery bundles never supply a
 public endpoint with a destination domain/user identity.

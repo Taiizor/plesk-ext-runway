@@ -95,7 +95,51 @@ class Modules_Runway_Settings
         foreach (array_merge(array_keys(self::$defaults), array_keys(self::$switches)) as $key) {
             $result[$key] = self::get($key);
         }
+        $result['opsDefaults'] = self::opsDefaults();
         return $result;
+    }
+
+    /**
+     * Server-wide defaults for Optional operations (never includes secrets).
+     *
+     * @return array
+     */
+    public static function opsDefaults()
+    {
+        $defaults = self::baseOpsDefaults();
+        $raw = pm_Settings::get('opsDefaults', '');
+        if (!is_string($raw) || $raw === '') {
+            return $defaults;
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            return $defaults;
+        }
+        $dummy = [];
+        return self::validateOpsDefaults($decoded, $defaults, $dummy);
+    }
+
+    /**
+     * @return array
+     */
+    private static function baseOpsDefaults()
+    {
+        return [
+            'history' => false,
+            'history_limit' => 20,
+            'diagnostics' => false,
+            'preflight' => false,
+            'min_free_mb' => 256,
+            'releases' => false,
+            'release_limit' => 3,
+            'release_max_mb' => 2048,
+            'notifications' => false,
+            'notification_format' => 'generic',
+            'notification_url' => '',
+            'notification_events' => ['deploy_failed', 'health_restart', 'health_paused'],
+            'backup' => false,
+            'restore_start' => false,
+        ];
     }
 
     /**
@@ -116,6 +160,7 @@ class Modules_Runway_Settings
     {
         $errors = [];
         $new = self::all();
+        unset($new['opsDefaults']);
         foreach (self::$ranges as $key => $range) {
             if (!array_key_exists($key, $values) || $values[$key] === null) {
                 continue;
@@ -141,12 +186,114 @@ class Modules_Runway_Settings
         if (!isset($errors['portMin']) && !isset($errors['portMax']) && $new['portMin'] > $new['portMax']) {
             $errors['portMax'][] = pm_Locale::lmsg('errorPortRange');
         }
+        $newOps = null;
+        if (array_key_exists('opsDefaults', $values) && $values['opsDefaults'] !== null) {
+            if (!is_array($values['opsDefaults'])) {
+                $errors['opsDefaults'][] = pm_Locale::lmsg('errorInvalidValue');
+            } else {
+                $newOps = self::validateOpsDefaults($values['opsDefaults'], self::opsDefaults(), $errors);
+            }
+        }
         if (!$errors) {
             foreach ($new as $key => $value) {
                 self::set($key, $value);
             }
+            if ($newOps !== null) {
+                pm_Settings::set('opsDefaults', json_encode($newOps));
+            }
         }
         return $errors;
+    }
+
+    /**
+     * Validates server-wide Optional operations template fields; field errors use "ops_<key>".
+     *
+     * @param array $values
+     * @param array $base
+     * @param array $errors
+     * @return array
+     */
+    private static function validateOpsDefaults(array $values, array $base, array &$errors)
+    {
+        $result = $base;
+        foreach (['history', 'diagnostics', 'preflight', 'releases', 'notifications', 'backup', 'restore_start'] as $key) {
+            if (!array_key_exists($key, $values) || $values[$key] === null) {
+                continue;
+            }
+            $bool = self::toBool($values[$key]);
+            if ($bool === null) {
+                $errors['ops_' . $key][] = pm_Locale::lmsg('errorSettingBoolean');
+                continue;
+            }
+            $result[$key] = $bool;
+        }
+        $intRanges = [
+            'history_limit' => [1, 200],
+            'min_free_mb' => [0, 1048576],
+            'release_limit' => [2, 20],
+            'release_max_mb' => [1, 1048576],
+        ];
+        foreach ($intRanges as $key => $range) {
+            if (!array_key_exists($key, $values) || $values[$key] === null) {
+                continue;
+            }
+            $raw = is_scalar($values[$key]) && !is_bool($values[$key]) ? trim((string)$values[$key]) : 'x';
+            if (!ctype_digit($raw) || (int)$raw < $range[0] || (int)$raw > $range[1]) {
+                $errors['ops_' . $key][] = pm_Locale::lmsg('errorSettingRange', ['min' => $range[0], 'max' => $range[1]]);
+                continue;
+            }
+            $result[$key] = (int)$raw;
+        }
+        if (array_key_exists('notification_format', $values) && $values['notification_format'] !== null) {
+            $fmt = is_string($values['notification_format']) ? trim($values['notification_format']) : '';
+            if (!in_array($fmt, ['generic', 'slack', 'discord', 'telegram'], true)) {
+                $errors['ops_notification_format'][] = pm_Locale::lmsg('errorInvalidValue');
+            } else {
+                $result['notification_format'] = $fmt;
+            }
+        }
+        if (array_key_exists('notification_url', $values) && $values['notification_url'] !== null) {
+            $url = is_string($values['notification_url']) ? trim($values['notification_url']) : null;
+            if ($url === null || strlen($url) > 2048 || preg_match('/[\x00-\x20\x7f]/', $url)) {
+                $errors['ops_notification_url'][] = pm_Locale::lmsg('errorFetchUrl');
+            } elseif ($url !== '') {
+                $parts = parse_url($url);
+                $host = is_array($parts) && isset($parts['host']) ? trim((string)$parts['host'], '[]') : '';
+                $scheme = is_array($parts) && isset($parts['scheme']) ? strtolower((string)$parts['scheme']) : '';
+                if ($scheme !== 'https' || $host === '' || (filter_var($host, FILTER_VALIDATE_IP) !== false
+                        && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false)) {
+                    $errors['ops_notification_url'][] = pm_Locale::lmsg('errorFetchHttps');
+                } else {
+                    $result['notification_url'] = $url;
+                }
+            } else {
+                $result['notification_url'] = '';
+            }
+        }
+        if ($result['notifications'] && $result['notification_url'] === '' && !isset($errors['ops_notification_url'])) {
+            $errors['ops_notification_url'][] = pm_Locale::lmsg('errorFetchUrl');
+        }
+        if (array_key_exists('notification_events', $values) && $values['notification_events'] !== null) {
+            $allowedEvents = ['deploy_succeeded', 'deploy_failed', 'health_restart', 'health_paused', 'app_start', 'app_stop'];
+            if (!is_array($values['notification_events'])) {
+                $errors['ops_notification_events'][] = pm_Locale::lmsg('errorInvalidValue');
+            } else {
+                $picked = [];
+                foreach ($values['notification_events'] as $event) {
+                    if (!is_string($event) || !in_array($event, $allowedEvents, true)) {
+                        $errors['ops_notification_events'][] = pm_Locale::lmsg('errorInvalidValue');
+                        break;
+                    }
+                    if (!in_array($event, $picked, true)) {
+                        $picked[] = $event;
+                    }
+                }
+                if (!isset($errors['ops_notification_events'])) {
+                    $result['notification_events'] = $picked;
+                }
+            }
+        }
+        return $result;
     }
 
     /**

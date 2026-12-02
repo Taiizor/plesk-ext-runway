@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'פעולה לא חוקית.',
     'errorPlanRuntime' => 'סביבת ריצה זו אינה מותרת בתוכנית השירות של המנוי.',
     'planLimitApps' => 'Runway: יישומים מופעלים',
     'planLimitMemory' => 'Runway: זיכרון לכל יישום (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'הצג שורות אחרונות מיומן היישום או הפריסה: --logs <domain> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'הצג מהדורות שמורות עבור דומיין: --releases <domain> [-json]',
     'cli.commands.rollback' => 'החזר דומיין למהדורה שמורה והמתן לתוצאה: --rollback <domain> <release> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

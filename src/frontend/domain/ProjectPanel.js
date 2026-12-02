@@ -9,6 +9,7 @@ import {
 import { formErrors } from '../lib/api';
 import { useLatest } from '../lib/hooks';
 import { isObject, runtimeName, unixPossible } from '../lib/format';
+import { theme } from '../lib/theme';
 import ErrorAlert from '../components/ErrorAlert';
 import Facts from '../components/Facts';
 import LogOutput from '../components/LogOutput';
@@ -16,12 +17,25 @@ import Mono from '../components/Mono';
 
 const MAX_ENTRIES = 24;
 
+const TASK_PRESETS = {
+    php: ['php artisan migrate --force', 'php artisan optimize:clear', 'php artisan config:cache'],
+    python: ['python manage.py migrate', 'alembic upgrade head'],
+    bun: ['bun run db:migrate', 'bun --version'],
+    go: ['go version'],
+    rust: ['rustc --version'],
+    java: ['java -version'],
+    dotnet: ['dotnet ef database update'],
+    ruby: ['bundle exec rails db:migrate'],
+};
+
 const chipStyle = {
     display: 'inline-block',
     margin: '0 4px 4px 0',
     padding: '1px 6px',
     borderRadius: '3px',
-    background: 'rgba(0, 0, 0, 0.06)',
+    background: theme.pill,
+    border: `1px solid ${theme.borderSubtle}`,
+    color: theme.text,
     fontFamily: 'Menlo, Consolas, "Liberation Mono", monospace',
     fontSize: '12px',
 };
@@ -59,6 +73,7 @@ const SampleDrawer = ({ isOpen, runtimes, initial, notEmpty = false, unixFor, bu
         ...initial,
         listen: initial.listen === 'unix' && !unixFor(initial.runtime) ? 'tcp' : initial.listen,
         force: false,
+        enable: true,
     }));
     const translate = useTranslate();
     const fieldErrors = error && error.fieldErrors ? error.fieldErrors : {};
@@ -85,7 +100,12 @@ const SampleDrawer = ({ isOpen, runtimes, initial, notEmpty = false, unixFor, bu
                     }
                     return next;
                 }),
-                onSubmit: () => onSubmit({ runtime: values.runtime, listen: values.listen, force: Boolean(askForce && values.force) }),
+                onSubmit: () => onSubmit({
+                    runtime: values.runtime,
+                    listen: values.listen,
+                    force: Boolean(askForce && values.force),
+                    enable: Boolean(values.enable),
+                }),
                 submitButton: {
                     children: <Translate content="Domain.project.sampleSubmit" />,
                     disabled: askForce && !values.force,
@@ -107,6 +127,11 @@ const SampleDrawer = ({ isOpen, runtimes, initial, notEmpty = false, unixFor, bu
                 <SelectOption value="tcp">{translate('Domain.form.listenTcp')}</SelectOption>
                 {unixOk ? <SelectOption value="unix">{translate('Domain.form.listenUnix')}</SelectOption> : null}
             </FormFieldSelect>
+            <FormFieldCheckbox
+                name="enable"
+                label={<Translate content="Domain.project.sampleEnable" />}
+                description={<Translate content="Domain.project.sampleEnableHint" />}
+            />
             {askForce && (
                 <FormFieldCheckbox
                     name="force"
@@ -204,13 +229,14 @@ FetchDrawer.propTypes = {
 
 const TASK_TIMEOUTS = ['30', '60', '120', '300'];
 
-const TaskDrawer = ({ isOpen, api, siteId, onTaskDone = null, onClose }) => {
+const TaskDrawer = ({ isOpen, api, siteId, runtime = '', onTaskDone = null, onClose }) => {
     const translate = useTranslate();
     const [values, setValues] = useState({ command: '', timeout: '60' });
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
     const [result, setResult] = useState(null);
     const begin = useLatest();
+    const presets = TASK_PRESETS[runtime] || ['env | sort'];
 
     const submit = () => {
         const current = begin();
@@ -256,6 +282,25 @@ const TaskDrawer = ({ isOpen, api, siteId, onTaskDone = null, onClose }) => {
             }}
         >
             <ErrorAlert error={error && !error.fieldErrors ? error : null} />
+            {presets.length > 0 && (
+                <div style={{ marginBottom: '12px' }}>
+                    <div style={{ marginBottom: '4px' }}>
+                        <Text intent="muted" fontSize="sm"><Translate content="Domain.project.taskPresets" /></Text>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {presets.map(cmd => (
+                            <Button
+                                key={cmd}
+                                ghost
+                                size="small"
+                                onClick={() => setValues(prev => ({ ...prev, command: cmd }))}
+                            >
+                                <span style={{ fontFamily: 'Menlo, Consolas, "Liberation Mono", monospace', fontSize: '11px' }}>{cmd}</span>
+                            </Button>
+                        ))}
+                    </div>
+                </div>
+            )}
             <FormFieldText
                 name="command"
                 label={<Translate content="Domain.project.taskCommand" />}
@@ -308,6 +353,7 @@ TaskDrawer.propTypes = {
     isOpen: PropTypes.bool.isRequired,
     api: PropTypes.object.isRequired,
     siteId: PropTypes.string.isRequired,
+    runtime: PropTypes.string,
     onTaskDone: PropTypes.func,
     onClose: PropTypes.func.isRequired,
 };
@@ -446,7 +492,7 @@ const ProjectPanel = ({
                 <FetchDrawer isOpen busy={busy} error={error} onSubmit={onFetch} onClose={onClose} />
             )}
             {drawer === 'task' && api && siteId && (
-                <TaskDrawer isOpen api={api} siteId={siteId} onTaskDone={onTaskDone} onClose={onClose} />
+                <TaskDrawer isOpen api={api} siteId={siteId} runtime={config.runtime || ''} onTaskDone={onTaskDone} onClose={onClose} />
             )}
         </Panel>
     );

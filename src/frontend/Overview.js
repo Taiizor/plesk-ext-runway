@@ -3,7 +3,7 @@
 import { createElement, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
-    Alert, Button, Icon, Input, Label, List, ListEmptyView, Panel, RouterLink, Select, SelectOption, Text, Toolbar, ToolbarExpander, Translate, useTranslate,
+    Alert, Button, Checkbox, Icon, Input, Label, List, ListEmptyView, Panel, RouterLink, Select, SelectOption, Text, Toolbar, ToolbarExpander, Translate, useTranslate,
 } from '@plesk/plesk-ext-sdk';
 import { formatByteRate, formatBytes, formatTime, isolate, runtimeName } from './lib/format';
 import { useApi, useApiData, usePolling } from './lib/hooks';
@@ -170,6 +170,9 @@ const Overview = ({ baseUrl }) => {
     const [actionError, setActionError] = useState(null);
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
+    const [selectedIds, setSelectedIds] = useState([]);
+    const [bulkBusy, setBulkBusy] = useState(null);
+    const [bulkNotice, setBulkNotice] = useState(null);
 
     const restartApp = row => {
         setRestartingId(row.domainId);
@@ -229,7 +232,83 @@ const Overview = ({ baseUrl }) => {
         });
     }, [apps, search, statusFilter]);
 
+    const configuredIds = useMemo(() => new Set(apps.filter(row => row.configured).map(row => row.domainId)), [apps]);
+    const selectedConfigured = useMemo(() => selectedIds.filter(id => configuredIds.has(id)), [selectedIds, configuredIds]);
+    const visibleSelectable = useMemo(() => filteredApps.filter(row => row.configured).map(row => row.domainId), [filteredApps]);
+    const allVisibleSelected = visibleSelectable.length > 0 && visibleSelectable.every(id => selectedConfigured.includes(id));
+
+    const toggleRowSelection = (domainId, checked) => {
+        setSelectedIds(prev => (checked ? (prev.includes(domainId) ? prev : [...prev, domainId]) : prev.filter(id => id !== domainId)));
+    };
+    const toggleAllVisible = checked => {
+        setSelectedIds(prev => {
+            if (checked) {
+                const next = [...prev];
+                visibleSelectable.forEach(id => {
+                    if (!next.includes(id)) next.push(id);
+                });
+                return next;
+            }
+            return prev.filter(id => !visibleSelectable.includes(id));
+        });
+    };
+
+    const runBulkAction = op => {
+        if (!selectedConfigured.length) return;
+        setBulkBusy(op);
+        setActionError(null);
+        setBulkNotice(null);
+        api.post('bulk-control', { site_ids: selectedConfigured, op }).then(
+            res => {
+                setBulkBusy(null);
+                const failedRows = Array.isArray(res && res.results) ? res.results.filter(r => !r.ok) : [];
+                if (failedRows.length === 0) {
+                    setSelectedIds([]);
+                    setBulkNotice({
+                        intent: 'success',
+                        text: translate('Overview.bulkSucceeded', { count: String((res && res.succeeded) || selectedConfigured.length) }),
+                    });
+                } else {
+                    const details = failedRows.map(r => `${r.domain}: ${r.error}`).join('; ');
+                    setBulkNotice({
+                        intent: res && res.succeeded > 0 ? 'warning' : 'danger',
+                        text: translate('Overview.bulkPartial', {
+                            succeeded: String((res && res.succeeded) || 0),
+                            failed: String(failedRows.length),
+                            details,
+                        }),
+                    });
+                }
+                overview.reload();
+            },
+            err => {
+                setBulkBusy(null);
+                setActionError(err.message || String(err));
+            },
+        );
+    };
+
     const columns = [
+        ...(configured > 0 ? [{
+            key: 'select',
+            width: '36px',
+            title: (
+                <Checkbox
+                    checked={allVisibleSelected}
+                    disabled={visibleSelectable.length === 0 || Boolean(bulkBusy)}
+                    onChange={toggleAllVisible}
+                    aria-label={translate('Overview.selectAll')}
+                />
+            ),
+            render: row => (row.configured ? (
+                <Checkbox
+                    checked={selectedConfigured.includes(row.domainId)}
+                    disabled={Boolean(bulkBusy)}
+                    onChange={checked => toggleRowSelection(row.domainId, checked)}
+                    aria-label={row.displayName || row.domain}
+                />
+            ) : null),
+        }] : []),
         {
             key: 'domain',
             type: 'title',
@@ -309,6 +388,11 @@ const Overview = ({ baseUrl }) => {
             <ResponsiveTableStyle />
             <ErrorAlert error={overview.data ? null : overview.error} />
             <ErrorAlert error={actionError} />
+            {bulkNotice && (
+                <Alert intent={bulkNotice.intent} onClose={() => setBulkNotice(null)}>
+                    {bulkNotice.text}
+                </Alert>
+            )}
             {Array.isArray(data.errors) && data.errors.length > 0 && (
                 <Alert intent="warning">
                     <Translate content="Overview.helperErrors" />
@@ -438,6 +522,35 @@ const Overview = ({ baseUrl }) => {
             )}
 
             <div style={{ marginTop: '16px' }}>
+                {selectedConfigured.length > 0 && (
+                    <div style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: '8px',
+                        marginBottom: '10px',
+                        padding: '8px 12px',
+                        background: theme.surface,
+                        border: `1px solid ${theme.borderSubtle}`,
+                        borderRadius: '4px',
+                    }}>
+                        <Text fontSize="sm" style={{ fontWeight: 600 }}>
+                            {translate('Overview.selectedCount', { count: String(selectedConfigured.length) })}
+                        </Text>
+                        <Button size="small" icon="play" state={bulkBusy === 'start' ? 'loading' : undefined} disabled={Boolean(bulkBusy)} onClick={() => runBulkAction('start')}>
+                            <Translate content="Domain.actions.start" />
+                        </Button>
+                        <Button size="small" icon="reload" state={bulkBusy === 'restart' ? 'loading' : undefined} disabled={Boolean(bulkBusy)} onClick={() => runBulkAction('restart')}>
+                            <Translate content="Domain.actions.restart" />
+                        </Button>
+                        <Button size="small" icon="stop" intent="danger" state={bulkBusy === 'stop' ? 'loading' : undefined} disabled={Boolean(bulkBusy)} onClick={() => runBulkAction('stop')}>
+                            <Translate content="Domain.actions.stop" />
+                        </Button>
+                        <Button size="small" ghost disabled={Boolean(bulkBusy)} onClick={() => setSelectedIds([])}>
+                            <Translate content="Overview.clearSelection" />
+                        </Button>
+                    </div>
+                )}
                 <List
                     columns={columns}
                     data={filteredApps}

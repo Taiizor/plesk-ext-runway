@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Show recent application or deployment log lines: --logs <domain> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'List preserved releases for a domain: --releases <domain> [-json]',
     'cli.commands.rollback' => 'Roll back a domain to a preserved release and wait for the result: --rollback <domain> <release> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

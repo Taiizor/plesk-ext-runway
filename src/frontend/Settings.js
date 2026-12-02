@@ -3,7 +3,7 @@
 import { createElement, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
-    Alert, Button, Form, FormFieldCheckbox, FormFieldText, RouterLink, Section, Tab, Tabs, Text, Toolbar, Translate, withStatusMessages, useTranslate,
+    Alert, Button, Checkbox, Form, FormFieldCheckbox, FormFieldSelect, FormFieldText, RouterLink, Section, SelectOption, Tab, Tabs, Text, Toolbar, Translate, withStatusMessages, useTranslate,
 } from '@plesk/plesk-ext-sdk';
 import { formErrors } from './lib/api';
 import { useApi, useApiData } from './lib/hooks';
@@ -14,6 +14,24 @@ const FIELDS = ['portMin', 'portMax', 'buildTimeout', 'memoryMb', 'cpuPercent', 
     'buildMemoryMb', 'buildCpuPercent', 'buildTasks', 'maxAppsPerSubscription', 'zeroDowntimeMaxReady', 'zeroDowntimeMaxDrain'];
 /** Switches (booleans): the built-in updater, zero-downtime deployments for customers. */
 const SWITCHES = ['updateCheck', 'updateAuto', 'zeroDowntimeCustomers', 'planPolicies'];
+const OPS_BOOLS = ['history', 'diagnostics', 'preflight', 'releases', 'notifications', 'backup', 'restore_start'];
+const OPS_NUMS = ['history_limit', 'min_free_mb', 'release_limit', 'release_max_mb'];
+const OPS_FORMATS = ['generic', 'slack', 'discord', 'telegram'];
+const OPS_EVENTS = ['deploy_succeeded', 'deploy_failed', 'health_restart', 'health_paused', 'app_start', 'app_stop'];
+const ALL_OPS_KEYS = [...OPS_BOOLS, ...OPS_NUMS, 'notification_format', 'notification_url', 'notification_events'];
+const KNOWN_FIELDS = [...FIELDS, ...SWITCHES, ...ALL_OPS_KEYS.map(key => `ops_${key}`)];
+
+const toFormValues = data => {
+    const ops = (data && data.opsDefaults) || {};
+    const flat = { ...data };
+    OPS_BOOLS.forEach(key => { flat[`ops_${key}`] = Boolean(ops[key]); });
+    OPS_NUMS.forEach(key => { flat[`ops_${key}`] = ops[key] !== undefined ? String(ops[key]) : ''; });
+    flat.ops_notification_format = ops.notification_format || 'generic';
+    flat.ops_notification_url = ops.notification_url || '';
+    flat.ops_notification_events = Array.isArray(ops.notification_events)
+        ? ops.notification_events : ['deploy_failed', 'health_restart', 'health_paused'];
+    return flat;
+};
 
 /** Numeric strings become numbers, switches booleans; anything else is sent as typed (the server validates). */
 const toBody = values => {
@@ -30,6 +48,29 @@ const toBody = values => {
             body[key] = Boolean(values[key]);
         }
     });
+    const ops = {};
+    OPS_BOOLS.forEach(key => {
+        if (values[`ops_${key}`] !== undefined) {
+            ops[key] = Boolean(values[`ops_${key}`]);
+        }
+    });
+    OPS_NUMS.forEach(key => {
+        const raw = values[`ops_${key}`];
+        if (raw !== undefined) {
+            const text = String(raw).trim();
+            ops[key] = /^-?\d+$/.test(text) ? parseInt(text, 10) : text;
+        }
+    });
+    if (values.ops_notification_format !== undefined) {
+        ops.notification_format = values.ops_notification_format;
+    }
+    if (values.ops_notification_url !== undefined) {
+        ops.notification_url = values.ops_notification_url;
+    }
+    if (Array.isArray(values.ops_notification_events)) {
+        ops.notification_events = values.ops_notification_events;
+    }
+    body.opsDefaults = ops;
     return body;
 };
 
@@ -79,9 +120,9 @@ const Settings = ({ baseUrl, statusMessages }) => {
     if (!settings.data) {
         return <ErrorAlert error={settings.error} />;
     }
-    const current = values || settings.data;
+    const current = values || toFormValues(settings.data);
     const unknownErrors = error && error.fieldErrors
-        ? Object.keys(error.fieldErrors).filter(key => FIELDS.indexOf(key) === -1 && SWITCHES.indexOf(key) === -1)
+        ? Object.keys(error.fieldErrors).filter(key => KNOWN_FIELDS.indexOf(key) === -1)
             .map(key => [].concat(error.fieldErrors[key]).join(' '))
         : [];
 
@@ -257,6 +298,73 @@ const Settings = ({ baseUrl, statusMessages }) => {
                                     <Text intent="muted" fontSize="sm"><Translate content="Settings.updatePrivacy" /></Text>
                                 </Section>
                             </div>
+                        </div>
+                    </Tab>
+
+                    <Tab title={<Translate content="Settings.sectionOperations" />} onActivate={() => setActiveTab(5)}>
+                        <div style={{ paddingTop: '12px' }}>
+                            <div style={{ marginBottom: '12px' }}>
+                                <Text intent="muted" fontSize="sm"><Translate content="Settings.sectionOperationsHint" /></Text>
+                            </div>
+                            <FormFieldCheckbox name="ops_history" label={<Translate content="Operations.history" />} />
+                            {current.ops_history && (
+                                <NumberField name="ops_history_limit" label={<Translate content="Operations.history_limit" />} description={<Translate content="Operations.historyHint" />} />
+                            )}
+                            <FormFieldCheckbox name="ops_diagnostics" label={<Translate content="Operations.diagnostics" />} />
+                            {current.ops_diagnostics && (
+                                <FormFieldCheckbox name="ops_preflight" label={<Translate content="Operations.preflight" />} description={<Translate content="Operations.preflightHint" />} />
+                            )}
+                            {(current.ops_diagnostics || current.ops_releases) && (
+                                <NumberField name="ops_min_free_mb" label={<Translate content="Operations.min_free_mb" />} />
+                            )}
+                            <FormFieldCheckbox name="ops_releases" label={<Translate content="Operations.releases" />} description={<Translate content="Operations.releasesHint" />} />
+                            {current.ops_releases && (
+                                <div>
+                                    <NumberField name="ops_release_limit" label={<Translate content="Operations.release_limit" />} description={<Translate content="Operations.retentionHint" />} />
+                                    <NumberField name="ops_release_max_mb" label={<Translate content="Operations.release_max_mb" />} description={<Translate content="Operations.sizeHint" />} />
+                                </div>
+                            )}
+                            <FormFieldCheckbox name="ops_notifications" label={<Translate content="Operations.notifications" />} description={<Translate content="Operations.notificationsHint" />} />
+                            {current.ops_notifications && (
+                                <div>
+                                    <FormFieldSelect name="ops_notification_format" label={<Translate content="Operations.notification_format" />} size="md">
+                                        {OPS_FORMATS.map(fmt => (
+                                            <SelectOption key={fmt} value={fmt}>{translate(`Operations.formats.${fmt}`)}</SelectOption>
+                                        ))}
+                                    </FormFieldSelect>
+                                    <FormFieldText
+                                        name="ops_notification_url"
+                                        label={<Translate content="Operations.notification_url" />}
+                                        description={current.ops_notification_format === 'telegram' ? <Translate content="Operations.telegramUrlHint" /> : null}
+                                        placeholder={current.ops_notification_format === 'telegram'
+                                            ? 'https://api.telegram.org/bot<TOKEN>/sendMessage?chat_id=<ID>'
+                                            : 'https://example.com/runway'}
+                                        size="xl"
+                                        inputProps={{ dir: 'ltr', spellCheck: false, autoCorrect: 'off', autoCapitalize: 'none' }}
+                                    />
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 24px', marginTop: '12px', marginBottom: '12px' }}>
+                                        {OPS_EVENTS.map(ev => {
+                                            const picked = Array.isArray(current.ops_notification_events) ? current.ops_notification_events : [];
+                                            return (
+                                                <Checkbox
+                                                    key={ev}
+                                                    checked={picked.includes(ev)}
+                                                    onChange={checked => setValues({
+                                                        ...current,
+                                                        ops_notification_events: checked ? [...picked, ev] : picked.filter(item => item !== ev),
+                                                    })}
+                                                >
+                                                    <Translate content={`Operations.events.${ev}`} />
+                                                </Checkbox>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+                            <FormFieldCheckbox name="ops_backup" label={<Translate content="Operations.backup" />} description={<Translate content="Operations.backupHint" />} />
+                            {current.ops_backup && (
+                                <FormFieldCheckbox name="ops_restore_start" label={<Translate content="Operations.restore_start" />} description={<Translate content="Operations.restoreStartHint" />} />
+                            )}
                         </div>
                     </Tab>
                 </Tabs>

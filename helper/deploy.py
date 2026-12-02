@@ -238,7 +238,7 @@ def _deploy_once(domain_id, job):
                        request.get("actor") if isinstance(request, dict) else "trigger file")
     release = None
     created = False
-    release_context = {"previous": None, "switch": False}
+    release_context = {"previous": None, "switch": False, "bytes": None}
     # In-place builds always use the logical source, even while a previous isolated release runs.
     build_state = dict(state, _release_dir=state["app_dir"])
     try:
@@ -260,6 +260,7 @@ def _deploy_once(domain_id, job):
             release = record["id"]
             created = True
             build_state, copied = ops_prepare_release(state, pw, options, release)
+            release_context["bytes"] = copied.get("bytes")
             log.line("Prepared isolated release %s (%d bytes); shared paths were not copied." % (release, copied["bytes"]))
         elif mode == "restart":
             data = ops_release_state(domain_id)
@@ -296,8 +297,10 @@ def _deploy_once(domain_id, job):
         if any(fresh.get(key) != state.get(key) for key in ("app_dir", "sysuser", "runtime", "toolchain", "start_cmd")):
             raise HelperError("Application identity or commands changed during deployment; retry with the current configuration")
         if created:
-            call_as_user(pw, _user_release_walk, build_state["_release_dir"], options["shared_paths"],
-                         options["release_max_mb"] * 1024 * 1024, time.monotonic() + 60, None, True, timeout=65)
+            post_build = call_as_user(pw, _user_release_walk, build_state["_release_dir"], options["shared_paths"],
+                                      options["release_max_mb"] * 1024 * 1024, time.monotonic() + 60, None, True, timeout=65)
+            if isinstance(post_build, dict) and isinstance(post_build.get("bytes"), int):
+                release_context["bytes"] = post_build["bytes"]
             call_as_user(pw, _user_shared_links, state["app_dir"], build_state["_release_dir"],
                          options["shared_paths"], state["runtime"], timeout=30)
         if mode in ("build", "fetch"):
@@ -334,7 +337,7 @@ def _deploy_once(domain_id, job):
     finally:
         try:
             restore_units = ops_release_result(state, pw, options, release, release_context["previous"], ok, created,
-                                               switched=release_context["switch"])
+                                               switched=release_context["switch"], size_bytes=release_context.get("bytes"))
             if created and not ok and release_context["previous"] is None:
                 call_as_user(pw, _user_remove_release, pw.pw_dir, domain_id, release, timeout=120)
             if not ok and restore_units:

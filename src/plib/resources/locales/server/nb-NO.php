@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'Ugyldig operasjon.',
     'errorPlanRuntime' => 'Dette kjøretidsmiljøet er ikke tillatt i tjenesteplanen til abonnementet.',
     'planLimitApps' => 'Runway: aktiverte applikasjoner',
     'planLimitMemory' => 'Runway: minne per applikasjon (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Vis nylige linjer i applikasjons- eller utrullingsloggen: --logs <domene> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'List oppbevarte utgivelser for et domene: --releases <domene> [-json]',
     'cli.commands.rollback' => 'Rull et domene tilbake til en oppbevart utgivelse og vent på resultatet: --rollback <domene> <utgivelse> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

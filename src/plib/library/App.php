@@ -1695,6 +1695,78 @@ class Modules_Runway_App
     }
 
     /**
+     * Starts, stops, restarts or deploys a configured application and returns the localized UI payload.
+     *
+     * @param string $op start|stop|restart|deploy
+     * @param bool $plain In-place restart when zero-downtime is on
+     * @return array ['message' => string, 'job'?: string]
+     * @throws Modules_Runway_Exception|Modules_Runway_ValidationException
+     */
+    public function control($op, $plain = false)
+    {
+        if (!$this->isConfigured()) {
+            throw new Modules_Runway_Exception(pm_Locale::lmsg('errorNotConfigured'));
+        }
+        $domainId = (int)$this->domain->getId();
+        switch ($op) {
+            case 'start':
+            case 'stop':
+            case 'restart':
+                $payload = ['domain_id' => $domainId, 'action' => $op];
+                if ($op === 'restart' && $plain) {
+                    $payload['plain'] = true;
+                }
+                $result = Modules_Runway_Helper::call('app-action', $payload);
+                if (!empty($result['job'])) {
+                    return ['message' => pm_Locale::lmsg('messageSwitchStarted'), 'job' => (string)$result['job']];
+                }
+                if ($op === 'restart' && $plain) {
+                    return ['message' => pm_Locale::lmsg('messageAction_restartPlain')];
+                }
+                return ['message' => pm_Locale::lmsg('messageAction_' . $op)];
+            case 'deploy':
+                $result = Modules_Runway_Helper::call('app-deploy', ['domain_id' => $domainId, 'build' => true, 'start' => true]);
+                return ['message' => pm_Locale::lmsg('messageDeployStarted'), 'job' => $result['job']];
+            default:
+                throw new Modules_Runway_ValidationException(['op' => [pm_Locale::lmsg('errorInvalidOperation')]]);
+        }
+    }
+
+    /**
+     * Runs a one-off bounded command inside the application's environment and isolation policy.
+     *
+     * @param mixed $command
+     * @param mixed $timeout Seconds (5-300, default 60)
+     * @param string $actor Audit actor name
+     * @return array
+     * @throws Modules_Runway_Exception|Modules_Runway_ValidationException
+     */
+    public function runTask($command, $timeout = 60, $actor = 'panel')
+    {
+        if (!$this->isConfigured()) {
+            throw new Modules_Runway_Exception(pm_Locale::lmsg('errorNotConfigured'));
+        }
+        $cmd = is_scalar($command) && !is_bool($command) ? trim((string)$command) : '';
+        if ($cmd === '' || strlen($cmd) > 1000 || preg_match('/[\x00-\x1f\x7f]/', $cmd)) {
+            throw new Modules_Runway_ValidationException(['command' => [pm_Locale::lmsg('errorTaskCmd')]]);
+        }
+        $seconds = 60;
+        if ($timeout !== null && $timeout !== '') {
+            $raw = is_scalar($timeout) && !is_bool($timeout) ? trim((string)$timeout) : 'x';
+            if (!ctype_digit($raw) || (int)$raw < 5 || (int)$raw > 300) {
+                throw new Modules_Runway_ValidationException(['timeout' => [pm_Locale::lmsg('errorTaskTimeout')]]);
+            }
+            $seconds = (int)$raw;
+        }
+        return Modules_Runway_Helper::call('app-task', [
+            'domain_id' => (int)$this->domain->getId(),
+            'command' => $cmd,
+            'timeout' => $seconds,
+            'actor' => (string)$actor !== '' ? (string)$actor : 'panel',
+        ]);
+    }
+
+    /**
      * Writes the minimal sample application of a runtime into the application root, as the
      * subscription's system user (helper app-sample). The configuration is not changed.
      * The helper refuses a non-empty application root unless $force is set.

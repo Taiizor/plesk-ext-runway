@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'Neplatná operace.',
     'errorPlanRuntime' => 'Servisní plán předplatného toto běhové prostředí nepovoluje.',
     'planLimitApps' => 'Runway: povolené aplikace',
     'planLimitMemory' => 'Runway: paměť na aplikaci (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Zobrazí poslední řádky protokolu aplikace nebo nasazení: --logs <doména> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Vypíše uchovaná vydání pro doménu: --releases <doména> [-json]',
     'cli.commands.rollback' => 'Vrátí doménu na uchované vydání a počká na výsledek: --rollback <doména> <vydání> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

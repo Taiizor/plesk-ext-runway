@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => '無效的操作。',
     'errorPlanRuntime' => '訂閱的服務方案不允許此執行環境。',
     'planLimitApps' => 'Runway：已啟用的應用程式數',
     'planLimitMemory' => 'Runway：每個應用程式的記憶體 (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => '顯示最近的應用程式或部署日誌行：--logs <網域> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => '列出網域保留的釋出版本：--releases <網域> [-json]',
     'cli.commands.rollback' => '將網域復原至保留的版本並等待結果：--rollback <網域> <版本> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

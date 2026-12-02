@@ -270,7 +270,7 @@ def ops_stage_release(state, release, target=None):
     return previous
 
 
-def ops_release_result(state, pw, options, release, previous, ok, created, switched=False):
+def ops_release_result(state, pw, options, release, previous, ok, created, switched=False, size_bytes=None):
     if previous is None:
         return
     path = ops_dir(state["domain_id"]) + "/releases.json"
@@ -284,7 +284,7 @@ def ops_release_result(state, pw, options, release, previous, ok, created, switc
         if switched and (any(unit_is_active(app_unit(state["domain_id"], slot)) for slot in changed)
                          or (current.get("slot") or "") in changed or read_pointer_slot(state) in changed):
             if created and release:
-                data.setdefault("records", []).append(ops_release_record(state, release))
+                data.setdefault("records", []).append(ops_release_record(state, release, size_bytes=size_bytes))
                 write_json(path, data)
             return False
         for slot in changed:
@@ -303,7 +303,7 @@ def ops_release_result(state, pw, options, release, previous, ok, created, switc
         return True
     if release and created:
         records = data.setdefault("records", [])
-        records.append(ops_release_record(state, release))
+        records.append(ops_release_record(state, release, size_bytes=size_bytes))
     protected = set((data.get("slots") or {}).values())
     records = data.get("records") or []
     keep = set(item["id"] for item in records[-options["release_limit"]:]) | protected
@@ -321,10 +321,13 @@ def ops_release_result(state, pw, options, release, previous, ok, created, switc
     return False
 
 
-def ops_release_record(state, release):
-    return {"id": release, "state": "ready", "created_at": now_iso(),
-            "runtime": state["runtime"], "toolchain": state["toolchain"],
-            "start_hash": hashlib.sha256(state["start_cmd"].encode()).hexdigest()}
+def ops_release_record(state, release, size_bytes=None):
+    record = {"id": release, "state": "ready", "created_at": now_iso(),
+              "runtime": state["runtime"], "toolchain": state["toolchain"],
+              "start_hash": hashlib.sha256(state["start_cmd"].encode()).hexdigest()}
+    if isinstance(size_bytes, int) and size_bytes >= 0:
+        record["size_bytes"] = size_bytes
+    return record
 
 
 def ops_retire_slots(state, preserve_classic=False):

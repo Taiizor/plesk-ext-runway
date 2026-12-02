@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'Operasi tidak sah.',
     'errorPlanRuntime' => 'Masa jalan ini tidak dibenarkan oleh pelan perkhidmatan langganan.',
     'planLimitApps' => 'Runway: aplikasi yang didayakan',
     'planLimitMemory' => 'Runway: memori setiap aplikasi (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Papar baris log aplikasi atau pelaksanaan terkini: --logs <domain> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Senaraikan keluaran yang disimpan bagi sesuatu domain: --releases <domain> [-json]',
     'cli.commands.rollback' => 'Pulihkan domain kepada keluaran yang disimpan dan tunggu hasilnya: --rollback <domain> <keluaran> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

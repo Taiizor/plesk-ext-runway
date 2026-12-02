@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'Hindi wastong operasyon.',
     'errorPlanRuntime' => 'Hindi pinapayagan ng service plan ng subscription ang runtime na ito.',
     'planLimitApps' => 'Runway: mga naka-enable na application',
     'planLimitMemory' => 'Runway: memorya sa bawat application (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Ipakita ang mga kamakailang linya ng log ng app o deployment: --logs <domain> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Ilista ang mga naka-save na release para sa isang domain: --releases <domain> [-json]',
     'cli.commands.rollback' => 'I-rollback ang domain sa naka-save na release at hintayin ang resulta: --rollback <domain> <release> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

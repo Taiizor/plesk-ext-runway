@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => '잘못된 작업입니다.',
     'errorPlanRuntime' => '구독의 서비스 플랜에서 이 런타임을 허용하지 않습니다.',
     'planLimitApps' => 'Runway: 활성화된 애플리케이션',
     'planLimitMemory' => 'Runway: 애플리케이션당 메모리(MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => '최근 애플리케이션 또는 배포 로그 줄 표시: --logs <도메인> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => '도메인의 보존된 릴리스 목록 표시: --releases <도메인> [-json]',
     'cli.commands.rollback' => '도메인을 보존된 릴리스로 롤백하고 결과 대기: --rollback <도메인> <릴리스> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

@@ -187,7 +187,13 @@ const Domain = ({ baseUrl, statusMessages }) => {
         poke();
         setDrawerBusy(true);
         setDrawerError(null);
-        api.post('app/sample', { site_id: siteId, runtime: values.runtime, listen: values.listen, force: Boolean(values.force) }).then(result => {
+        api.post('app/sample', {
+            site_id: siteId,
+            runtime: values.runtime,
+            listen: values.listen,
+            force: Boolean(values.force),
+            enable: Boolean(values.enable),
+        }).then(result => {
             setDrawerBusy(false);
             setDrawer(null);
             reportApplied(result, translate('Domain.messages.sampleCreated'));

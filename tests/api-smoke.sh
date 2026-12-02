@@ -711,6 +711,30 @@ fi
 out=$(cli --update now); code=$?
 [ $code -eq 2 ] && echo "$out" | grep -q 'Usage: plesk ext runway --update \[-no-wait\]' && ok "CLI --update takes no argument (exit 2)" || bad "CLI --update argument ($code): $out"
 
+echo "== logs, task and bulk-control regressions"
+DL_RESP=$(curl -s -i -b "$JAR" "$API/app/log-download?site_id=$SITE_ID&kind=app")
+echo "$DL_RESP" | grep -qi '^Content-Disposition:.*attachment' && ! echo "$DL_RESP" | grep -qi '<!DOCTYPE html' \
+    && ok "api/app/log-download returns raw text/plain without HTML layout" \
+    || bad "api/app/log-download response unexpected: $(echo "$DL_RESP" | head -n 20)"
+if [ "$CONFIGURED" = "True" ]; then
+    check "api/app/task runs a bounded command" \
+        "d['status'] == 'success' and d['data']['exit_code'] == 0 and 'runway-api-task' in d['data']['output']" \
+        "$(post app/task "{\"site_id\": $SITE_ID, \"command\": \"echo runway-api-task\", \"timeout\": 30}")"
+    check "api/bulk-control rejects empty selection" "d['status'] == 'error' and 'site_ids' in d['errors']" \
+        "$(post bulk-control "{\"site_ids\": [], \"op\": \"restart\"}")"
+    out=$(cli --logs "$DOMAIN" -lines=5 -json); code=$?
+    [ $code -eq 0 ] && echo "$out" | jexpr "d['domain'] == '$DOMAIN' and 'log' in d" | grep -q '^True$' \
+        && ok "CLI --logs -json" || bad "CLI --logs ($code): $out"
+    out=$(cli --releases "$DOMAIN" -json); code=$?
+    [ $code -eq 0 ] && echo "$out" | jexpr "d['domain'] == '$DOMAIN' and isinstance(d['releases'], list)" | grep -q '^True$' \
+        && ok "CLI --releases -json" || bad "CLI --releases ($code): $out"
+    out=$(cli --task "$DOMAIN" -cmd="echo cli-task-ok" -json); code=$?
+    [ $code -eq 0 ] && echo "$out" | jexpr "d['exit_code'] == 0 and 'cli-task-ok' in d['output']" | grep -q '^True$' \
+        && ok "CLI --task -json" || bad "CLI --task ($code): $out"
+else
+    skip "api/app/task and CLI --logs/--releases/--task: $DOMAIN not configured"
+fi
+
 echo "== navigation and the icon of a domain row (hooks/CustomButtons.php)"
 # The panel pages carry the navigation and the rows of the domain list as JSON: the navigation
 # entry is "extNavButton_runway_<n>", a row button "extensionButton_<place>_<n>_runway".

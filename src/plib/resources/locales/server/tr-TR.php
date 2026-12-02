@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Uygulama veya dağıtım günlüğünün son satırlarını gösterir: --logs <alan-adı> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Bir alan adı için saklanan sürümleri listeler: --releases <alan-adı> [-json]',
     'cli.commands.rollback' => 'Bir alan adını saklanan bir sürüme geri alır ve sonucu bekler: --rollback <alan-adı> <sürüm> [-no-wait]',
+    'cli.commands.task' => 'Uygulama ortamında sınırlı tek seferlik komut çalıştırır: --task <alan-adı> -cmd=<komut> [-timeout=N] [-json]',
 ];

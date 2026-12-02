@@ -21,11 +21,13 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
   unsaved credential testing in Optional Operations.
 - Auto-detected database/cache Unix socket quick-add chips (`detected_sockets`) on the Isolation
   panel and curated per-runtime Framework Presets quick-fill in domain settings.
-- Overview status filter (`all` / `configured` / `running` / `attention`) and enhanced Log viewer
+- Overview status filter (`all` / `configured` / `running` / `attention`), multi-select bulk actions (`POST api/bulk-control` for Start / Restart / Stop), and enhanced Log viewer
   with line-count selection (`300`/`1000`/`2000`), server-backed full `.log` downloads
   (`api/app/log-download`), filter match counts, and subtle log-level highlighting.
 - Extended Plesk CLI (`--logs <domain> [-deploy] [-lines=N] [-json]`, `--releases <domain> [-json]`,
-  `--rollback <domain> <release> [-no-wait]`, plus `-json` output on `--list`, `--status`, `--toolchains`).
+  `--rollback <domain> <release> [-no-wait]`, `--task <domain> -cmd=<command> [-timeout=N] [-json]`, plus `-json` output on `--list`, `--status`, `--toolchains`).
+- Server-wide Optional operations template defaults in Settings (`Settings::opsDefaults()`, admin-only one-click **Fill from server defaults** on domains), release timestamps and sizes in the Releases panel, runtime command presets in **Run command**, an opt-in **Enable and start after creation** toggle in the sample drawer, Telegram webhook URL guidance, and Puppeteer-based UI smoke verification (`bun run test:ui`).
+- Phased/held APT library matching in `dependency_install()` so missing build/isolation `-dev` packages pin the compatible installed repository version (`apt-cache madison`) instead of failing when Ubuntu phased updates hold shared runtime libraries such as `libssl3t64`.
 - ESLint configuration (`bun run lint:frontend`), pure PHP core unit tests (`tests/php/core.php`),
   and unified dark/light theme tokens (`src/frontend/lib/theme.js`).
 

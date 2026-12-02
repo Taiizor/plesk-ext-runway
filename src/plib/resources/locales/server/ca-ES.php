@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'Operació no vàlida.',
     'errorPlanRuntime' => 'El pla de servei de la subscripció no permet aquest entorn d\'execució.',
     'planLimitApps' => 'Runway: aplicacions habilitades',
     'planLimitMemory' => 'Runway: memòria per aplicació (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Mostra les darreres línies de registre de l\'aplicació o desplegament: --logs <domini> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Llista les versions conservades per a un domini: --releases <domini> [-json]',
     'cli.commands.rollback' => 'Reverteix un domini a una versió conservada i espera el resultat: --rollback <domini> <versió> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

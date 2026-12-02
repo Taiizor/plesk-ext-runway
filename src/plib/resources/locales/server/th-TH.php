@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'การดำเนินการไม่ถูกต้อง',
     'errorPlanRuntime' => 'แผนบริการของการสมัครใช้บริการไม่อนุญาตให้ใช้รันไทม์นี้',
     'planLimitApps' => 'Runway: แอปพลิเคชันที่เปิดใช้งาน',
     'planLimitMemory' => 'Runway: หน่วยความจำต่อแอปพลิเคชัน (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'แสดงบรรทัดบันทึกล่าสุดของแอปพลิเคชันหรือการปรับใช้: --logs <โดเมน> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'แสดงรายการรุ่นที่เก็บรักษาไว้สำหรับโดเมน: --releases <โดเมน> [-json]',
     'cli.commands.rollback' => 'ย้อนกลับโดเมนไปยังรุ่นที่เก็บรักษาไว้และรอผลลัพธ์: --rollback <โดเมน> <รุ่น> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => '無効な操作です。',
     'errorPlanRuntime' => 'このランタイムはサブスクリプションのサービスプランで許可されていません。',
     'planLimitApps' => 'Runway: 有効なアプリケーション数',
     'planLimitMemory' => 'Runway: アプリケーションあたりのメモリ（MiB）',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'アプリケーションまたはデプロイログの最新行を表示: --logs <ドメイン> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'ドメインの保存済みリリース一覧を表示: --releases <ドメイン> [-json]',
     'cli.commands.rollback' => 'ドメインを保存済みリリースにロールバックして結果を待機: --rollback <ドメイン> <リリース> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];

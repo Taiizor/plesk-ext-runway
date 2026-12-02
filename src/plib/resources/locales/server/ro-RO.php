@@ -7,7 +7,7 @@
 // Placeholders use %%name%%. One entry per line (tests/check_locales.py parses this file).
 
 return [
-    'errorInvalidOperation' => 'Invalid operation.',
+    'errorInvalidOperation' => 'Operație nevalidă.',
     'errorPlanRuntime' => 'Acest mediu de execuție nu este permis de planul de servicii al abonamentului.',
     'planLimitApps' => 'Runway: aplicații activate',
     'planLimitMemory' => 'Runway: memorie per aplicație (MiB)',
@@ -134,4 +134,5 @@ return [
     'cli.commands.logs' => 'Afișează liniile recente ale jurnalului aplicației sau implementării: --logs <domeniu> [-deploy] [-lines=N] [-json]',
     'cli.commands.releases' => 'Listează versiunile păstrate pentru un domeniu: --releases <domeniu> [-json]',
     'cli.commands.rollback' => 'Revine cu un domeniu la o versiune păstrată și așteaptă rezultatul: --rollback <domeniu> <versiune> [-no-wait]',
+    'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
 ];
