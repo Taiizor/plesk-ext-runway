@@ -27,6 +27,7 @@ COMMANDS = {
     "app-page": cmd_app_page,
     "app-status": cmd_app_status,
     "app-logs": cmd_app_logs,
+    "app-task": cmd_app_task,
     "app-inspect": cmd_app_inspect,
     "docroot-check": cmd_docroot_check,
     "docroot-access": cmd_docroot_access,

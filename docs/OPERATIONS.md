@@ -128,7 +128,9 @@ Sending runs as the subscription user. All resolved addresses must be public; co
 those checked addresses with normal certificate/hostname verification. Proxies and redirects
 are disabled. Bounds: 8 KiB body, 5-second HTTP timeout, 10-second child deadline. Delivery is one
 attempt without a durable retry queue; errors never fail application control/deployments. The
-panel shows the last attempt. Slack/Discord formats need an adapter for this generic JSON.
+panel shows the last attempt and supports testing unsaved URL/format/secret settings cleanly. Choose
+**Payload format** (`generic` raw JSON, `slack` mrkdwn blocks, `discord` embeds, or HTML-escaped
+`telegram` Bot API messages).
 
 ## Plesk backup and recovery
 

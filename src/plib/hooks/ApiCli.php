@@ -74,6 +74,21 @@ class Modules_Runway_ApiCli extends pm_Hook_ApiCli
         $this->dispatch('update');
     }
 
+    public function logsCommand()
+    {
+        $this->dispatch('logs');
+    }
+
+    public function releasesCommand()
+    {
+        $this->dispatch('releases');
+    }
+
+    public function rollbackCommand()
+    {
+        $this->dispatch('rollback');
+    }
+
     /**
      * @param string $command
      */

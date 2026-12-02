@@ -8,6 +8,7 @@ export const operationsValues = options => ({
     ...options,
     shared_paths: (options.shared_paths || []).join('\n'),
     exclude_paths: (options.exclude_paths || []).join('\n'),
+    notification_format: options.notification_format || 'generic',
     notification_secret: '',
     clear_notification_secret: false,
 });

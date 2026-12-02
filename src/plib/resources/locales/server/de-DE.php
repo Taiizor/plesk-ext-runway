@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% existiert, ist aber kein Ordner.',
     'errorDocumentRootDenied' => 'Zum Ändern des Dokumentstamms ist die Berechtigung erforderlich, die Hosting-Einstellungen dieser Domain in Plesk zu verwalten.',
     'errorDocumentRootChange' => 'Plesk hat den Dokumentstamm nicht geändert: %%details%%',
+    'errorTaskCmd' => 'Der Befehl muss einzeilig sein und darf keine Steuerzeichen enthalten (max. 1000 Zeichen).',
+    'errorTaskTimeout' => 'Das Zeitlimit des Befehls muss zwischen 5 und 300 Sekunden liegen.',
+    'errorProxyTimeout' => 'Das Proxy-Zeitlimit muss 0 oder eine ganze Sekundenzahl zwischen %%min%% und %%max%% sein.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Speicherlimit (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Gleicht die Anwendungsdienste mit Plesk ab (gelöschte, umbenannte oder gesperrte Domains).',
     'cli.commands.check-update' => 'Fragt bei GitHub das neueste Runway-Release ab und zeigt die installierte und die neueste Version an.',
     'cli.commands.update' => 'Aktualisiert Runway auf das neueste GitHub-Release und wartet auf das Ergebnis: --update [-no-wait]',
+    'cli.commands.logs' => 'Zeigt aktuelle Zeilen des Anwendungs- oder Bereitstellungsprotokolls: --logs <domain> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Listet aufbewahrte Releases einer Domain auf: --releases <domain> [-json]',
+    'cli.commands.rollback' => 'Stellt eine Domain auf ein aufbewahrtes Release zurück und wartet auf das Ergebnis: --rollback <domain> <release> [-no-wait]',
 ];

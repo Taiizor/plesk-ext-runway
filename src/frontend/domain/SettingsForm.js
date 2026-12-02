@@ -3,7 +3,7 @@
 import { createElement, useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
-    Alert, Button, Form, FormField, FormFieldCheckbox, FormFieldSelect, FormFieldText, Panel, Section, SelectOption, Status, Text,
+    Alert, Button, Form, FormField, FormFieldCheckbox, FormFieldSelect, FormFieldText, Panel, Section, Select, SelectOption, Status, Text,
     Translate, useTranslate,
 } from '@plesk/plesk-ext-sdk';
 import { formErrors } from '../lib/api';
@@ -13,9 +13,37 @@ import { documentRootChange, normalDocumentRoot } from '../lib/documentRoot';
 import { helperText, isObject, isolate, runtimeDefaults, runtimeName, unixSupported } from '../lib/format';
 
 const ADVANCED = ['buildCmd', 'startCmd', 'env', 'mountPath', 'changeDocumentRoot', 'documentRoot', 'staticPaths', 'healthPath', 'healthMatch', 'healthWatch',
-    'healthWatchInterval', 'healthWatchFailures', 'autoDeploy', 'memoryMb', 'cpuPercent', 'tasks',
+    'healthWatchInterval', 'healthWatchFailures', 'proxyTimeout', 'proxyBuffering', 'autoDeploy', 'memoryMb', 'cpuPercent', 'tasks',
     'zeroDowntime', 'readyTimeout', 'drainSeconds'];
 const LIMITS = ['memoryMb', 'cpuPercent', 'tasks'];
+const FRAMEWORK_PRESETS = {
+    node: [
+        { id: 'nextjs', label: 'Next.js', buildCmd: 'npm run build', startCmd: 'npx next start -p ${PORT}', staticPaths: '/_next/static', healthPath: '/' },
+        { id: 'nuxt', label: 'Nuxt', buildCmd: 'npm run build', startCmd: 'node .output/server/index.mjs', staticPaths: '/_nuxt', healthPath: '/' },
+        { id: 'nestjs', label: 'NestJS', buildCmd: 'npm run build', startCmd: 'node dist/main.js', staticPaths: '', healthPath: '/health' },
+        { id: 'express', label: 'Express / Fastify', buildCmd: '', startCmd: 'node server.js', staticPaths: '/public', healthPath: '/healthz' },
+    ],
+    python: [
+        { id: 'django', label: 'Django (Gunicorn)', buildCmd: 'python manage.py collectstatic --noinput', startCmd: 'gunicorn config.wsgi:application --bind ${LISTEN_ADDR}', staticPaths: '/static', healthPath: '/' },
+        { id: 'fastapi', label: 'FastAPI (Uvicorn)', buildCmd: '', startCmd: 'uvicorn main:app --host 127.0.0.1 --port ${PORT}', staticPaths: '', healthPath: '/health' },
+        { id: 'flask', label: 'Flask (Gunicorn)', buildCmd: '', startCmd: 'gunicorn app:app --bind ${LISTEN_ADDR}', staticPaths: '/static', healthPath: '/' },
+    ],
+    bun: [
+        { id: 'elysia', label: 'Elysia / Hono', buildCmd: '', startCmd: 'bun run src/index.ts', staticPaths: '/public', healthPath: '/healthz' },
+    ],
+    php: [
+        { id: 'laravel', label: 'Laravel (Octane / FrankenPHP)', buildCmd: 'composer install --no-dev --optimize-autoloader', startCmd: '', staticPaths: '/build\n/storage', healthPath: '/up' },
+    ],
+    dotnet: [
+        { id: 'aspnet', label: 'ASP.NET Core', buildCmd: 'dotnet publish -c Release -o out', startCmd: 'dotnet out/App.dll', staticPaths: '/wwwroot', healthPath: '/health' },
+    ],
+    go: [
+        { id: 'fiber', label: 'Go Web / Gin / Fiber', buildCmd: 'go build -o app .', startCmd: './app', staticPaths: '/static', healthPath: '/healthz' },
+    ],
+    rust: [
+        { id: 'axum', label: 'Axum / Actix Web', buildCmd: 'cargo build --release', startCmd: './target/release/app', staticPaths: '', healthPath: '/healthz' },
+    ],
+};
 // Fields the default commands depend on.
 const DEFAULTS_INPUTS = ['runtime', 'toolchain', 'listen', 'mode'];
 const monospace = { fontFamily: 'Menlo, Consolas, "Liberation Mono", monospace', fontSize: '12px' };
@@ -94,6 +122,8 @@ export const formValues = data => {
         healthWatch: Boolean(config.healthWatch),
         healthWatchInterval: text(config.healthWatchInterval || 30),
         healthWatchFailures: text(config.healthWatchFailures || 3),
+        proxyTimeout: text(config.proxyTimeout || 0),
+        proxyBuffering: config.proxyBuffering !== false,
         buildCmd: text(config.buildCmd),
         startCmd: text(config.startCmd),
         autoDeploy: config.autoDeploy !== false,
@@ -150,6 +180,9 @@ const requestBody = (values, data, isAdmin, supportsBuild, openedRoot) => {
                 body[key] = /^\d+$/.test(raw) ? parseInt(raw, 10) : raw;
             });
         }
+        const rawProxyTimeout = String(values.proxyTimeout || '0').trim();
+        body.proxyTimeout = /^\d+$/.test(rawProxyTimeout) ? parseInt(rawProxyTimeout, 10) : rawProxyTimeout;
+        body.proxyBuffering = Boolean(values.proxyBuffering);
     }
     // env is omitted when the stored variables could not be loaded (the helper keeps them).
     if (typeof data.env === 'string') {
@@ -194,6 +227,7 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
     const [advanced, setAdvanced] = useState(false);
     const [pingBusy, setPingBusy] = useState(false);
     const [pingResult, setPingResult] = useState(null);
+    const [selectedPreset, setSelectedPreset] = useState('');
 
     const testHealthEndpoint = () => {
         if (!api || !siteId) return;
@@ -287,7 +321,7 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
     const visible = ['enabled', 'runtime', 'appRoot', 'mode', 'startCmd', 'env', 'autoDeploy']
         .concat(supportsBuild ? ['buildCmd'] : [])
         .concat(kind !== 'none' ? ['toolchain'] : [])
-        .concat(worker ? [] : ['listen', 'documentRoot', 'staticPaths', 'healthPath', 'healthMatch', 'healthWatch', 'zeroDowntime'])
+        .concat(worker ? [] : ['listen', 'documentRoot', 'staticPaths', 'healthPath', 'healthMatch', 'healthWatch', 'proxyTimeout', 'proxyBuffering', 'zeroDowntime'])
         .concat(!worker && values.healthWatch ? ['healthWatchInterval', 'healthWatchFailures'] : [])
         .concat(!worker && values.zeroDowntime ? ['readyTimeout', 'drainSeconds'] : [])
         .concat(values.mode === 'path' ? ['mountPath'] : [])
@@ -371,6 +405,34 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
             return;
         }
         setValues(prev => ({ ...prev, buildCmd: text(current.build_cmd), startCmd: text(current.start_cmd) }));
+        setDefaultsNotice({ applied: true });
+    };
+
+    const runtimePresets = FRAMEWORK_PRESETS[values.runtime] || [];
+    const applyFrameworkPreset = presetId => {
+        setSelectedPreset(presetId);
+        const preset = runtimePresets.find(item => item.id === presetId);
+        if (!preset) {
+            return;
+        }
+        setValues(prev => {
+            const next = { ...prev };
+            if (supportsBuild && preset.buildCmd !== undefined) {
+                next.buildCmd = preset.buildCmd;
+            }
+            if (preset.startCmd) {
+                next.startCmd = preset.startCmd;
+            } else if (!next.startCmd.trim() && commandDefaults && commandDefaults.start_cmd) {
+                next.startCmd = text(commandDefaults.start_cmd);
+            }
+            if (preset.staticPaths) {
+                next.staticPaths = preset.staticPaths;
+            }
+            if (!worker && preset.healthPath) {
+                next.healthPath = preset.healthPath;
+            }
+            return next;
+        });
         setDefaultsNotice({ applied: true });
     };
 
@@ -521,18 +583,34 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
                         inputProps={codeInput}
                     />
                     <FormField>
-                        <Button ghost icon="reset" onClick={useDefaults} disabled={!commandDefaults}>
-                            <Translate content="Domain.form.useDefaults" />
-                        </Button>
-                        {defaultsNotice && (
-                            <span style={noticeStyle}>
-                                <Status intent={defaultsNotice.applied ? 'success' : 'warning'}>
-                                    {defaultsNotice.applied
-                                        ? <Translate content="Domain.form.useDefaultsDone" />
-                                        : <Translate content="Domain.form.useDefaultsNone" />}
-                                </Status>
-                            </span>
-                        )}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                            <Button ghost icon="reset" onClick={useDefaults} disabled={!commandDefaults}>
+                                <Translate content="Domain.form.useDefaults" />
+                            </Button>
+                            {runtimePresets.length > 0 && (
+                                <div style={{ width: '220px', maxWidth: '100%' }}>
+                                    <Select
+                                        size="fill"
+                                        value={selectedPreset}
+                                        placeholder={translate('Domain.form.frameworkPresetPlaceholder')}
+                                        onChange={applyFrameworkPreset}
+                                    >
+                                        {runtimePresets.map(preset => (
+                                            <SelectOption key={preset.id} value={preset.id}>{preset.label}</SelectOption>
+                                        ))}
+                                    </Select>
+                                </div>
+                            )}
+                            {defaultsNotice && (
+                                <span style={noticeStyle}>
+                                    <Status intent={defaultsNotice.applied ? 'success' : 'warning'}>
+                                        {defaultsNotice.applied
+                                            ? <Translate content="Domain.form.useDefaultsDone" />
+                                            : <Translate content="Domain.form.useDefaultsNone" />}
+                                    </Status>
+                                </span>
+                            )}
+                        </div>
                     </FormField>
                     <FormField
                         label={<Translate content="Domain.form.env" />}
@@ -639,7 +717,7 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
                                 inputProps={pathInput}
                             />
                             {api && siteId && (
-                                <div style={{ marginTop: '-8px', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <div style={{ marginTop: '-8px', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                                     <Button
                                         size="small"
                                         icon="refresh"
@@ -647,15 +725,19 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
                                         state={pingBusy ? 'loading' : undefined}
                                         onClick={testHealthEndpoint}
                                     >
-                                        Test Endpoint
+                                        <Translate content="Domain.form.testEndpoint" />
                                     </Button>
-                                    {pingResult && (
-                                        <Status intent={pingResult.healthy ? 'success' : 'danger'}>
-                                            {pingResult.healthy
-                                                ? `HTTP ${pingResult.status_code || 200} (${pingResult.latency_ms} ms)`
-                                                : `${pingResult.detail || 'Failed'} (${pingResult.latency_ms} ms)`}
-                                        </Status>
-                                    )}
+                                    {pingResult && (() => {
+                                        const httpCode = pingResult.status_code ?? (pingResult.params && pingResult.params.code);
+                                        const failDetail = pingResult.detail || translate('Domain.form.testEndpointFailed');
+                                        return (
+                                            <Status intent={pingResult.healthy ? 'success' : 'danger'}>
+                                                {pingResult.healthy
+                                                    ? `HTTP ${httpCode || 200} (${pingResult.latency_ms} ms)`
+                                                    : `${failDetail}${httpCode ? ` [HTTP ${httpCode}]` : ''} (${pingResult.latency_ms} ms)`}
+                                            </Status>
+                                        );
+                                    })()}
                                 </div>
                             )}
                         </div>
@@ -708,6 +790,22 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
                             description={<Translate content="Domain.form.healthWatchFailuresHint" />}
                             size="md"
                             inputProps={numberInput}
+                        />
+                    )}
+                    {!worker && (
+                        <FormFieldText
+                            name="proxyTimeout"
+                            label={<Translate content="Domain.form.proxyTimeout" />}
+                            description={<Translate content="Domain.form.proxyTimeoutHint" />}
+                            size="md"
+                            inputProps={numberInput}
+                        />
+                    )}
+                    {!worker && (
+                        <FormFieldCheckbox
+                            name="proxyBuffering"
+                            label={<Translate content="Domain.form.proxyBuffering" />}
+                            description={<Translate content="Domain.form.proxyBufferingHint" />}
                         />
                     )}
                     <FormFieldCheckbox
@@ -788,6 +886,8 @@ SettingsForm.propTypes = {
     saving: PropTypes.bool,
     error: PropTypes.object,
     onSave: PropTypes.func.isRequired,
+    api: PropTypes.object,
+    siteId: PropTypes.string,
 };
 
 export default SettingsForm;

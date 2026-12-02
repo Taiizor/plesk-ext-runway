@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% існує, але не є папкою.',
     'errorDocumentRootDenied' => 'Щоб змінити кореневий каталог документів, потрібен дозвіл на керування налаштуваннями хостингу цього домену в Plesk.',
     'errorDocumentRootChange' => 'Plesk не змінив кореневий каталог документів: %%details%%',
+    'errorTaskCmd' => 'Команда має бути в один рядок без керівних символів (макс. 1000 символів).',
+    'errorTaskTimeout' => 'Таймаут команди має бути від 5 до 300 секунд.',
+    'errorProxyTimeout' => 'Таймаут проксі має бути 0 або цілим числом секунд від %%min%% до %%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Обмеження пам’яті (МіБ)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Узгодити служби застосунків із Plesk (видалені, перейменовані або призупинені домени).',
     'cli.commands.check-update' => 'Запитати в GitHub останній випуск Runway і показати встановлену та останню версії.',
     'cli.commands.update' => 'Оновити Runway до останнього випуску з GitHub і дочекатися результату: --update [-no-wait]',
+    'cli.commands.logs' => 'Показати останні рядки журналу застосунку або розгортання: --logs <домен> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Показати збережені релізи для домену: --releases <домен> [-json]',
+    'cli.commands.rollback' => 'Відкотити домен до збереженого релізу та дочекатися результату: --rollback <домен> <реліз> [-no-wait]',
 ];

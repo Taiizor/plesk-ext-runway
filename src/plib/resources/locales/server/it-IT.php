@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% esiste ma non è una cartella.',
     'errorDocumentRootDenied' => 'Per modificare la root del documento serve l\'autorizzazione a gestire le impostazioni di hosting di questo dominio in Plesk.',
     'errorDocumentRootChange' => 'Plesk non ha modificato la root del documento: %%details%%',
+    'errorTaskCmd' => 'Il comando deve essere su una sola riga senza caratteri di controllo (max 1000 caratteri).',
+    'errorTaskTimeout' => 'Il timeout del comando deve essere compreso tra 5 e 300 secondi.',
+    'errorProxyTimeout' => 'Il timeout del proxy deve essere 0 o un numero intero di secondi tra %%min%% e %%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Limite di memoria (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Allinea i servizi delle applicazioni a Plesk (domini eliminati, rinominati o sospesi).',
     'cli.commands.check-update' => 'Chiede a GitHub l\'ultima release di Runway e mostra la versione installata e quella più recente.',
     'cli.commands.update' => 'Aggiorna Runway all\'ultima release di GitHub e attende il risultato: --update [-no-wait]',
+    'cli.commands.logs' => 'Mostra le righe recenti del registro applicazione o distribuzione: --logs <dominio> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Elenca le release conservate per un dominio: --releases <dominio> [-json]',
+    'cli.commands.rollback' => 'Ripristina un dominio a una release conservata e attende il risultato: --rollback <dominio> <release> [-no-wait]',
 ];

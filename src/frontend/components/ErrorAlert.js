@@ -16,7 +16,6 @@ const ErrorAlert = ({ error = null }) => {
     return (
         <Alert intent="danger">
             {messages.map((message, index) => (
-                // eslint-disable-next-line react/no-array-index-key
                 <div key={index}>{message}</div>
             ))}
         </Alert>

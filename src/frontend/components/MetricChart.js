@@ -3,6 +3,7 @@
 import { createElement, Fragment, useState, useMemo, useRef, useLayoutEffect } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslate } from '@plesk/plesk-ext-sdk';
+import { theme } from '../lib/theme';
 
 /**
  * Modern SVG-based responsive metric chart (area + line) with time range selector,
@@ -135,8 +136,8 @@ const MetricChart = ({
 
     return (
         <div style={{
-            background: 'var(--pul-color-bg-surface, #ffffff)',
-            border: '1px solid var(--pul-color-border-subtle, #e5e7eb)',
+            background: theme.surface,
+            border: `1px solid ${theme.borderSubtle}`,
             borderRadius: '8px',
             padding: '14px 16px',
             marginBottom: '16px',
@@ -151,7 +152,7 @@ const MetricChart = ({
             {/* Header: Title, Stats & Range Selector */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: '1 1 260px', minWidth: 0, minHeight: '44px' }}>
-                    <span style={{ fontWeight: 600, fontSize: '13px', color: 'var(--pul-color-text, #202020)' }}>
+                    <span style={{ fontWeight: 600, fontSize: '13px', color: theme.text }}>
                         {title}
                     </span>
                     {datasets.map(item => <span key={item.key} style={{
@@ -172,7 +173,7 @@ const MetricChart = ({
 
                 {/* Range Selector */}
                 {onRangeChange && (
-                    <div style={{ display: 'flex', flexShrink: 0, marginInlineStart: 'auto', background: 'var(--pul-color-background-subtle, #f3f4f6)', borderRadius: '6px', padding: '2px' }}>
+                    <div style={{ display: 'flex', flexShrink: 0, marginInlineStart: 'auto', background: theme.pill, borderRadius: '6px', padding: '2px' }}>
                         {['1h', '24h', '7d'].map(r => (
                             <button
                                 key={r}
@@ -180,8 +181,8 @@ const MetricChart = ({
                                 onClick={() => onRangeChange(r)}
                                 style={{
                                     border: 'none',
-                                    background: range === r ? 'var(--pul-color-bg-surface, #ffffff)' : 'transparent',
-                                    color: range === r ? 'var(--pul-color-text, #202020)' : 'var(--pul-color-text-subtle, #737373)',
+                                    background: range === r ? theme.surface : 'transparent',
+                                    color: range === r ? theme.text : theme.textSubtle,
                                     fontWeight: range === r ? 600 : 400,
                                     fontSize: '12px',
                                     padding: '6px 10px',
@@ -199,11 +200,11 @@ const MetricChart = ({
                 )}
 
                 {/* Keep statistics on their own row so they cannot displace the range selector. */}
-                <div style={{ flexBasis: '100%', minWidth: 0, display: 'flex', flexWrap: 'wrap', gap: '6px 16px', fontSize: '11px', color: 'var(--pul-color-text-subtle, #737373)' }}>
+                <div style={{ flexBasis: '100%', minWidth: 0, display: 'flex', flexWrap: 'wrap', gap: '6px 16px', fontSize: '11px', color: theme.textSubtle }}>
                     {datasets.map(item => <div key={item.key} style={{ display: 'flex', gap: '2px 8px', flexWrap: 'wrap' }}>
                         {item.label && <span style={{ color: item.color, whiteSpace: 'nowrap' }}>{item.label}</span>}
-                        <span style={{ whiteSpace: 'nowrap' }}>{translate('Domain.metricsAvg')} <strong style={{ color: 'var(--pul-color-text, #202020)' }}>{item.samples.length ? format(item.stats.avg) : '—'}</strong></span>
-                        <span style={{ whiteSpace: 'nowrap' }}>{translate('Domain.metricsPeak')} <strong style={{ color: 'var(--pul-color-text, #202020)' }}>{item.samples.length ? format(item.stats.max) : '—'}</strong></span>
+                        <span style={{ whiteSpace: 'nowrap' }}>{translate('Domain.metricsAvg')} <strong style={{ color: theme.text }}>{item.samples.length ? format(item.stats.avg) : '—'}</strong></span>
+                        <span style={{ whiteSpace: 'nowrap' }}>{translate('Domain.metricsPeak')} <strong style={{ color: theme.text }}>{item.samples.length ? format(item.stats.max) : '—'}</strong></span>
                     </div>)}
                 </div>
             </div>
@@ -253,7 +254,7 @@ const MetricChart = ({
                                     cy={entry.y}
                                     r="4.5"
                                     fill={entry.color}
-                                    stroke="var(--pul-color-bg-surface, #ffffff)"
+                                    stroke={theme.surface}
                                     strokeWidth="2"
                                 />)}
                             </g>
@@ -274,7 +275,7 @@ const MetricChart = ({
                         }}
                         onMouseLeave={() => setHoverIndex(null)}
                     />
-                    <div style={{ position: 'absolute', top: '100%', left: '2%', right: '2%', display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--pul-color-text-subtle, #737373)' }}>
+                    <div style={{ position: 'absolute', top: '100%', left: '2%', right: '2%', display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: theme.textSubtle }}>
                         {[chartPoints.firstTime, (chartPoints.firstTime + chartPoints.lastTime) / 2, chartPoints.lastTime].map((t, i) => (
                             <span key={i}>{formatTime(t)}</span>
                         ))}
@@ -288,9 +289,9 @@ const MetricChart = ({
                             ...(hoveredPoint.entries.some(entry => entry.y < height / 2) ? { bottom: '8px' } : { top: '4px' }),
                             maxWidth: 'calc(100% - 16px)',
                             boxSizing: 'border-box',
-                            background: 'var(--pul-color-bg-surface-overlay, #ffffff)',
-                            color: 'var(--pul-color-text, #202020)',
-                            border: '1px solid var(--pul-color-border-subtle, #b5b5b5)',
+                            background: theme.surfaceOverlay,
+                            color: theme.text,
+                            border: `1px solid ${theme.border}`,
                             padding: '6px 8px',
                             borderRadius: '4px',
                             fontSize: '11px',
@@ -299,7 +300,7 @@ const MetricChart = ({
                             boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
                             zIndex: 10,
                         }}>
-                            <div style={{ color: 'var(--pul-color-text-subtle, #737373)', marginBottom: '3px' }}>{formatTime(hoveredPoint.time)}</div>
+                            <div style={{ color: theme.textSubtle, marginBottom: '3px' }}>{formatTime(hoveredPoint.time)}</div>
                             {hoveredPoint.entries.map(entry => <div key={entry.key} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
                                 {entry.label && <span style={{ color: entry.color, marginRight: '6px' }}>{entry.label}</span>}
                                 <strong style={{ whiteSpace: 'nowrap' }}>{format(entry.value)}</strong>
@@ -308,7 +309,7 @@ const MetricChart = ({
                     )}
                 </div>
             ) : (
-                <div style={{ height: `${height}px`, flexShrink: 0, marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--pul-color-text-subtle, #737373)', fontSize: '12px' }}>
+                <div style={{ height: `${height}px`, flexShrink: 0, marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center', color: theme.textSubtle, fontSize: '12px' }}>
                     {translate('Domain.metricsEmpty')}
                 </div>
             )}

@@ -10,6 +10,7 @@
     "build:helper": "python scripts/build_helper.py",
     "check:helper": "python scripts/build_helper.py --check",
     "dev": "bun ./node_modules/@plesk/plesk-ext-sdk/bin/cli.js dev",
+    "lint:frontend": "eslint src/frontend tests/frontend",
     "test:frontend": "bun test ./tests/frontend",
     "assets": "bun scripts/render-assets.ts",
     "screenshots": "bun scripts/capture-screenshots.ts"
@@ -18,7 +19,12 @@
     "@plesk/plesk-ext-sdk": "^0.9.0"
   },
   "devDependencies": {
+    "@eslint/js": "^9.37.0",
     "@resvg/resvg-js": "^2.6.2",
+    "eslint": "^9.37.0",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^17.15.0",
     "jsdom": "31.0.1",
     "puppeteer-core": "^25.19.0"
   }

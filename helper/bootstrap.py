@@ -27,6 +27,7 @@ import datetime
 import fcntl
 import hashlib
 import hmac
+import html
 import http.client
 import ipaddress
 import json
@@ -141,6 +142,10 @@ CHILD_TIMEOUT = 30
 # the panel's helper invocation, outside any per-subscription cgroup.
 CHILD_MEMORY = 512 * 1024 * 1024
 CHILD_FSIZE = 64 * 1024 * 1024
+TASK_TIMEOUT_DEFAULT = 60
+TASK_TIMEOUT_MAX = 300
+TASK_OUTPUT_CAP = 128 * 1024
+TASK_FSIZE_CAP = 256 * 1024 * 1024
 # Directory listings in those children: names kept per listing, and the most entries counted.
 LIST_KEEP_ROOT = 10000
 LIST_COUNT_CAP = 10000

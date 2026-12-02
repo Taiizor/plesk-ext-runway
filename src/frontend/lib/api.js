@@ -116,10 +116,10 @@ const request = (baseUrl, path, { method = 'GET', query, body } = {}, translate 
     });
     const result = Promise.resolve().then(() => fetch(buildUrl(baseUrl, path, query), init))
         .then(response => response.text().then(text => {
-            let json = null;
+            let json;
             try {
                 json = JSON.parse(text);
-            } catch (e) {
+            } catch (_e) {
                 // An HTML page instead of JSON: usually an expired session or a PHP fatal error.
                 throw new ApiError([clientMessage(translate, 'Common.unexpectedResponse', response.status,
                     `Unexpected response from the server (HTTP ${response.status}). Reload the page and try again.`)], null, response.status);

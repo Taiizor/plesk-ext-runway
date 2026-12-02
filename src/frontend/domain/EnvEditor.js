@@ -2,57 +2,11 @@
 
 import { createElement, useState, useEffect } from 'react';
 import PropTypes from 'prop-types';
-import { Button, Icon, Text, useTranslate } from '@plesk/plesk-ext-sdk';
+import { Button, Icon, useTranslate } from '@plesk/plesk-ext-sdk';
+import { parseEnvToRows, serializeRowsToEnv } from '../lib/env';
+import { theme } from '../lib/theme';
 
 const monospace = { fontFamily: 'Menlo, Consolas, "Liberation Mono", monospace', fontSize: '12px' };
-
-/**
- * Parses raw .env string into an array of { id, key, val, show } rows.
- */
-const parseEnvToRows = raw => {
-    if (!raw || typeof raw !== 'string') return [{ id: 1, key: '', val: '', show: false }];
-    const lines = raw.split(/\r?\n/);
-    const rows = [];
-    let nextId = 1;
-
-    lines.forEach(line => {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) return;
-        const eqIdx = line.indexOf('=');
-        if (eqIdx !== -1) {
-            const key = line.slice(0, eqIdx).trim();
-            let val = line.slice(eqIdx + 1);
-            // Strip surrounding quotes if matching
-            if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-                val = val.slice(1, -1);
-            }
-            rows.push({ id: nextId++, key, val, show: false });
-        } else {
-            rows.push({ id: nextId++, key: trimmed, val: '', show: false });
-        }
-    });
-
-    return rows.length ? rows : [{ id: 1, key: '', val: '', show: false }];
-};
-
-/**
- * Serializes rows back to standard .env format.
- */
-const serializeRowsToEnv = rows => {
-    return rows
-        .filter(r => r.key.trim() !== '')
-        .map(r => {
-            const k = r.key.trim();
-            const v = r.val;
-            // Wrap in quotes if it contains spaces, newlines, quotes, or backslashes
-            if (v.includes(' ') || v.includes('\n') || v.includes('"') || v.includes('\\')) {
-                const escaped = v.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-                return `${k}="${escaped}"`;
-            }
-            return `${k}=${v}`;
-        })
-        .join('\n');
-};
 
 const EnvEditor = ({ value = '', onChange, disabled = false }) => {
     const translate = useTranslate();
@@ -103,9 +57,9 @@ const EnvEditor = ({ value = '', onChange, disabled = false }) => {
 
     return (
         <div style={{
-            border: '1px solid var(--pul-color-border-subtle, #e5e7eb)',
+            border: `1px solid ${theme.borderSubtle}`,
             borderRadius: '6px',
-            background: 'var(--pul-color-background-surface, #ffffff)',
+            background: theme.surface,
             overflow: 'hidden',
             marginBottom: '12px',
         }}>
@@ -115,13 +69,13 @@ const EnvEditor = ({ value = '', onChange, disabled = false }) => {
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 padding: '8px 12px',
-                background: 'var(--pul-color-background-subtle, #f9fafb)',
-                borderBottom: '1px solid var(--pul-color-border-subtle, #e5e7eb)',
+                background: theme.subtle,
+                borderBottom: `1px solid ${theme.borderSubtle}`,
             }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--pul-color-text-muted, #6b7280)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: theme.textSubtle }}>
                     <span>{mode === 'table' ? translate('Domain.envVariables', { count: rows.filter(r => r.key.trim()).length }) : translate('Domain.envRawText')}</span>
                 </div>
-                <div style={{ display: 'flex', background: 'var(--pul-color-background-surface, #ffffff)', border: '1px solid var(--pul-color-border-subtle, #d1d5db)', borderRadius: '4px', overflow: 'hidden' }}>
+                <div style={{ display: 'flex', background: theme.surface, border: `1px solid ${theme.border}`, borderRadius: '4px', overflow: 'hidden' }}>
                     <button
                         type="button"
                         onClick={() => handleSwitchMode('table')}
@@ -131,8 +85,8 @@ const EnvEditor = ({ value = '', onChange, disabled = false }) => {
                             padding: '4px 10px',
                             fontSize: '11px',
                             fontWeight: mode === 'table' ? 600 : 400,
-                            background: mode === 'table' ? 'var(--pul-color-primary, #0070f3)' : 'transparent',
-                            color: mode === 'table' ? '#ffffff' : 'var(--pul-color-text-primary, #374151)',
+                            background: mode === 'table' ? theme.primary : 'transparent',
+                            color: mode === 'table' ? '#ffffff' : theme.text,
                             cursor: disabled ? 'not-allowed' : 'pointer',
                         }}
                     >
@@ -147,8 +101,8 @@ const EnvEditor = ({ value = '', onChange, disabled = false }) => {
                             padding: '4px 10px',
                             fontSize: '11px',
                             fontWeight: mode === 'raw' ? 600 : 400,
-                            background: mode === 'raw' ? 'var(--pul-color-primary, #0070f3)' : 'transparent',
-                            color: mode === 'raw' ? '#ffffff' : 'var(--pul-color-text-primary, #374151)',
+                            background: mode === 'raw' ? theme.primary : 'transparent',
+                            color: mode === 'raw' ? '#ffffff' : theme.text,
                             cursor: disabled ? 'not-allowed' : 'pointer',
                         }}
                     >
@@ -168,33 +122,37 @@ const EnvEditor = ({ value = '', onChange, disabled = false }) => {
                                     value={row.key}
                                     placeholder={translate('Domain.envKey')}
                                     disabled={disabled}
+                                    autoComplete="off"
                                     onChange={e => handleRowChange(row.id, 'key', e.target.value)}
                                     style={{
                                         ...monospace,
                                         flex: '1 1 35%',
                                         padding: '6px 8px',
-                                        border: '1px solid var(--pul-color-border-subtle, #d1d5db)',
+                                        border: `1px solid ${theme.border}`,
                                         borderRadius: '4px',
-                                        color: 'var(--pul-color-text-primary, #111827)',
-                                        background: 'var(--pul-color-background-surface, #ffffff)',
+                                        color: theme.text,
+                                        background: theme.surface,
                                     }}
                                 />
-                                <span style={{ color: 'var(--pul-color-text-muted, #9ca3af)', fontWeight: 600 }}>=</span>
+                                <span style={{ color: theme.textSubtler, fontWeight: 600 }}>=</span>
                                 <div style={{ position: 'relative', flex: '1 1 55%', display: 'flex', alignItems: 'center' }}>
                                     <input
                                         type={row.show ? 'text' : 'password'}
                                         value={row.val}
                                         placeholder={translate('Domain.envVal')}
                                         disabled={disabled}
+                                        autoComplete="off"
+                                        data-1p-ignore="true"
+                                        data-lpignore="true"
                                         onChange={e => handleRowChange(row.id, 'val', e.target.value)}
                                         style={{
                                             ...monospace,
                                             width: '100%',
                                             padding: '6px 30px 6px 8px',
-                                            border: '1px solid var(--pul-color-border-subtle, #d1d5db)',
+                                            border: `1px solid ${theme.border}`,
                                             borderRadius: '4px',
-                                            color: 'var(--pul-color-text-primary, #111827)',
-                                            background: 'var(--pul-color-background-surface, #ffffff)',
+                                            color: theme.text,
+                                            background: theme.surface,
                                         }}
                                     />
                                     <button
@@ -208,7 +166,7 @@ const EnvEditor = ({ value = '', onChange, disabled = false }) => {
                                             border: 'none',
                                             cursor: 'pointer',
                                             padding: '2px',
-                                            color: 'var(--pul-color-text-muted, #6b7280)',
+                                            color: theme.textSubtle,
                                             display: 'flex',
                                             alignItems: 'center',
                                         }}
@@ -224,7 +182,7 @@ const EnvEditor = ({ value = '', onChange, disabled = false }) => {
                                     style={{
                                         background: 'none',
                                         border: 'none',
-                                        color: 'var(--pul-color-danger, #ef4444)',
+                                        color: theme.danger,
                                         cursor: disabled ? 'not-allowed' : 'pointer',
                                         padding: '4px',
                                         display: 'flex',
@@ -255,10 +213,10 @@ const EnvEditor = ({ value = '', onChange, disabled = false }) => {
                             width: '100%',
                             boxSizing: 'border-box',
                             padding: '8px',
-                            border: '1px solid var(--pul-color-border-subtle, #d1d5db)',
+                            border: `1px solid ${theme.border}`,
                             borderRadius: '4px',
-                            color: 'var(--pul-color-text-primary, #111827)',
-                            background: 'var(--pul-color-background-surface, #ffffff)',
+                            color: theme.text,
+                            background: theme.surface,
                             resize: 'vertical',
                         }}
                     />

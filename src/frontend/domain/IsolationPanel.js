@@ -3,7 +3,7 @@
 import { createElement, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
-    Alert, Button, Form, FormFieldCheckbox, FormFieldText, Panel, Paragraph, Translate,
+    Alert, Button, Form, FormFieldCheckbox, FormFieldText, Panel, Paragraph, Text, Translate,
 } from '@plesk/plesk-ext-sdk';
 import { useApiData, useLatest } from '../lib/hooks';
 import ErrorAlert from '../components/ErrorAlert';
@@ -54,6 +54,12 @@ const IsolationPanel = ({ api, siteId, deploying, onChanged }) => {
         }
     };
     const blocked = busy || deploying || !data || !data.canEdit;
+    const currentSockets = values
+        ? String(values.isolationSockets || '').split(/[\r\n,]+/).map(item => item.trim()).filter(Boolean)
+        : [];
+    const suggestedSockets = data && Array.isArray(data.detected_sockets)
+        ? data.detected_sockets.filter(sock => !currentSockets.includes(sock))
+        : [];
     return (
         <Panel title={<Translate content="Isolation.title" />}>
             <Paragraph><Translate content="Isolation.intro" /></Paragraph>
@@ -75,6 +81,25 @@ const IsolationPanel = ({ api, siteId, deploying, onChanged }) => {
                     <FormFieldText name="isolationSockets" label={<Translate content="Isolation.sockets" />}
                         description={<Translate content="Isolation.socketsHint" />} multiline rows={2} size="xl"
                         inputProps={{ dir: 'ltr' }} disabled={blocked} />
+                    {suggestedSockets.length > 0 && (
+                        <div style={{ margin: '-6px 0 12px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                            <Text intent="muted" fontSize="sm"><Translate content="Isolation.detectedSockets" />:</Text>
+                            {suggestedSockets.map(sock => (
+                                <Button
+                                    key={sock}
+                                    size="small"
+                                    ghost
+                                    disabled={blocked}
+                                    onClick={() => {
+                                        setEdited({ ...values, isolationSockets: [...currentSockets, sock].join('\n') });
+                                        setSaved(false);
+                                    }}
+                                >
+                                    <span dir="ltr">{`+ ${sock}`}</span>
+                                </Button>
+                            ))}
+                        </div>
+                    )}
                     <Paragraph><Translate content="Isolation.resourceHint" /></Paragraph>
                     <Paragraph><Translate content="Isolation.restartHint" /></Paragraph>
                 </Form>

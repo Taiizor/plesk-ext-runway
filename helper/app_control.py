@@ -525,3 +525,168 @@ def start_deploy_job(domain_id, mode, stopped, fetch=None, release=None, actor="
         job_set_status(job, state="failed", finished_at=now_iso(), message=proc.stderr.strip())
         raise HelperError("Could not start deployment: %s" % proc.stderr.strip())
     return {"job": job}
+
+
+def _task_preexec(pw, cwd, timeout):
+    def preexec():
+        os.setsid()
+        resource.setrlimit(resource.RLIMIT_CPU, (timeout + 5, timeout + 5))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (TASK_FSIZE_CAP, TASK_FSIZE_CAP))
+        resource.setrlimit(resource.RLIMIT_NOFILE, (1024, 1024))
+        drop_privileges(pw)
+        os.umask(0o027)
+        os.chdir(cwd)
+    return preexec
+
+
+def _redact_task_secrets(text, env_dict):
+    if not text or not isinstance(env_dict, dict):
+        return text
+    secrets = sorted({str(val) for val in env_dict.values() if isinstance(val, str) and len(val) >= 4},
+                     key=len, reverse=True)
+    for secret in secrets:
+        text = text.replace(secret, "[REDACTED]")
+    return text
+
+
+def _run_bounded_task(command, env, timeout, cwd, pw):
+    started = time.time()
+    try:
+        proc = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            env=env,
+            preexec_fn=_task_preexec(pw, cwd, timeout),
+        )
+    except OSError as exc:
+        raise HelperError("Failed to start command: %s" % exc)
+    fd = proc.stdout.fileno()
+    flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+    fcntl.fcntl(fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+    chunks = bytearray()
+    truncated = False
+    timed_out = False
+    deadline = started + timeout
+    try:
+        while True:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                timed_out = True
+                break
+            ready, _, _ = select.select([fd], [], [], min(remaining, 0.5))
+            if ready:
+                try:
+                    data = os.read(fd, 65536)
+                except BlockingIOError:
+                    continue
+                if not data:
+                    break
+                if len(chunks) < TASK_OUTPUT_CAP:
+                    room = TASK_OUTPUT_CAP - len(chunks)
+                    chunks.extend(data[:room])
+                    if len(data) > room:
+                        truncated = True
+                else:
+                    truncated = True
+            elif proc.poll() is not None:
+                while True:
+                    try:
+                        tail = os.read(fd, 65536)
+                    except BlockingIOError:
+                        tail = b""
+                    if not tail:
+                        break
+                    if len(chunks) < TASK_OUTPUT_CAP:
+                        room = TASK_OUTPUT_CAP - len(chunks)
+                        chunks.extend(tail[:room])
+                        if len(tail) > room:
+                            truncated = True
+                    else:
+                        truncated = True
+                break
+        if timed_out:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                proc.wait()
+        else:
+            remaining = max(1.0, deadline - time.time())
+            try:
+                proc.wait(timeout=remaining)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                proc.wait()
+    finally:
+        proc.stdout.close()
+    duration = round(time.time() - started, 2)
+    text = chunks.decode("utf-8", "replace")
+    exit_code = -1 if timed_out else (proc.returncode if proc.returncode is not None else -1)
+    return exit_code, text, timed_out, truncated, duration
+
+
+def cmd_app_task(payload):
+    payload = payload or {}
+    domain_id = v_domain_id(payload.get("domain_id"))
+    command_str = v_command(payload.get("command"), "command", allow_empty=False, allow_newlines=False)
+    if len(command_str) > 1000:
+        raise HelperError("The command is too long")
+    timeout = v_int(payload.get("timeout", TASK_TIMEOUT_DEFAULT), 5, TASK_TIMEOUT_MAX, "timeout")
+    actor = ops_actor(payload.get("actor"))
+    state, pw = load_app_state(domain_id)
+    if state.get("suspended"):
+        raise HelperError("The domain is suspended")
+    if unit_is_active(UNIT_DEPLOY % domain_id):
+        raise HelperError("A deployment is already running for this application", code="deployment_running")
+    exec_state = ops_execution_state(state)
+    if exec_state.get("toolchain") and not toolchain_installed(exec_state["runtime"], exec_state["toolchain"]):
+        raise HelperError("The configured toolchain is not installed")
+    if not call_as_user(pw, os.path.isdir, exec_state["app_dir"]):
+        raise HelperError("Application root %s does not exist or is not accessible" % exec_state["app_dir"])
+    env = merged_env(exec_state, pw)
+    env.update({
+        "HOME": isolation_environment_home(exec_state, pw),
+        "USER": pw.pw_name,
+        "LOGNAME": pw.pw_name,
+        "LANG": "C.UTF-8",
+        "SHELL": "/bin/bash",
+        "TMPDIR": "/tmp",
+    })
+    stored_env = dict(state.get("env") or {})
+    argv = ["/bin/bash", "-c", command_str]
+    if isolation_options(domain_id)["enabled"]:
+        ensure_helper_copy()
+        isolation_prepare(exec_state, pw)
+        env = isolation_outer_environment(env, argv)
+        argv = isolation_command(exec_state, pw, argv, build=True)
+    exit_code, raw_output, timed_out, truncated, duration = _run_bounded_task(
+        argv, env, timeout, exec_state["app_dir"], pw
+    )
+    output = _redact_task_secrets(raw_output, stored_env)
+    ops_event(state, "app_task", {
+        "actor": actor,
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "duration_seconds": duration,
+    })
+    return {
+        "ok": True,
+        "exit_code": exit_code,
+        "output": output,
+        "timed_out": timed_out,
+        "truncated": truncated,
+        "duration_seconds": duration,
+    }

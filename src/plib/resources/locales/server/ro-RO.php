@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% există, dar nu este un folder.',
     'errorDocumentRootDenied' => 'Modificarea rădăcinii documentelor necesită permisiunea de a gestiona setările de găzduire ale acestui domeniu în Plesk.',
     'errorDocumentRootChange' => 'Plesk nu a modificat rădăcina documentelor: %%details%%',
+    'errorTaskCmd' => 'Comanda trebuie să fie pe o singură linie fără caractere de control (max. 1000 de caractere).',
+    'errorTaskTimeout' => 'Timpul limită al comenzii trebuie să fie între 5 și 300 de secunde.',
+    'errorProxyTimeout' => 'Timpul limită proxy trebuie să fie 0 sau un număr întreg de secunde între %%min%% și %%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Limita de memorie (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Sincronizează serviciile aplicațiilor cu Plesk (domenii șterse, redenumite sau suspendate).',
     'cli.commands.check-update' => 'Interoghează GitHub pentru cea mai recentă lansare Runway și afișează versiunea instalată și cea mai recentă.',
     'cli.commands.update' => 'Actualizează Runway la cea mai recentă lansare GitHub și așteaptă rezultatul: --update [-no-wait]',
+    'cli.commands.logs' => 'Afișează liniile recente ale jurnalului aplicației sau implementării: --logs <domeniu> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Listează versiunile păstrate pentru un domeniu: --releases <domeniu> [-json]',
+    'cli.commands.rollback' => 'Revine cu un domeniu la o versiune păstrată și așteaptă rezultatul: --rollback <domeniu> <versiune> [-no-wait]',
 ];

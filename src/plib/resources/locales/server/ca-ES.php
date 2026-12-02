@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% existeix, però no és una carpeta.',
     'errorDocumentRootDenied' => 'Per canviar l\'arrel de documents cal el permís per gestionar la configuració d\'allotjament d\'aquest domini a Plesk.',
     'errorDocumentRootChange' => 'Plesk no ha canviat l\'arrel de documents: %%details%%',
+    'errorTaskCmd' => 'L\'ordre ha de ser d\'una sola línia sense caràcters de control (màx. 1000 caràcters).',
+    'errorTaskTimeout' => 'El temps d\'espera de l\'ordre ha d\'estar entre 5 i 300 segons.',
+    'errorProxyTimeout' => 'El temps d\'espera del servidor intermediari ha de ser 0 o un enter en segons entre %%min%% i %%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Límit de memòria (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Sincronitza els serveis de les aplicacions amb Plesk (dominis suprimits, reanomenats o suspesos).',
     'cli.commands.check-update' => 'Consulta a GitHub la darrera versió de Runway i mostra la versió instal·lada i la més recent.',
     'cli.commands.update' => 'Actualitza Runway a la darrera versió de GitHub i espera el resultat: --update [-no-wait]',
+    'cli.commands.logs' => 'Mostra les darreres línies de registre de l\'aplicació o desplegament: --logs <domini> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Llista les versions conservades per a un domini: --releases <domini> [-json]',
+    'cli.commands.rollback' => 'Reverteix un domini a una versió conservada i espera el resultat: --rollback <domini> <versió> [-no-wait]',
 ];

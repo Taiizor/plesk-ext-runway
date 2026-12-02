@@ -1,0 +1,173 @@
+<?php
+// Copyright 2026 Taiizor. Licensed under the MIT License.
+// Pure fixtures: tests App, WebConfig, Settings and Access without a Plesk server.
+
+class pm_Settings
+{
+    public static $values = [];
+    public static function get($key, $default = null) { return array_key_exists($key, self::$values) ? self::$values[$key] : $default; }
+    public static function set($key, $value) { self::$values[$key] = $value; }
+}
+class pm_Locale
+{
+    public static function lmsg($key, $params = []) { return $key; }
+    public static function getCode() { return 'en-US'; }
+}
+class pm_Exception extends Exception {}
+class pm_Client
+{
+    public $admin = false;
+    public $access = true;
+    public $perms = [];
+    public $corePerms = [];
+    public function isAdmin() { return $this->admin; }
+    public function hasAccessToDomain($id) { return $this->access; }
+    public function hasPermission($perm, $domain = null) { return !empty($this->perms[$perm]); }
+    public function hasCorePermission($perm) { return !empty($this->corePerms[$perm]); }
+}
+class pm_Session
+{
+    public static $client;
+    public static function getClient()
+    {
+        if (!self::$client) {
+            self::$client = new pm_Client();
+        }
+        return self::$client;
+    }
+}
+class pm_Domain
+{
+    public $settings = [];
+    public static $all = [];
+    public function getId() { return 42; }
+    public function getName() { return 'app.example.test'; }
+    public function getDisplayName() { return 'app.example.test'; }
+    public function getHomePath() { return '/srv/customer'; }
+    public function getDocumentRoot() { return '/srv/customer/httpdocs'; }
+    public function getSysUserLogin() { return 'customer'; }
+    public function getSetting($key, $default = '') { return isset($this->settings[$key]) ? $this->settings[$key] : $default; }
+    public function setSetting($key, $value) { $this->settings[$key] = $value; }
+    public function getLimit($key) { return false; }
+    public function hasPermission($perm, $domain = null) { return false; }
+    public function hasHosting() { return true; }
+    public function isActive() { return true; }
+    public static function getAllDomains() { return self::$all; }
+}
+class pm_ApiCli
+{
+    public static function call($command, $args = []) { return ['code' => 0, 'stdout' => '', 'stderr' => '']; }
+}
+class pm_WebServer
+{
+    public function updateDomainConfiguration($domain) {}
+}
+class Modules_Runway_Exception extends Exception {}
+class Modules_Runway_ValidationException extends Modules_Runway_Exception {}
+class Modules_Runway_Runtime
+{
+    const TOOLCHAIN_NONE = 'none';
+    public static function keys() { return ['go', 'rust', 'bun', 'java', 'dotnet', 'python', 'ruby', 'php', 'binary']; }
+    public static function get($runtime) { return ['default_listen' => 'tcp']; }
+    public static function toolchainKind($runtime) { return self::TOOLCHAIN_NONE; }
+    public static function isValidVersion($runtime, $version) { return true; }
+    public static function unixSupported($runtime, $version) { return true; }
+}
+class Modules_Runway_Log
+{
+    public static function info($message) {}
+    public static function debug($message) {}
+    public static function err($message) {}
+}
+class Modules_Runway_Helper
+{
+    public static function call($command, array $payload = []) { return ['ok' => true]; }
+}
+
+$root = dirname(__DIR__, 2) . '/src/plib/library/';
+foreach (['Settings.php', 'Access.php', 'Policies.php', 'WebConfig.php', 'App.php'] as $file) {
+    require $root . $file;
+}
+
+function assert_true($cond, $msg)
+{
+    if (!$cond) {
+        throw new RuntimeException($msg);
+    }
+}
+
+// 1. Access control checks
+pm_Session::getClient()->admin = false;
+$denied = false;
+try {
+    Modules_Runway_Access::requireAdmin();
+} catch (pm_Exception $e) {
+    $denied = true;
+}
+assert_true($denied, 'requireAdmin must reject non-admin clients');
+pm_Session::getClient()->admin = true;
+Modules_Runway_Access::requireAdmin();
+
+// Verify metricsAction in ApiController strictly guards with requireAdmin() and forwards summary_only
+$apiSource = file_get_contents(dirname(__DIR__, 2) . '/src/plib/controllers/ApiController.php');
+assert_true(
+    preg_match('/public function metricsAction\(\)\s*\{(?:(?!\n    public function ).)*?Modules_Runway_Access::requireAdmin\(\);.*?summary_only/s', $apiSource) === 1,
+    'ApiController::metricsAction must call requireAdmin() and forward summary_only'
+);
+
+// 2. App::parseEnv / formatEnv quote & backslash round-tripping
+$envInput = [
+    'PLAIN' => 'simple',
+    'WITH_SPACES' => 'hello world',
+    'WITH_QUOTES' => 'say "hi"',
+    'WITH_BSLASH' => 'C:\\dir\\app',
+    'BOTH' => 'a"b\\c',
+    'TRAILING_SPACE' => 'abc ',
+];
+$formatted = Modules_Runway_App::formatEnv($envInput);
+$errors = [];
+$parsed = Modules_Runway_App::parseEnv($formatted, $errors);
+assert_true($errors === [], 'formatEnv output must parse without errors: ' . implode('; ', $errors));
+assert_true($parsed === $envInput, 'parseEnv must round-trip quotes and backslashes faithfully');
+
+$errors = [];
+$fromExport = Modules_Runway_App::parseEnv("# comment\nexport FOO='bar!'\nPORT=8080\n", $errors);
+assert_true($fromExport === ['FOO' => 'bar!'], 'export single-quoted vars parse and reserved PORT is rejected');
+assert_true(count($errors) === 1 && $errors[0] === 'errorEnvReserved', 'PORT must trigger reserved env error');
+
+// 3. App proxyTimeout & proxyBuffering validation + compact storage + proxyTarget()
+$domain = new pm_Domain();
+$app = new Modules_Runway_App($domain);
+assert_true($app->update(['enabled' => true, 'startCmd' => './app', 'proxyTimeout' => 120, 'proxyBuffering' => false], true) === [], 'Valid proxy settings must pass');
+$app->save();
+$stored = json_decode($domain->getSetting(Modules_Runway_App::SETTING_KEY), true);
+assert_true($stored['proxyTimeout'] === 120 && $stored['proxyBuffering'] === false, 'Non-default proxy tuning must be stored');
+$stored['port'] = 25001;
+$domain->setSetting(Modules_Runway_App::SETTING_KEY, json_encode($stored));
+$target = Modules_Runway_App::proxyTarget($domain);
+assert_true(is_array($target) && $target['proxyTimeout'] === 120 && $target['proxyBuffering'] === false, 'proxyTarget must expose proxy tuning');
+
+$nginx = Modules_Runway_WebConfig::nginx($target);
+assert_true(strpos($nginx, 'proxy_read_timeout 120s;') !== false, 'nginx snippet must include proxy_read_timeout');
+assert_true(strpos($nginx, 'proxy_send_timeout 120s;') !== false, 'nginx snippet must include proxy_send_timeout');
+assert_true(strpos($nginx, 'proxy_buffering off;') !== false, 'nginx snippet must disable proxy_buffering');
+assert_true(strpos($nginx, 'proxy_cache off;') !== false, 'nginx snippet must disable proxy_cache');
+
+$apache = Modules_Runway_WebConfig::apache($target);
+assert_true(strpos($apache, 'timeout=120') !== false, 'apache snippet must include timeout=120');
+assert_true(strpos($apache, 'flushpackets=on') !== false, 'apache snippet must include flushpackets=on');
+
+$badTimeout = $app->update(['proxyTimeout' => 5], true);
+assert_true(isset($badTimeout['proxyTimeout']), 'proxyTimeout=5 (between 1..9) must fail validation');
+assert_true($app->update(['proxyTimeout' => 0, 'proxyBuffering' => true], true) === [], 'Default proxy settings must pass');
+$app->save();
+$storedDefault = json_decode($domain->getSetting(Modules_Runway_App::SETTING_KEY), true);
+assert_true(!isset($storedDefault['proxyTimeout']) && !isset($storedDefault['proxyBuffering']), 'Default proxy values must be omitted from compact storage');
+
+// 4. Settings validation
+$settingsErrors = Modules_Runway_Settings::update(['portMin' => 30000, 'portMax' => 29000, 'updateAuto' => 'bad']);
+assert_true(isset($settingsErrors['portMax']) && isset($settingsErrors['updateAuto']), 'Settings::update must validate port ranges and booleans');
+assert_true(Modules_Runway_Settings::update(['portMin' => 26000, 'portMax' => 27000, 'updateAuto' => false]) === [], 'Valid settings must save');
+assert_true(Modules_Runway_Settings::get('portMin') === 26000 && Modules_Runway_Settings::get('updateAuto') === false, 'Updated settings must persist');
+
+echo "PHP core contracts passed.\n";

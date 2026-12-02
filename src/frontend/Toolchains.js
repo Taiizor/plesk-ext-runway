@@ -14,6 +14,7 @@ import ErrorAlert from './components/ErrorAlert';
 import JobPanel from './components/JobPanel';
 import Mono from './components/Mono';
 import ResponsiveTableStyle from './components/ResponsiveTableStyle';
+import { theme } from './lib/theme';
 
 const installedIds = entry => (Array.isArray(entry.installed) ? entry.installed.map(item => String(item.id)) : []);
 
@@ -438,8 +439,8 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
                                 }
                             }}
                             style={{
-                                background: isSelected ? 'var(--pul-color-background-surface, #ffffff)' : 'var(--pul-color-background-subtle, #f9fafb)',
-                                border: isSelected ? '2px solid var(--pul-color-primary, #0070f3)' : '1px solid var(--pul-color-border-subtle, #e5e7eb)',
+                                background: isSelected ? theme.surface : theme.subtle,
+                                border: isSelected ? `2px solid ${theme.primary}` : `1px solid ${theme.borderSubtle}`,
                                 borderRadius: '8px',
                                 padding: '14px',
                                 cursor: 'pointer',
@@ -451,7 +452,7 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
                             }}
                         >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                <span style={{ fontWeight: 700, fontSize: '15px', color: 'var(--pul-color-text-primary, #111827)' }}>
+                                <span style={{ fontWeight: 700, fontSize: '15px', color: theme.text }}>
                                     {runtimeName(translate, meta)}
                                 </span>
                                 <span style={{
@@ -459,13 +460,13 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
                                     fontWeight: 600,
                                     padding: '2px 6px',
                                     borderRadius: '12px',
-                                    background: count > 0 ? 'rgba(16, 185, 129, 0.1)' : 'var(--pul-color-background-subtle, #f3f4f6)',
-                                    color: count > 0 ? '#10b981' : 'var(--pul-color-text-muted, #6b7280)',
+                                    background: count > 0 ? theme.successSubtle : theme.pill,
+                                    color: count > 0 ? theme.success : theme.textSubtle,
                                 }}>
                                     {count > 0 ? translate('Toolchains.cardInstalled', { count }) : translate('Toolchains.cardNone')}
                                 </span>
                             </div>
-                            <div style={{ fontSize: '12px', color: 'var(--pul-color-text-muted, #6b7280)' }}>
+                            <div style={{ fontSize: '12px', color: theme.textSubtle }}>
                                 {allDomains.size === 0
                                     ? translate('Toolchains.noAppsUsing')
                                     : (allDomains.size === 1

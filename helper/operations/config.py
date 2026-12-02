@@ -4,13 +4,14 @@ OPS_CONFIG_DIR = CONF_DIR + "/operations"
 OPS_DATA_DIR = STATE_DIR + "/operations"
 OPS_LOG_BYTES = 256 * 1024
 OPS_EVENTS = ("deploy_succeeded", "deploy_failed", "health_restart", "health_paused", "app_start", "app_stop")
+OPS_NOTIFICATION_FORMATS = ("generic", "slack", "discord", "telegram")
 
 
 def ops_defaults():
     return {"history": False, "history_limit": 20, "diagnostics": False, "preflight": False,
             "min_free_mb": 256, "releases": False, "release_limit": 3, "release_max_mb": 2048,
             "shared_paths": [], "exclude_paths": [".git", ".runway"], "notifications": False,
-            "notification_url": "", "notification_secret": "",
+            "notification_format": "generic", "notification_url": "", "notification_secret": "",
             "notification_events": ["deploy_failed", "health_restart", "health_paused"],
             "backup": False, "backup_secrets": False, "restore_start": False}
 
@@ -83,6 +84,11 @@ def ops_validate(values, previous=None):
         if any(path == other or path.startswith(other + "/") or other.startswith(path + "/")
                for other in result["exclude_paths"]):
             raise HelperError("Shared and excluded paths cannot overlap")
+    if "notification_format" in values:
+        fmt = values["notification_format"]
+        if fmt not in OPS_NOTIFICATION_FORMATS:
+            raise HelperError("Invalid notification format")
+        result["notification_format"] = fmt
     if "notification_url" in values:
         url = values["notification_url"]
         if not isinstance(url, str) or len(url) > 2048:
@@ -207,7 +213,14 @@ def cmd_operations(payload):
     if action == "import":
         return ops_import(state, pw, payload.get("backup"), payload.get("restore_secrets") is True)
     if action == "test-notification":
-        if not options.get("notification_url"):
+        test_options = dict(options)
+        override = payload.get("options")
+        if isinstance(override, dict):
+            subset = {key: override[key] for key in (
+                "notification_url", "notification_format", "notification_secret", "clear_notification_secret"
+            ) if key in override}
+            test_options = ops_validate(subset, test_options)
+        if not test_options.get("notification_url"):
             raise HelperError("Notification URL is not configured")
         test_event = {
             "event": "test",
@@ -216,7 +229,7 @@ def cmd_operations(payload):
             "domain_id": domain_id,
             "message": "Runway notification webhook test",
         }
-        res = call_as_user(pw, _user_send_notification, options, test_event, timeout=10)
+        res = call_as_user(pw, _user_send_notification, test_options, test_event, timeout=10)
         return {"ok": True, "result": res}
     raise HelperError("Unknown operations action")
 

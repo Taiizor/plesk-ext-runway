@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% bestaat, maar is geen map.',
     'errorDocumentRootDenied' => 'Voor het wijzigen van de documenthoofdmap is de machtiging nodig om de hostinginstellingen van dit domein in Plesk te beheren.',
     'errorDocumentRootChange' => 'Plesk heeft de documenthoofdmap niet gewijzigd: %%details%%',
+    'errorTaskCmd' => 'De opdracht moet één regel zijn zonder stuurtekens (max. 1000 tekens).',
+    'errorTaskTimeout' => 'De time-out van de opdracht moet tussen 5 en 300 seconden liggen.',
+    'errorProxyTimeout' => 'De proxytime-out moet 0 of een geheel aantal seconden tussen %%min%% en %%max%% zijn.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Geheugenlimiet (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Brengt de applicatieservices in overeenstemming met Plesk (verwijderde, hernoemde of opgeschorte domeinen).',
     'cli.commands.check-update' => 'Vraagt GitHub naar de nieuwste Runway-release en toont de geïnstalleerde en de nieuwste versie.',
     'cli.commands.update' => 'Werkt Runway bij naar de nieuwste GitHub-release en wacht op het resultaat: --update [-no-wait]',
+    'cli.commands.logs' => 'Toon recente regels van applicatie- of implementatielogboeken: --logs <domein> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Toon bewaarde releases voor een domein: --releases <domein> [-json]',
+    'cli.commands.rollback' => 'Zet een domein terug naar een bewaarde release en wacht op het resultaat: --rollback <domein> <release> [-no-wait]',
 ];

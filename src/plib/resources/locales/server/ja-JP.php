@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% は存在しますが、フォルダではありません。',
     'errorDocumentRootDenied' => 'ドキュメントルートを変更するには、Plesk でこのドメインのホスティング設定を管理する権限が必要です。',
     'errorDocumentRootChange' => 'Plesk はドキュメントルートを変更しませんでした: %%details%%',
+    'errorTaskCmd' => 'コマンドは制御文字を含まない1行で指定してください（最大1000文字）。',
+    'errorTaskTimeout' => 'コマンドのタイムアウトは5〜300秒で指定してください。',
+    'errorProxyTimeout' => 'プロキシタイムアウトは0または%%min%%〜%%max%%の整数（秒）で指定してください。',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'メモリ上限（MiB）',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'アプリケーションサービスを Plesk の状態に合わせます（削除、名前変更、一時停止されたドメイン）。',
     'cli.commands.check-update' => 'GitHub に最新の Runway リリースを問い合わせ、インストール済みのバージョンと最新バージョンを表示します。',
     'cli.commands.update' => 'Runway を GitHub の最新リリースにアップデートして結果を待ちます: --update [-no-wait]',
+    'cli.commands.logs' => 'アプリケーションまたはデプロイログの最新行を表示: --logs <ドメイン> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'ドメインの保存済みリリース一覧を表示: --releases <ドメイン> [-json]',
+    'cli.commands.rollback' => 'ドメインを保存済みリリースにロールバックして結果を待機: --rollback <ドメイン> <リリース> [-no-wait]',
 ];

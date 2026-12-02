@@ -114,11 +114,14 @@ def cmd_app_status(payload):
 
 
 def cmd_app_logs(payload):
-    domain_id = v_domain_id((payload or {}).get("domain_id"))
-    lines = v_int((payload or {}).get("lines", 200), 1, 2000, "lines")
-    kind = (payload or {}).get("kind", "app")
+    payload = payload or {}
+    domain_id = v_domain_id(payload.get("domain_id"))
+    lines = v_int(payload.get("lines", 200), 1, 5000, "lines")
+    full = bool(payload.get("full"))
+    kind = payload.get("kind", "app")
     if kind == "deploy":
-        return {"log": tail_file(job_paths("deploy-%d" % domain_id)[1], lines)}
+        log_path = job_paths("deploy-%d" % domain_id)[1]
+        return {"log": tail_file(log_path, max(lines, 10000), LOG_READ_CAP) if full else tail_file(log_path, lines)}
     if kind != "app":
         raise HelperError("Invalid log kind")
     # Newest first, so the byte budget keeps the most recent entries; reversed afterwards. Both
@@ -126,7 +129,8 @@ def cmd_app_logs(payload):
     cmd = ["journalctl"]
     for unit in all_app_units(domain_id):
         cmd += ["-u", unit]
-    text = capped_output(cmd + ["-n", str(lines), "-r", "--no-pager", "-o", "short-iso", "--no-hostname"])
+    fetch_lines = 10000 if full else lines
+    text = capped_output(cmd + ["-n", str(fetch_lines), "-r", "--no-pager", "-o", "short-iso", "--no-hostname"])
     return {"log": "\n".join(reversed(text.splitlines()))}
 
 

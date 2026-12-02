@@ -2,10 +2,11 @@
 
 import { createElement, Fragment } from 'react';
 import PropTypes from 'prop-types';
-import { Button, Icon, RouterLink, Text, Translate, useTranslate } from '@plesk/plesk-ext-sdk';
+import { Button, Icon, RouterLink, Translate, useTranslate } from '@plesk/plesk-ext-sdk';
 import { StateLabel } from '../components/StateLabel';
 import { appState, isObject, runtimeName } from '../lib/format';
 import { isBusy } from '../lib/hooks';
+import { theme } from '../lib/theme';
 
 const HeroHeader = ({
     domain,
@@ -45,8 +46,8 @@ const HeroHeader = ({
 
     return (
         <div style={{
-            background: 'var(--pul-color-background-surface, #ffffff)',
-            border: '1px solid var(--pul-color-border-subtle, #e5e7eb)',
+            background: theme.surface,
+            border: `1px solid ${theme.borderSubtle}`,
             borderRadius: '8px',
             padding: '18px 22px',
             marginBottom: '20px',
@@ -60,7 +61,7 @@ const HeroHeader = ({
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '6px',
-                        color: 'var(--pul-color-text-muted, #6b7280)',
+                        color: theme.textSubtle,
                         fontSize: '12px',
                         fontWeight: 500,
                         textDecoration: 'none',
@@ -87,7 +88,7 @@ const HeroHeader = ({
                             margin: 0,
                             fontSize: '24px',
                             fontWeight: 700,
-                            color: 'var(--pul-color-text-primary, #111827)',
+                            color: theme.text,
                             letterSpacing: '-0.02em',
                             lineHeight: 1.2,
                         }}>
@@ -103,7 +104,7 @@ const HeroHeader = ({
                         flexWrap: 'wrap',
                         gap: '8px',
                         fontSize: '13px',
-                        color: 'var(--pul-color-text-muted, #6b7280)',
+                        color: theme.textSubtle,
                     }}>
                         {effectiveUrl && (
                             <a
@@ -114,7 +115,7 @@ const HeroHeader = ({
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: '4px',
-                                    color: 'var(--pul-color-primary, #0070f3)',
+                                    color: theme.link,
                                     textDecoration: 'none',
                                     fontWeight: 500,
                                 }}
@@ -127,18 +128,18 @@ const HeroHeader = ({
 
                         {runtimeDisplay && (
                             <Fragment>
-                                <span style={{ color: '#d1d5db', userSelect: 'none' }}>&bull;</span>
+                                <span style={{ color: theme.border, userSelect: 'none' }}>&bull;</span>
                                 <span style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: '5px',
                                     fontSize: '12px',
                                     fontWeight: 500,
-                                    color: 'var(--pul-color-text-secondary, #374151)',
-                                    background: 'var(--pul-color-background-subtle, #f3f4f6)',
+                                    color: theme.text,
+                                    background: theme.pill,
                                     padding: '2px 8px',
                                     borderRadius: '4px',
-                                    border: '1px solid var(--pul-color-border-subtle, #e5e7eb)',
+                                    border: `1px solid ${theme.borderSubtle}`,
                                 }}>
                                     <Icon name="puzzle" size="12" />
                                     <span>{runtimeDisplay}{toolchainDisplay ? ` ${toolchainDisplay}` : ''}</span>
@@ -148,13 +149,13 @@ const HeroHeader = ({
 
                         {listenerText && (
                             <Fragment>
-                                <span style={{ color: '#d1d5db', userSelect: 'none' }}>&bull;</span>
+                                <span style={{ color: theme.border, userSelect: 'none' }}>&bull;</span>
                                 <span style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: '4px',
                                     fontSize: '12px',
-                                    color: 'var(--pul-color-text-muted, #6b7280)',
+                                    color: theme.textSubtle,
                                     fontFamily: 'monospace',
                                 }}>
                                     <span>{listenerText}</span>

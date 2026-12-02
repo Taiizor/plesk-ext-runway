@@ -29,6 +29,7 @@ import datetime
 import fcntl
 import hashlib
 import hmac
+import html
 import http.client
 import ipaddress
 import json
@@ -143,6 +144,10 @@ CHILD_TIMEOUT = 30
 # the panel's helper invocation, outside any per-subscription cgroup.
 CHILD_MEMORY = 512 * 1024 * 1024
 CHILD_FSIZE = 64 * 1024 * 1024
+TASK_TIMEOUT_DEFAULT = 60
+TASK_TIMEOUT_MAX = 300
+TASK_OUTPUT_CAP = 128 * 1024
+TASK_FSIZE_CAP = 256 * 1024 * 1024
 # Directory listings in those children: names kept per listing, and the most entries counted.
 LIST_KEEP_ROOT = 10000
 LIST_COUNT_CAP = 10000
@@ -6771,6 +6776,7 @@ def cmd_server_metrics(payload):
     time_range = payload.get("range", "1h")
     if time_range not in ("1h", "24h", "7d"):
         time_range = "1h"
+    summary_only = bool(payload.get("summary_only"))
 
     collected = collect_metric_samples()
     latest = collected["latest"]
@@ -6786,42 +6792,43 @@ def cmd_server_metrics(payload):
         step = 3600
 
     results = []
-    db = _open_metrics_db()
-    try:
-        cursor = db.cursor()
-        query = """
-            SELECT
-                (timestamp / ?) * ? AS t,
-                ROUND(AVG(cpu_percent), 2) AS cpu,
-                CAST(AVG(memory_used_bytes) AS INTEGER) AS mem_used,
-                CAST(MAX(memory_total_bytes) AS INTEGER) AS mem_total,
-                CAST(AVG(disk_used_bytes) AS INTEGER) AS disk_used,
-                CAST(MAX(disk_total_bytes) AS INTEGER) AS disk_total,
-                ROUND(AVG(net_rx_rate), 2) AS net_rx_rate,
-                ROUND(AVG(net_tx_rate), 2) AS net_tx_rate,
-                ROUND(AVG(disk_read_rate), 2) AS disk_read_rate,
-                ROUND(AVG(disk_write_rate), 2) AS disk_write_rate
-            FROM server_metrics
-            WHERE timestamp >= ?
-            GROUP BY t
-            ORDER BY t ASC
-        """
-        cursor.execute(query, (step, step, since))
-        for row in cursor.fetchall():
-            results.append({
-                "time": row[0],
-                "cpu": row[1] or 0.0,
-                "memory_used": row[2] or 0,
-                "memory_total": row[3] or 0,
-                "disk_used": row[4] or 0,
-                "disk_total": row[5] or 0,
-                "net_rx_rate": row[6] or 0.0,
-                "net_tx_rate": row[7] or 0.0,
-                "disk_read_rate": row[8],
-                "disk_write_rate": row[9],
-            })
-    finally:
-        db.close()
+    if not summary_only:
+        db = _open_metrics_db()
+        try:
+            cursor = db.cursor()
+            query = """
+                SELECT
+                    (timestamp / ?) * ? AS t,
+                    ROUND(AVG(cpu_percent), 2) AS cpu,
+                    CAST(AVG(memory_used_bytes) AS INTEGER) AS mem_used,
+                    CAST(MAX(memory_total_bytes) AS INTEGER) AS mem_total,
+                    CAST(AVG(disk_used_bytes) AS INTEGER) AS disk_used,
+                    CAST(MAX(disk_total_bytes) AS INTEGER) AS disk_total,
+                    ROUND(AVG(net_rx_rate), 2) AS net_rx_rate,
+                    ROUND(AVG(net_tx_rate), 2) AS net_tx_rate,
+                    ROUND(AVG(disk_read_rate), 2) AS disk_read_rate,
+                    ROUND(AVG(disk_write_rate), 2) AS disk_write_rate
+                FROM server_metrics
+                WHERE timestamp >= ?
+                GROUP BY t
+                ORDER BY t ASC
+            """
+            cursor.execute(query, (step, step, since))
+            for row in cursor.fetchall():
+                results.append({
+                    "time": row[0],
+                    "cpu": row[1] or 0.0,
+                    "memory_used": row[2] or 0,
+                    "memory_total": row[3] or 0,
+                    "disk_used": row[4] or 0,
+                    "disk_total": row[5] or 0,
+                    "net_rx_rate": row[6] or 0.0,
+                    "net_tx_rate": row[7] or 0.0,
+                    "disk_read_rate": row[8],
+                    "disk_write_rate": row[9],
+                })
+        finally:
+            db.close()
 
     return {"ok": True, "range": time_range, "step": step, "metrics": results, "latest": latest,
             "project_summary": collected["project_summary"], "collection_errors": collected["errors"],
@@ -6836,17 +6843,16 @@ def cmd_health_ping(payload):
     if not isinstance(state, dict):
         raise HelperError("Application is not configured")
 
-    custom_path = payload.get("health_path")
-    if isinstance(custom_path, str) and custom_path.startswith("/"):
-        state["health_path"] = custom_path
+    if "health_path" in payload and payload.get("health_path") is not None:
+        custom_path = v_health_path(payload.get("health_path"))
+        state["health_path"] = custom_path or state.get("health_path") or "/"
     elif not state.get("health_path"):
         state["health_path"] = "/"
 
-    custom_match = payload.get("health_match")
-    if isinstance(custom_match, str):
-        state["health_match"] = custom_match
+    if "health_match" in payload and payload.get("health_match") is not None:
+        state["health_match"] = v_health_match(payload.get("health_match"), state["health_path"])
 
-    pw = pwd.getpwnam(str(state.get("sysuser")))
+    pw = v_sysuser(str(state.get("sysuser")))
     slots = zd_has_slots(state)
     view = live_view(state) if slots else state
     listener, _det, _code, _par = listener_info(view, pw)
@@ -6861,6 +6867,7 @@ def cmd_health_ping(payload):
         "status": status,
         "detail": detail,
         "code": code,
+        "status_code": (params or {}).get("code"),
         "params": params,
         "latency_ms": elapsed_ms,
         "checked_at": now_iso(),
@@ -7395,6 +7402,171 @@ def start_deploy_job(domain_id, mode, stopped, fetch=None, release=None, actor="
         raise HelperError("Could not start deployment: %s" % proc.stderr.strip())
     return {"job": job}
 
+
+def _task_preexec(pw, cwd, timeout):
+    def preexec():
+        os.setsid()
+        resource.setrlimit(resource.RLIMIT_CPU, (timeout + 5, timeout + 5))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (TASK_FSIZE_CAP, TASK_FSIZE_CAP))
+        resource.setrlimit(resource.RLIMIT_NOFILE, (1024, 1024))
+        drop_privileges(pw)
+        os.umask(0o027)
+        os.chdir(cwd)
+    return preexec
+
+
+def _redact_task_secrets(text, env_dict):
+    if not text or not isinstance(env_dict, dict):
+        return text
+    secrets = sorted({str(val) for val in env_dict.values() if isinstance(val, str) and len(val) >= 4},
+                     key=len, reverse=True)
+    for secret in secrets:
+        text = text.replace(secret, "[REDACTED]")
+    return text
+
+
+def _run_bounded_task(command, env, timeout, cwd, pw):
+    started = time.time()
+    try:
+        proc = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            env=env,
+            preexec_fn=_task_preexec(pw, cwd, timeout),
+        )
+    except OSError as exc:
+        raise HelperError("Failed to start command: %s" % exc)
+    fd = proc.stdout.fileno()
+    flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+    fcntl.fcntl(fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+    chunks = bytearray()
+    truncated = False
+    timed_out = False
+    deadline = started + timeout
+    try:
+        while True:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                timed_out = True
+                break
+            ready, _, _ = select.select([fd], [], [], min(remaining, 0.5))
+            if ready:
+                try:
+                    data = os.read(fd, 65536)
+                except BlockingIOError:
+                    continue
+                if not data:
+                    break
+                if len(chunks) < TASK_OUTPUT_CAP:
+                    room = TASK_OUTPUT_CAP - len(chunks)
+                    chunks.extend(data[:room])
+                    if len(data) > room:
+                        truncated = True
+                else:
+                    truncated = True
+            elif proc.poll() is not None:
+                while True:
+                    try:
+                        tail = os.read(fd, 65536)
+                    except BlockingIOError:
+                        tail = b""
+                    if not tail:
+                        break
+                    if len(chunks) < TASK_OUTPUT_CAP:
+                        room = TASK_OUTPUT_CAP - len(chunks)
+                        chunks.extend(tail[:room])
+                        if len(tail) > room:
+                            truncated = True
+                    else:
+                        truncated = True
+                break
+        if timed_out:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                proc.wait()
+        else:
+            remaining = max(1.0, deadline - time.time())
+            try:
+                proc.wait(timeout=remaining)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                proc.wait()
+    finally:
+        proc.stdout.close()
+    duration = round(time.time() - started, 2)
+    text = chunks.decode("utf-8", "replace")
+    exit_code = -1 if timed_out else (proc.returncode if proc.returncode is not None else -1)
+    return exit_code, text, timed_out, truncated, duration
+
+
+def cmd_app_task(payload):
+    payload = payload or {}
+    domain_id = v_domain_id(payload.get("domain_id"))
+    command_str = v_command(payload.get("command"), "command", allow_empty=False, allow_newlines=False)
+    if len(command_str) > 1000:
+        raise HelperError("The command is too long")
+    timeout = v_int(payload.get("timeout", TASK_TIMEOUT_DEFAULT), 5, TASK_TIMEOUT_MAX, "timeout")
+    actor = ops_actor(payload.get("actor"))
+    state, pw = load_app_state(domain_id)
+    if state.get("suspended"):
+        raise HelperError("The domain is suspended")
+    if unit_is_active(UNIT_DEPLOY % domain_id):
+        raise HelperError("A deployment is already running for this application", code="deployment_running")
+    exec_state = ops_execution_state(state)
+    if exec_state.get("toolchain") and not toolchain_installed(exec_state["runtime"], exec_state["toolchain"]):
+        raise HelperError("The configured toolchain is not installed")
+    if not call_as_user(pw, os.path.isdir, exec_state["app_dir"]):
+        raise HelperError("Application root %s does not exist or is not accessible" % exec_state["app_dir"])
+    env = merged_env(exec_state, pw)
+    env.update({
+        "HOME": isolation_environment_home(exec_state, pw),
+        "USER": pw.pw_name,
+        "LOGNAME": pw.pw_name,
+        "LANG": "C.UTF-8",
+        "SHELL": "/bin/bash",
+        "TMPDIR": "/tmp",
+    })
+    stored_env = dict(state.get("env") or {})
+    argv = ["/bin/bash", "-c", command_str]
+    if isolation_options(domain_id)["enabled"]:
+        ensure_helper_copy()
+        isolation_prepare(exec_state, pw)
+        env = isolation_outer_environment(env, argv)
+        argv = isolation_command(exec_state, pw, argv, build=True)
+    exit_code, raw_output, timed_out, truncated, duration = _run_bounded_task(
+        argv, env, timeout, exec_state["app_dir"], pw
+    )
+    output = _redact_task_secrets(raw_output, stored_env)
+    ops_event(state, "app_task", {
+        "actor": actor,
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "duration_seconds": duration,
+    })
+    return {
+        "ok": True,
+        "exit_code": exit_code,
+        "output": output,
+        "timed_out": timed_out,
+        "truncated": truncated,
+        "duration_seconds": duration,
+    }
+
 # Source: helper/fetch.py
 # Copyright 2026 Taiizor. Licensed under the MIT License.
 
@@ -7784,11 +7956,14 @@ def cmd_app_status(payload):
 
 
 def cmd_app_logs(payload):
-    domain_id = v_domain_id((payload or {}).get("domain_id"))
-    lines = v_int((payload or {}).get("lines", 200), 1, 2000, "lines")
-    kind = (payload or {}).get("kind", "app")
+    payload = payload or {}
+    domain_id = v_domain_id(payload.get("domain_id"))
+    lines = v_int(payload.get("lines", 200), 1, 5000, "lines")
+    full = bool(payload.get("full"))
+    kind = payload.get("kind", "app")
     if kind == "deploy":
-        return {"log": tail_file(job_paths("deploy-%d" % domain_id)[1], lines)}
+        log_path = job_paths("deploy-%d" % domain_id)[1]
+        return {"log": tail_file(log_path, max(lines, 10000), LOG_READ_CAP) if full else tail_file(log_path, lines)}
     if kind != "app":
         raise HelperError("Invalid log kind")
     # Newest first, so the byte budget keeps the most recent entries; reversed afterwards. Both
@@ -7796,7 +7971,8 @@ def cmd_app_logs(payload):
     cmd = ["journalctl"]
     for unit in all_app_units(domain_id):
         cmd += ["-u", unit]
-    text = capped_output(cmd + ["-n", str(lines), "-r", "--no-pager", "-o", "short-iso", "--no-hostname"])
+    fetch_lines = 10000 if full else lines
+    text = capped_output(cmd + ["-n", str(fetch_lines), "-r", "--no-pager", "-o", "short-iso", "--no-hostname"])
     return {"log": "\n".join(reversed(text.splitlines()))}
 
 
@@ -9170,6 +9346,38 @@ def internal_isolate(encoded):
             os.close(fd)
 
 
+ISOLATION_COMMON_SOCKETS = (
+    "/run/mysqld/mysqld.sock",
+    "/var/run/mysqld/mysqld.sock",
+    "/run/mariadb/mariadb.sock",
+    "/run/postgresql/.s.PGSQL.5432",
+    "/var/run/postgresql/.s.PGSQL.5432",
+    "/run/redis/redis-server.sock",
+    "/var/run/redis/redis-server.sock",
+    "/run/valkey/valkey-server.sock",
+    "/run/memcached/memcached.sock",
+)
+
+
+def isolation_detected_sockets():
+    """Returns existing common database/cache Unix socket paths on this server."""
+    found = []
+    seen_real = set()
+    for path in ISOLATION_COMMON_SOCKETS:
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        if not stat.S_ISSOCK(st.st_mode):
+            continue
+        real = os.path.realpath(path)
+        if real in seen_real:
+            continue
+        seen_real.add(real)
+        found.append(path)
+    return found
+
+
 def cmd_isolation(payload):
     payload = payload or {}
     domain_id = v_domain_id(payload.get("domain_id"))
@@ -9220,7 +9428,8 @@ def cmd_isolation(payload):
         available, reason = True, ""
     except HelperError as exc:
         available, reason = False, str(exc)
-    return {"options": isolation_options(domain_id), "available": available, "reason": reason}
+    return {"options": isolation_options(domain_id), "available": available, "reason": reason,
+            "detected_sockets": isolation_detected_sockets()}
 
 # Source: helper/isolation_dependencies.py
 # Copyright 2026 Taiizor. Licensed under the MIT License.
@@ -10695,13 +10904,14 @@ OPS_CONFIG_DIR = CONF_DIR + "/operations"
 OPS_DATA_DIR = STATE_DIR + "/operations"
 OPS_LOG_BYTES = 256 * 1024
 OPS_EVENTS = ("deploy_succeeded", "deploy_failed", "health_restart", "health_paused", "app_start", "app_stop")
+OPS_NOTIFICATION_FORMATS = ("generic", "slack", "discord", "telegram")
 
 
 def ops_defaults():
     return {"history": False, "history_limit": 20, "diagnostics": False, "preflight": False,
             "min_free_mb": 256, "releases": False, "release_limit": 3, "release_max_mb": 2048,
             "shared_paths": [], "exclude_paths": [".git", ".runway"], "notifications": False,
-            "notification_url": "", "notification_secret": "",
+            "notification_format": "generic", "notification_url": "", "notification_secret": "",
             "notification_events": ["deploy_failed", "health_restart", "health_paused"],
             "backup": False, "backup_secrets": False, "restore_start": False}
 
@@ -10774,6 +10984,11 @@ def ops_validate(values, previous=None):
         if any(path == other or path.startswith(other + "/") or other.startswith(path + "/")
                for other in result["exclude_paths"]):
             raise HelperError("Shared and excluded paths cannot overlap")
+    if "notification_format" in values:
+        fmt = values["notification_format"]
+        if fmt not in OPS_NOTIFICATION_FORMATS:
+            raise HelperError("Invalid notification format")
+        result["notification_format"] = fmt
     if "notification_url" in values:
         url = values["notification_url"]
         if not isinstance(url, str) or len(url) > 2048:
@@ -10898,7 +11113,14 @@ def cmd_operations(payload):
     if action == "import":
         return ops_import(state, pw, payload.get("backup"), payload.get("restore_secrets") is True)
     if action == "test-notification":
-        if not options.get("notification_url"):
+        test_options = dict(options)
+        override = payload.get("options")
+        if isinstance(override, dict):
+            subset = {key: override[key] for key in (
+                "notification_url", "notification_format", "notification_secret", "clear_notification_secret"
+            ) if key in override}
+            test_options = ops_validate(subset, test_options)
+        if not test_options.get("notification_url"):
             raise HelperError("Notification URL is not configured")
         test_event = {
             "event": "test",
@@ -10907,7 +11129,7 @@ def cmd_operations(payload):
             "domain_id": domain_id,
             "message": "Runway notification webhook test",
         }
-        res = call_as_user(pw, _user_send_notification, options, test_event, timeout=10)
+        res = call_as_user(pw, _user_send_notification, test_options, test_event, timeout=10)
         return {"ok": True, "result": res}
     raise HelperError("Unknown operations action")
 
@@ -11408,10 +11630,50 @@ class _OpsNoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _ops_notification_payload(options, event):
+    fmt = options.get("notification_format") or "generic"
+    name = str(event.get("event") or "event")
+    domain = str(event.get("domain") or event.get("domain_id") or "")
+    when = str(event.get("time") or "")
+    detail = str(event.get("message") or event.get("detail") or "")
+    summary = "[Runway] %s on %s" % (name, domain) if domain else "[Runway] %s" % name
+    if fmt == "slack":
+        lines = ["*Runway*: `%s`" % name]
+        if domain:
+            lines.append("Domain: *%s*" % domain)
+        if when:
+            lines.append("Time: %s" % when)
+        if detail:
+            lines.append(detail)
+        return {"text": summary, "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines)}}]}
+    if fmt == "discord":
+        color = 0xEF4444 if ("fail" in name or "paused" in name) else (0xF59E0B if "restart" in name else 0x10B981)
+        fields = [{"name": "Event", "value": name, "inline": True}]
+        if domain:
+            fields.append({"name": "Domain", "value": domain, "inline": True})
+        if when:
+            fields.append({"name": "Time", "value": when, "inline": False})
+        embed = {"title": summary, "color": color, "fields": fields}
+        if detail:
+            embed["description"] = detail
+        return {"embeds": [embed]}
+    if fmt == "telegram":
+        parts = ["<b>Runway</b>: <code>%s</code>" % html.escape(name)]
+        if domain:
+            parts.append("Domain: <b>%s</b>" % html.escape(domain))
+        if when:
+            parts.append("Time: %s" % html.escape(when))
+        if detail:
+            parts.append(html.escape(detail))
+        return {"text": "\n".join(parts), "parse_mode": "HTML", "disable_web_page_preview": True}
+    return event
+
+
 def _user_send_notification(options, event):
     url = options["notification_url"]
     check_fetch_url(url, False, resolve=False)
-    body = json.dumps(event, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    payload = _ops_notification_payload(options, event)
+    body = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     if len(body) > 8192:
         raise HelperError("Notification payload is too large")
     headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT, "X-Runway-Event": event["event"]}
@@ -11527,6 +11789,7 @@ COMMANDS = {
     "app-page": cmd_app_page,
     "app-status": cmd_app_status,
     "app-logs": cmd_app_logs,
+    "app-task": cmd_app_task,
     "app-inspect": cmd_app_inspect,
     "docroot-check": cmd_docroot_check,
     "docroot-access": cmd_docroot_access,

@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% มีอยู่แล้วแต่ไม่ใช่โฟลเดอร์',
     'errorDocumentRootDenied' => 'การเปลี่ยนรูทของเอกสารต้องมีสิทธิ์จัดการการตั้งค่าโฮสติ้งของโดเมนนี้ใน Plesk',
     'errorDocumentRootChange' => 'Plesk ไม่ได้เปลี่ยนรูทของเอกสาร: %%details%%',
+    'errorTaskCmd' => 'คำสั่งต้องเป็นบรรทัดเดียวและไม่มีอักขระควบคุม (สูงสุด 1000 อักขระ)',
+    'errorTaskTimeout' => 'เวลาหมดอายุของคำสั่งต้องอยู่ระหว่าง 5 ถึง 300 วินาที',
+    'errorProxyTimeout' => 'เวลาหมดอายุของพร็อกซีต้องเป็น 0 หรือจำนวนเต็มวินาทีระหว่าง %%min%% ถึง %%max%%',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'ขีดจำกัดหน่วยความจำ (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'ปรับบริการของแอปพลิเคชันให้สอดคล้องกับ Plesk (โดเมนที่ถูกลบ เปลี่ยนชื่อ หรือระงับ)',
     'cli.commands.check-update' => 'สอบถามรีลีสล่าสุดของ Runway จาก GitHub และแสดงเวอร์ชันที่ติดตั้งอยู่และเวอร์ชันล่าสุด',
     'cli.commands.update' => 'อัปเดต Runway เป็นรีลีสล่าสุดจาก GitHub แล้วรอผลลัพธ์: --update [-no-wait]',
+    'cli.commands.logs' => 'แสดงบรรทัดบันทึกล่าสุดของแอปพลิเคชันหรือการปรับใช้: --logs <โดเมน> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'แสดงรายการรุ่นที่เก็บรักษาไว้สำหรับโดเมน: --releases <โดเมน> [-json]',
+    'cli.commands.rollback' => 'ย้อนกลับโดเมนไปยังรุ่นที่เก็บรักษาไว้และรอผลลัพธ์: --rollback <โดเมน> <รุ่น> [-no-wait]',
 ];

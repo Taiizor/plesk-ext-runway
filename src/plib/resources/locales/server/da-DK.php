@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% findes, men er ikke en mappe.',
     'errorDocumentRootDenied' => 'For at ændre dokumentroden kræves tilladelse til at administrere hostingindstillingerne for dette domæne i Plesk.',
     'errorDocumentRootChange' => 'Plesk ændrede ikke dokumentroden: %%details%%',
+    'errorTaskCmd' => 'Kommandoen skal være på én linje uden kontroltegn (maks. 1000 tegn).',
+    'errorTaskTimeout' => 'Kommandoens timeout skal være mellem 5 og 300 sekunder.',
+    'errorProxyTimeout' => 'Proxy-timeout skal være 0 eller et helt antal sekunder mellem %%min%% og %%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Hukommelsesgrænse (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Bringer applikationstjenesterne i overensstemmelse med Plesk (slettede, omdøbte eller suspenderede domæner).',
     'cli.commands.check-update' => 'Spørger GitHub om den seneste Runway-udgivelse og viser den installerede og den seneste version.',
     'cli.commands.update' => 'Opdaterer Runway til den seneste GitHub-udgivelse og venter på resultatet: --update [-no-wait]',
+    'cli.commands.logs' => 'Vis seneste linjer i applikations- eller udrulningslog: --logs <domæne> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Vis gemte udgivelser for et domæne: --releases <domæne> [-json]',
+    'cli.commands.rollback' => 'Rul et domæne tilbage til en gemt udgivelse og vent på resultatet: --rollback <domæne> <udgivelse> [-no-wait]',
 ];

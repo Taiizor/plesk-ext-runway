@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% موجود لكنه ليس مجلدًا.',
     'errorDocumentRootDenied' => 'يتطلب تغيير جذر المستندات إذن إدارة إعدادات الاستضافة لهذا النطاق في Plesk.',
     'errorDocumentRootChange' => 'لم يغيّر Plesk جذر المستندات: %%details%%',
+    'errorTaskCmd' => 'يجب أن يكون الأمر في سطر واحد دون أحرف تحكم (بحد أقصى 1000 حرف).',
+    'errorTaskTimeout' => 'يجب أن تكون مهلة الأمر بين 5 و300 ثانية.',
+    'errorProxyTimeout' => 'يجب أن تكون مهلة الوكيل 0 أو عدداً صحيحاً من الثواني بين %%min%% و%%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'حد الذاكرة (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'يزامن خدمات التطبيقات مع Plesk (النطاقات المحذوفة أو المعاد تسميتها أو المعلّقة).',
     'cli.commands.check-update' => 'يستعلم من GitHub عن أحدث إصدار من Runway ويعرض الإصدار المثبّت وأحدث إصدار.',
     'cli.commands.update' => 'يحدّث Runway إلى أحدث إصدار على GitHub وينتظر النتيجة: --update [-no-wait]',
+    'cli.commands.logs' => 'عرض أحدث أسطر سجل التطبيق أو النشر: --logs <domain> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'سرد الإصدارات المحفوظة لنطاق ما: --releases <domain> [-json]',
+    'cli.commands.rollback' => 'إرجاع نطاق إلى إصدار محفوظ وانتظار النتيجة: --rollback <domain> <release> [-no-wait]',
 ];

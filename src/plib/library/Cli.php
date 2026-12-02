@@ -10,15 +10,18 @@
  * validation error, failed job), 2 usage error (missing or invalid argument, unknown domain).
  *
  * Commands:
- *   --list                                       configured applications and their state
- *   --status <domain>                            details of one application
+ *   --list [-json]                               configured applications and their state
+ *   --status <domain> [-json]                    details of one application
  *   --start|--stop <domain>                      service control
  *   --restart <domain> [-plain] [-no-wait]       restart; zero-downtime applications switch to a new
  *                                                instance (waits for the job), -plain restarts in place
  *   --deploy <domain> [-no-wait]                 build and restart (waits for the job by default)
  *   --enable|--disable <domain>                  enable or disable a configured application
- *   --toolchains                                 installed toolchains per runtime
+ *   --toolchains [-json]                         installed toolchains per runtime
  *   --install-toolchain <runtime> <version> [-no-wait]
+ *   --logs <domain> [-deploy] [-lines=N] [-json] show recent application or deploy logs
+ *   --releases <domain> [-json]                  list retained isolated releases
+ *   --rollback <domain> <release> [-no-wait]     roll back to a retained isolated release
  *   --reconcile                                  converge the services with Plesk now
  *   --check-update                               ask GitHub for the latest Runway release
  *   --update [-no-wait]                          update Runway to the latest release (waits by default)
@@ -35,16 +38,19 @@ class Modules_Runway_Cli
 
     /** @var array command => usage (arguments after the command) */
     private static $usage = [
-        'list' => '',
-        'status' => '<domain>',
+        'list' => '[-json]',
+        'status' => '<domain> [-json]',
         'start' => '<domain>',
         'stop' => '<domain>',
         'restart' => '<domain> [-plain] [-no-wait]',
         'deploy' => '<domain> [-no-wait]',
         'enable' => '<domain>',
         'disable' => '<domain>',
-        'toolchains' => '',
+        'toolchains' => '[-json]',
         'install-toolchain' => '<runtime> <version> [-no-wait]',
+        'logs' => '<domain> [-deploy] [-lines=N] [-json]',
+        'releases' => '<domain> [-json]',
+        'rollback' => '<domain> <release> [-no-wait]',
         'reconcile' => '',
         'check-update' => '',
         'update' => '[-no-wait]',
@@ -52,9 +58,15 @@ class Modules_Runway_Cli
 
     /** @var array command => flags it accepts */
     private static $flags = [
+        'list' => ['json'],
+        'status' => ['json'],
         'restart' => ['plain', 'no-wait'],
         'deploy' => ['no-wait'],
+        'toolchains' => ['json'],
         'install-toolchain' => ['no-wait'],
+        'logs' => ['deploy', 'lines', 'json'],
+        'releases' => ['json'],
+        'rollback' => ['no-wait'],
         'update' => ['no-wait'],
     ];
 
@@ -111,9 +123,9 @@ class Modules_Runway_Cli
             list($args, $flags) = $this->parse($command, $arguments);
             switch ($command) {
                 case 'list':
-                    return $this->listApps();
+                    return $this->listApps(!empty($flags['json']));
                 case 'status':
-                    return $this->status($this->domain($command, $args));
+                    return $this->status($this->domain($command, $args), !empty($flags['json']));
                 case 'start':
                 case 'stop':
                     return $this->action($this->domain($command, $args), $command);
@@ -125,9 +137,23 @@ class Modules_Runway_Cli
                 case 'disable':
                     return $this->enable($this->domain($command, $args), $command === 'enable');
                 case 'toolchains':
-                    return $this->toolchains();
+                    return $this->toolchains(!empty($flags['json']));
                 case 'install-toolchain':
                     return $this->installToolchain($command, $args, empty($flags['no-wait']));
+                case 'logs':
+                    $lines = 200;
+                    if (isset($flags['lines']) && $flags['lines'] !== true) {
+                        $raw = trim((string)$flags['lines']);
+                        if (!ctype_digit($raw) || (int)$raw < 1 || (int)$raw > 5000) {
+                            throw new InvalidArgumentException('Option -lines must be a number between 1 and 5000.');
+                        }
+                        $lines = (int)$raw;
+                    }
+                    return $this->logs($this->domain($command, $args), !empty($flags['deploy']), $lines, !empty($flags['json']));
+                case 'releases':
+                    return $this->releases($this->domain($command, $args), !empty($flags['json']));
+                case 'rollback':
+                    return $this->rollback($args, empty($flags['no-wait']));
                 case 'reconcile':
                     return $this->reconcile();
                 case 'check-update':
@@ -157,14 +183,16 @@ class Modules_Runway_Cli
     // -----------------------------------------------------------------------
 
     /**
-     * --list: one line per configured application.
+     * --list [-json]: one line per configured application (or JSON array).
      *
+     * @param bool $json
      * @return int
      */
-    private function listApps()
+    private function listApps($json = false)
     {
         $states = $this->helperStates();
         $rows = [];
+        $items = [];
         foreach (pm_Domain::getAllDomains() as $domain) {
             $config = Modules_Runway_App::storedConfig($domain);
             if ($config === null) {
@@ -173,18 +201,40 @@ class Modules_Runway_Cli
             $id = (int)$domain->getId();
             $state = isset($states[$id]) ? $states[$id] : null;
             $listen = isset($config['listen']) ? (string)$config['listen'] : Modules_Runway_App::LISTEN_TCP;
+            $port = $listen === Modules_Runway_App::LISTEN_TCP && !empty($config['port'])
+                ? (int)($state && !empty($state['live_port']) ? $state['live_port'] : $config['port']) : null;
+            $uiState = Modules_Runway_App::uiState($config, $state);
+            $items[] = [
+                'domainId' => $id,
+                'domain' => (string)$domain->getName(),
+                'runtime' => isset($config['runtime']) ? (string)$config['runtime'] : null,
+                'toolchain' => !empty($config['toolchain']) ? (string)$config['toolchain'] : null,
+                'listen' => $listen,
+                'mode' => isset($config['mode']) ? (string)$config['mode'] : Modules_Runway_App::MODE_WEB,
+                'mountPath' => !empty($config['mountPath']) ? (string)$config['mountPath'] : null,
+                'port' => $port,
+                'enabled' => !empty($config['enabled']),
+                'state' => $uiState,
+                'switchable' => $state && !empty($state['switchable']),
+            ];
             $rows[] = [
                 (string)$domain->getName(),
                 isset($config['runtime']) ? (string)$config['runtime'] : '-',
                 !empty($config['toolchain']) ? (string)$config['toolchain'] : '-',
                 $listen,
                 isset($config['mode']) ? (string)$config['mode'] . (!empty($config['mountPath']) && $config['mode'] === Modules_Runway_App::MODE_PATH ? ' ' . $config['mountPath'] : '') : Modules_Runway_App::MODE_WEB,
-                $listen === Modules_Runway_App::LISTEN_TCP && !empty($config['port'])
-                    ? (string)(int)($state && !empty($state['live_port']) ? $state['live_port'] : $config['port']) : '-',
+                $port !== null ? (string)$port : '-',
                 !empty($config['enabled']) ? 'yes' : 'no',
                 // "zd": zero-downtime deployments (docs/DESIGN.md section 12.10).
-                Modules_Runway_App::uiState($config, $state) . ($state && !empty($state['switchable']) ? ' zd' : ''),
+                $uiState . ($state && !empty($state['switchable']) ? ' zd' : ''),
             ];
+        }
+        if ($json) {
+            usort($items, function ($a, $b) {
+                return strcmp($a['domain'], $b['domain']);
+            });
+            $this->line(json_encode($items, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            return self::EXIT_OK;
         }
         if (!$rows) {
             $this->line('No application is configured.');
@@ -198,14 +248,36 @@ class Modules_Runway_Cli
     }
 
     /**
-     * --status <domain>
+     * --status <domain> [-json]
      *
      * @param pm_Domain $domain
+     * @param bool $json
      * @return int
      */
-    private function status(pm_Domain $domain)
+    private function status(pm_Domain $domain, $json = false)
     {
         $app = new Modules_Runway_App($domain);
+        if ($json) {
+            if (!$app->isConfigured()) {
+                $this->line(json_encode([
+                    'domainId' => (int)$domain->getId(),
+                    'domain' => (string)$domain->getName(),
+                    'configured' => false,
+                ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+                return self::EXIT_OK;
+            }
+            $config = $app->config();
+            $status = $app->status();
+            $this->line(json_encode([
+                'domainId' => (int)$domain->getId(),
+                'domain' => (string)$domain->getName(),
+                'configured' => true,
+                'config' => $config,
+                'status' => $status,
+                'documentRoot' => Modules_Runway_App::relativeDocumentRoot($domain),
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            return self::EXIT_OK;
+        }
         $facts = [['Domain', $domain->getName() . ' (#' . (int)$domain->getId() . ')']];
         if (!$app->isConfigured()) {
             $facts[] = ['Application', 'not configured'];
@@ -495,13 +567,18 @@ class Modules_Runway_Cli
     }
 
     /**
-     * --toolchains: installed toolchains per runtime, their users, build dependencies.
+     * --toolchains [-json]: installed toolchains per runtime, their users, build dependencies.
      *
+     * @param bool $json
      * @return int
      */
-    private function toolchains()
+    private function toolchains($json = false)
     {
         $data = Modules_Runway_Helper::call('toolchains');
+        if ($json) {
+            $this->line(json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            return self::EXIT_OK;
+        }
         $runtimes = isset($data['runtimes']) && is_array($data['runtimes']) ? $data['runtimes'] : [];
         foreach (Modules_Runway_Runtime::all() as $meta) {
             $key = (string)$meta['key'];
@@ -571,6 +648,103 @@ class Modules_Runway_Cli
             return self::EXIT_OK;
         }
         return $this->waitForJob($job, 3 * 3600);
+    }
+
+    /**
+     * --logs <domain> [-deploy] [-lines=N] [-json]
+     *
+     * @param pm_Domain $domain
+     * @param bool $deploy
+     * @param int $lines
+     * @param bool $json
+     * @return int
+     */
+    private function logs(pm_Domain $domain, $deploy, $lines, $json = false)
+    {
+        $this->requireConfigured($domain);
+        $kind = $deploy ? 'deploy' : 'app';
+        $result = Modules_Runway_Helper::call('app-logs', [
+            'domain_id' => (int)$domain->getId(),
+            'kind' => $kind,
+            'lines' => $lines,
+        ]);
+        $log = isset($result['log']) ? (string)$result['log'] : '';
+        if ($json) {
+            $this->line(json_encode(['domain' => (string)$domain->getName(), 'kind' => $kind, 'log' => $log], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            return self::EXIT_OK;
+        }
+        if ($log === '') {
+            $this->line('(empty)');
+        } else {
+            $this->line(rtrim($log, "\r\n"));
+        }
+        return self::EXIT_OK;
+    }
+
+    /**
+     * --releases <domain> [-json]
+     *
+     * @param pm_Domain $domain
+     * @param bool $json
+     * @return int
+     */
+    private function releases(pm_Domain $domain, $json = false)
+    {
+        $app = $this->requireConfigured($domain);
+        $ops = Modules_Runway_Operations::call($app, ['action' => 'status']);
+        $releases = isset($ops['releases']) && is_array($ops['releases']) ? $ops['releases'] : [];
+        if ($json) {
+            $this->line(json_encode([
+                'domain' => (string)$domain->getName(),
+                'enabled' => !empty($ops['options']['releases']),
+                'releases' => $releases,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            return self::EXIT_OK;
+        }
+        if (empty($ops['options']['releases'])) {
+            $this->line('Release management is disabled for ' . $domain->getName() . '.');
+            return self::EXIT_OK;
+        }
+        if (!$releases) {
+            $this->line('No releases retained.');
+            return self::EXIT_OK;
+        }
+        $rows = [];
+        foreach ($releases as $rel) {
+            $rows[] = [
+                isset($rel['id']) ? (string)$rel['id'] : '?',
+                !empty($rel['active']) ? 'active' : '-',
+                isset($rel['runtime']) ? (string)$rel['runtime'] : '-',
+                isset($rel['toolchain']) && $rel['toolchain'] !== '' ? (string)$rel['toolchain'] : '-',
+                isset($rel['created_at']) ? (string)$rel['created_at'] : '-',
+            ];
+        }
+        $this->table(['RELEASE', 'STATUS', 'RUNTIME', 'TOOLCHAIN', 'CREATED'], $rows);
+        return self::EXIT_OK;
+    }
+
+    /**
+     * --rollback <domain> <release> [-no-wait]
+     *
+     * @param string[] $args
+     * @param bool $wait
+     * @return int
+     */
+    private function rollback(array $args, $wait)
+    {
+        if (count($args) !== 2 || $args[0] === '' || $args[1] === '') {
+            throw new InvalidArgumentException('Expected a domain name (or id) and a release id.');
+        }
+        $domain = $this->domain('rollback', [$args[0]]);
+        $app = $this->requireConfigured($domain);
+        $release = trim((string)$args[1]);
+        $result = Modules_Runway_Operations::call($app, ['action' => 'rollback', 'id' => $release]);
+        $job = isset($result['job']) ? (string)$result['job'] : 'deploy-' . (int)$domain->getId();
+        $this->line('Rollback of ' . $domain->getName() . ' to ' . $release . ' has started (job ' . $job . ').');
+        if (!$wait) {
+            return self::EXIT_OK;
+        }
+        return $this->waitForJob($job, 600);
     }
 
     /**
@@ -681,11 +855,16 @@ class Modules_Runway_Cli
                 throw new InvalidArgumentException('Only one command can be given at a time (' . $argument . ').');
             }
             if (strlen($argument) > 1 && $argument[0] === '-') {
-                $flag = strtolower(substr($argument, 1));
+                $rawFlag = substr($argument, 1);
+                $eq = strpos($rawFlag, '=');
+                $flag = strtolower($eq !== false ? substr($rawFlag, 0, $eq) : $rawFlag);
                 if (!in_array($flag, $allowed, true)) {
                     throw new InvalidArgumentException('Unknown option ' . $argument . '.');
                 }
-                $flags[$flag] = true;
+                if ($flag === 'lines' && $eq === false) {
+                    throw new InvalidArgumentException('Option -lines requires a value (-lines=N).');
+                }
+                $flags[$flag] = $eq !== false ? substr($rawFlag, $eq + 1) : true;
                 continue;
             }
             $args[] = $argument;

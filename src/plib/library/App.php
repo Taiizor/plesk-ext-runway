@@ -38,6 +38,10 @@ class Modules_Runway_App
     const READY_TIMEOUT_MIN = 5;
     const DRAIN_SECONDS_MIN = 0;
 
+    /** Reverse proxy tuning defaults/bounds (seconds, 0 = inherit Plesk default). */
+    const PROXY_TIMEOUT_MIN = 10;
+    const PROXY_TIMEOUT_MAX = 3600;
+
     /** Health watch (docs/DESIGN.md section 7): check interval in seconds and failed checks in a row. */
     const HEALTH_WATCH_INTERVAL_DEFAULT = 30;
     const HEALTH_WATCH_INTERVAL_MIN = 10;
@@ -186,6 +190,8 @@ class Modules_Runway_App
             'zeroDowntime' => false,
             'readyTimeout' => self::READY_TIMEOUT_DEFAULT,
             'drainSeconds' => self::DRAIN_SECONDS_DEFAULT,
+            'proxyTimeout' => 0,
+            'proxyBuffering' => true,
             // Helper-owned: the web server snippet uses the zero-downtime pointer (app-apply's result).
             'switchable' => false,
         ] + self::adminLimits($domain);
@@ -661,6 +667,8 @@ class Modules_Runway_App
                 // Zero-downtime deployments: the snippet uses the helper's pointer (root link or include).
                 'switchable' => !empty($data['switchable']),
                 'domainId' => (int)$domain->getId(),
+                'proxyTimeout' => isset($data['proxyTimeout']) ? (int)$data['proxyTimeout'] : 0,
+                'proxyBuffering' => !isset($data['proxyBuffering']) || $data['proxyBuffering'] !== false,
             ];
             if ($extra['mode'] === self::MODE_PATH && !self::isValidUrlPrefix($extra['mountPath'])) {
                 return null;
@@ -920,7 +928,8 @@ class Modules_Runway_App
         $config = [];
         foreach (['enabled', 'runtime', 'toolchain', 'appRoot', 'listen', 'mode', 'mountPath', 'staticPaths',
                      'healthPath', 'healthMatch', 'healthWatch', 'healthWatchInterval', 'healthWatchFailures', 'buildCmd',
-                     'startCmd', 'autoDeploy', 'port', 'zeroDowntime', 'readyTimeout', 'drainSeconds', 'switchable'] as $key) {
+                     'startCmd', 'autoDeploy', 'port', 'zeroDowntime', 'readyTimeout', 'drainSeconds',
+                     'proxyTimeout', 'proxyBuffering', 'switchable'] as $key) {
             $config[$key] = $this->get($key);
         }
         $config['enabled'] = (bool)$config['enabled'];
@@ -930,6 +939,8 @@ class Modules_Runway_App
         $config['zeroDowntime'] = (bool)$config['zeroDowntime'];
         $config['readyTimeout'] = (int)$config['readyTimeout'];
         $config['drainSeconds'] = (int)$config['drainSeconds'];
+        $config['proxyTimeout'] = (int)$config['proxyTimeout'];
+        $config['proxyBuffering'] = $config['proxyBuffering'] !== false;
         $config['healthWatch'] = (bool)$config['healthWatch'];
         $config['healthWatchInterval'] = (int)$config['healthWatchInterval'];
         $config['healthWatchFailures'] = (int)$config['healthWatchFailures'];
@@ -990,7 +1001,7 @@ class Modules_Runway_App
             }
         }
 
-        foreach (['enabled', 'autoDeploy', 'healthWatch'] as $key) {
+        foreach (['enabled', 'autoDeploy', 'healthWatch', 'proxyBuffering'] as $key) {
             if ($has($key)) {
                 $bool = self::toBool($values[$key]);
                 if ($bool === null) {
@@ -998,6 +1009,17 @@ class Modules_Runway_App
                 } else {
                     $data[$key] = $bool;
                 }
+            }
+        }
+        if ($has('proxyTimeout')) {
+            $raw = is_scalar($values['proxyTimeout']) && !is_bool($values['proxyTimeout']) ? trim((string)$values['proxyTimeout']) : 'x';
+            if ($raw === '') {
+                $raw = '0';
+            }
+            if (!ctype_digit($raw) || ((int)$raw !== 0 && ((int)$raw < self::PROXY_TIMEOUT_MIN || (int)$raw > self::PROXY_TIMEOUT_MAX))) {
+                $errors['proxyTimeout'][] = pm_Locale::lmsg('errorProxyTimeout', ['min' => self::PROXY_TIMEOUT_MIN, 'max' => self::PROXY_TIMEOUT_MAX]);
+            } else {
+                $data['proxyTimeout'] = (int)$raw;
             }
         }
 
@@ -1363,7 +1385,11 @@ class Modules_Runway_App
             }
             $key = trim(substr($trimmed, 0, $pos));
             $value = trim(substr($trimmed, $pos + 1));
-            if (strlen($value) >= 2 && ($value[0] === '"' || $value[0] === "'") && substr($value, -1) === $value[0]) {
+            if (strlen($value) >= 2 && $value[0] === '"' && substr($value, -1) === '"') {
+                $value = preg_replace_callback('/\\\\(["\\\\])/', function ($match) {
+                    return $match[1];
+                }, substr($value, 1, -1));
+            } elseif (strlen($value) >= 2 && $value[0] === "'" && substr($value, -1) === "'") {
                 $value = substr($value, 1, -1);
             }
             if (!preg_match(self::RE_ENV_KEY, $key)) {
@@ -1399,8 +1425,16 @@ class Modules_Runway_App
         $lines = [];
         foreach ($env as $key => $value) {
             $value = (string)$value;
-            $needsQuotes = $value !== trim($value) || ($value !== '' && ($value[0] === '"' || $value[0] === "'"));
-            $lines[] = $key . '=' . ($needsQuotes ? '"' . $value . '"' : $value);
+            $needsQuotes = $value !== trim($value)
+                || ($value !== '' && ($value[0] === '"' || $value[0] === "'"))
+                || strpos($value, '"') !== false
+                || strpos($value, '\\') !== false;
+            if ($needsQuotes) {
+                $escaped = str_replace(['\\', '"'], ['\\\\', '\\"'], $value);
+                $lines[] = $key . '="' . $escaped . '"';
+            } else {
+                $lines[] = $key . '=' . $value;
+            }
         }
         return implode("\n", $lines);
     }
@@ -1604,7 +1638,14 @@ class Modules_Runway_App
      */
     public function save()
     {
-        $this->domain->setSetting(self::SETTING_KEY, json_encode($this->data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        $stored = $this->data;
+        if (empty($stored['proxyTimeout'])) {
+            unset($stored['proxyTimeout']);
+        }
+        if (!isset($stored['proxyBuffering']) || $stored['proxyBuffering'] !== false) {
+            unset($stored['proxyBuffering']);
+        }
+        $this->domain->setSetting(self::SETTING_KEY, json_encode($stored, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         if ($this->limitsChanged) {
             $this->domain->setSetting(self::LIMITS_KEY, json_encode($this->limits(false)));
         }

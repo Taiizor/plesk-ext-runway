@@ -139,13 +139,15 @@ class ApiController extends pm_Controller_Action
     // -----------------------------------------------------------------------
 
     /**
-     * GET api/metrics[?range=1h|24h|7d]: server-wide resource metrics.
+     * GET api/metrics[?range=1h|24h|7d][&summary_only=1]: server-wide resource metrics.
      */
     public function metricsAction()
     {
         $this->respond(function () {
+            Modules_Runway_Access::requireAdmin();
             $range = (string)$this->_getParam('range', '1h');
-            return Modules_Runway_Helper::call('server-metrics', ['range' => $range]);
+            $summaryOnly = in_array((string)$this->_getParam('summary_only', '0'), ['1', 'true'], true);
+            return Modules_Runway_Helper::call('server-metrics', ['range' => $range, 'summary_only' => $summaryOnly]);
         });
     }
 
@@ -334,6 +336,17 @@ class ApiController extends pm_Controller_Action
      */
     public function appAction()
     {
+        if ($this->subAction('app') === 'log-download') {
+            try {
+                $this->appLogDownload();
+                return;
+            } catch (Exception $e) {
+                $this->respond(function () use ($e) {
+                    throw $e;
+                });
+                return;
+            }
+        }
         $this->respond(function () {
             $sub = $this->subAction('app');
             switch ($sub) {
@@ -347,6 +360,8 @@ class ApiController extends pm_Controller_Action
                     return $this->appModel()->status();
                 case 'logs':
                     return $this->appLogs();
+                case 'task':
+                    return $this->appTask();
                 case 'remove':
                     return $this->appRemove();
                 case 'sample':
@@ -904,7 +919,7 @@ class ApiController extends pm_Controller_Action
         $app = $this->appModel();
         $request = $this->getRequest();
         $kind = (string)$request->getQuery('kind', 'app') === 'deploy' ? 'deploy' : 'app';
-        $lines = max(10, min(2000, (int)$request->getQuery('lines', 200)));
+        $lines = max(10, min(5000, (int)$request->getQuery('lines', 200)));
         if (!$app->isConfigured()) {
             return ['log' => '', 'kind' => $kind];
         }
@@ -914,6 +929,81 @@ class ApiController extends pm_Controller_Action
             'lines' => $lines,
         ]);
         return ['log' => isset($result['log']) ? (string)$result['log'] : '', 'kind' => $kind];
+    }
+
+    /**
+     * GET api/app/log-download?site_id=N&kind=app|deploy: downloads the full bounded log as text/plain.
+     */
+    private function appLogDownload()
+    {
+        $app = $this->appModel();
+        $request = $this->getRequest();
+        $kind = (string)$request->getQuery('kind', 'app') === 'deploy' ? 'deploy' : 'app';
+        $text = '';
+        if ($app->isConfigured()) {
+            $result = Modules_Runway_Helper::call('app-logs', [
+                'domain_id' => (int)$app->getDomain()->getId(),
+                'kind' => $kind,
+                'lines' => 5000,
+                'full' => true,
+            ]);
+            $text = isset($result['log']) ? (string)$result['log'] : '';
+        }
+        $domainName = preg_replace('/[^A-Za-z0-9._-]+/', '_', (string)$app->getDomain()->getName());
+        $filename = $domainName . '-' . $kind . '.log';
+        $layout = class_exists('Zend_Layout', false) ? Zend_Layout::getMvcInstance() : null;
+        if ($layout !== null) {
+            $layout->disableLayout();
+        }
+        $response = $this->getResponse();
+        $response->clearBody();
+        $response->setHeader('Content-Type', 'text/plain; charset=utf-8', true);
+        $response->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"', true);
+        $response->setHeader('X-Content-Type-Options', 'nosniff', true);
+        $response->setBody($text);
+    }
+
+    /**
+     * POST api/app/task {command, timeout?}: runs a one-off bounded command inside the app environment.
+     *
+     * @return array
+     */
+    private function appTask()
+    {
+        $this->requirePost();
+        $app = $this->appModel();
+        if (!$app->isConfigured()) {
+            throw new Modules_Runway_Exception(pm_Locale::lmsg('errorNotConfigured'));
+        }
+        $body = $this->body();
+        $command = isset($body['command']) && is_scalar($body['command']) && !is_bool($body['command'])
+            ? trim((string)$body['command']) : '';
+        if ($command === '' || strlen($command) > 1000 || preg_match('/[\x00-\x1f\x7f]/', $command)) {
+            throw new Modules_Runway_ValidationException(['command' => [pm_Locale::lmsg('errorTaskCmd')]]);
+        }
+        $timeout = 60;
+        if (array_key_exists('timeout', $body) && $body['timeout'] !== null && $body['timeout'] !== '') {
+            $raw = is_scalar($body['timeout']) && !is_bool($body['timeout']) ? trim((string)$body['timeout']) : 'x';
+            if (!ctype_digit($raw) || (int)$raw < 5 || (int)$raw > 300) {
+                throw new Modules_Runway_ValidationException(['timeout' => [pm_Locale::lmsg('errorTaskTimeout')]]);
+            }
+            $timeout = (int)$raw;
+        }
+        $actor = 'panel';
+        try {
+            $login = pm_Session::getClient()->getProperty('login');
+            if (is_string($login) && $login !== '') {
+                $actor = $login;
+            }
+        } catch (Exception $e) {
+            $actor = 'panel';
+        }
+        return Modules_Runway_Helper::call('app-task', [
+            'domain_id' => (int)$app->getDomain()->getId(),
+            'command' => $command,
+            'timeout' => $timeout,
+            'actor' => $actor,
+        ]);
     }
 
     /**

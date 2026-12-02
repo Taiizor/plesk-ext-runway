@@ -386,6 +386,33 @@ class OperationsTests(unittest.TestCase):
         self.h.ops_retire_slots(dict(self.state, slot="a"), True)
         self.assertEqual({"": old}, self.h.ops_release_state(17)["slots"])
 
+    def test_notification_formats_and_unsaved_test_override(self):
+        event = {"event": "deploy_failed", "domain": "<app.test>", "time": "2026-12-01T00:00:00Z", "message": "A & B failed"}
+        slack = self.h._ops_notification_payload({"notification_format": "slack"}, event)
+        self.assertIn("blocks", slack)
+        self.assertIn("deploy_failed", slack["text"])
+        discord = self.h._ops_notification_payload({"notification_format": "discord"}, event)
+        self.assertEqual(0xEF4444, discord["embeds"][0]["color"])
+        telegram = self.h._ops_notification_payload({"notification_format": "telegram"}, event)
+        self.assertEqual("HTML", telegram["parse_mode"])
+        self.assertIn("&lt;app.test&gt;", telegram["text"])
+        self.assertIn("A &amp; B failed", telegram["text"])
+
+        self.h.ops_save(17, {"notifications": True, "notification_format": "generic", "notification_url": "https://example.com/saved"})
+        sent = []
+        with mock.patch.object(self.h, "load_app_state", return_value=(self.state, self.pw)), \
+                mock.patch.object(self.h, "call_as_user", side_effect=lambda pw, fn, opts, ev, timeout=10: sent.append(opts) or {"status": 200}):
+            res = self.h.cmd_operations({
+                "domain_id": 17,
+                "action": "test-notification",
+                "options": {"notification_url": "https://example.com/unsaved", "notification_format": "discord"},
+            })
+        self.assertTrue(res["ok"])
+        self.assertEqual("https://example.com/unsaved", sent[0]["notification_url"])
+        self.assertEqual("discord", sent[0]["notification_format"])
+        # Saved config was not mutated by the dry-run override.
+        self.assertEqual("https://example.com/saved", self.h.ops_options(17)["notification_url"])
+
 
 if __name__ == "__main__":
     unittest.main()

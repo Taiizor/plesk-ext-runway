@@ -16,7 +16,9 @@ test('document root changes require explicit opt-in and hosting permission', () 
 test('operation form preserves disabled flags, converts paths and never resends the secret indicator', () => {
     const values = operationsValues({ history: false, releases: false, shared_paths: ['wwwroot'], exclude_paths: ['.git'],
         history_limit: 20, min_free_mb: 256, release_limit: 3, release_max_mb: 2048, has_notification_secret: true });
-    const body = operationsBody({ ...values, shared_paths: 'wwwroot\r\nuploads\n', release_limit: '4' });
+    const body = operationsBody({ ...values, shared_paths: 'wwwroot\r\nuploads\n', release_limit: '4', notification_format: 'slack' });
+    expect(values.notification_format).toBe('generic');
+    expect(body.notification_format).toBe('slack');
     expect(body.history).toBe(false);
     expect(body.releases).toBe(false);
     expect(body.shared_paths).toEqual(['wwwroot', 'uploads']);

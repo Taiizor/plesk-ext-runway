@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% on olemassa, mutta se ei ole kansio.',
     'errorDocumentRootDenied' => 'Sivuston juurihakemiston muuttaminen edellyttää oikeutta hallita tämän toimialueen hosting-asetuksia Pleskissä.',
     'errorDocumentRootChange' => 'Plesk ei muuttanut sivuston juurihakemistoa: %%details%%',
+    'errorTaskCmd' => 'Komennon on oltava yksirivinen ilman ohjausmerkkejä (enintään 1000 merkkiä).',
+    'errorTaskTimeout' => 'Komennon aikakatkaisun on oltava 5–300 sekuntia.',
+    'errorProxyTimeout' => 'Välityspalvelimen aikakatkaisun on oltava 0 tai kokonaisluku sekunteina välillä %%min%%–%%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Muistiraja (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Saattaa sovelluspalvelut Pleskin mukaisiksi (poistetut, uudelleennimetyt tai keskeytetyt toimialueet).',
     'cli.commands.check-update' => 'Kysyy GitHubista uusimman Runway-julkaisun ja näyttää asennetun ja uusimman version.',
     'cli.commands.update' => 'Päivittää Runwayn uusimpaan GitHub-julkaisuun ja odottaa tulosta: --update [-no-wait]',
+    'cli.commands.logs' => 'Näytä sovellus- tai julkaisulokin viimeisimmät rivit: --logs <verkkotunnus> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Listaa verkkotunnuksen säilytetyt julkaisut: --releases <verkkotunnus> [-json]',
+    'cli.commands.rollback' => 'Palauta verkkotunnus säilytettyyn julkaisuun ja odota tulosta: --rollback <verkkotunnus> <julkaisu> [-no-wait]',
 ];

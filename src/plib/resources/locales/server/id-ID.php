@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% ada, tetapi bukan folder.',
     'errorDocumentRootDenied' => 'Mengubah root dokumen memerlukan izin untuk mengelola pengaturan hosting domain ini di Plesk.',
     'errorDocumentRootChange' => 'Plesk tidak mengubah root dokumen: %%details%%',
+    'errorTaskCmd' => 'Perintah harus satu baris tanpa karakter kontrol (maks. 1000 karakter).',
+    'errorTaskTimeout' => 'Batas waktu perintah harus antara 5 dan 300 detik.',
+    'errorProxyTimeout' => 'Batas waktu proxy harus 0 atau bilangan bulat detik antara %%min%% dan %%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Batas memori (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Menyelaraskan layanan aplikasi dengan Plesk (domain yang dihapus, diganti namanya, atau ditangguhkan).',
     'cli.commands.check-update' => 'Menanyakan rilis Runway terbaru ke GitHub dan menampilkan versi yang terinstal serta versi terbaru.',
     'cli.commands.update' => 'Memperbarui Runway ke rilis GitHub terbaru dan menunggu hasilnya: --update [-no-wait]',
+    'cli.commands.logs' => 'Tampilkan baris log aplikasi atau penerapan terbaru: --logs <domain> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Daftar rilis yang disimpan untuk suatu domain: --releases <domain> [-json]',
+    'cli.commands.rollback' => 'Kembalikan domain ke rilis tersimpan dan tunggu hasilnya: --rollback <domain> <rilis> [-no-wait]',
 ];

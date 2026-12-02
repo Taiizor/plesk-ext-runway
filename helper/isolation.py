@@ -458,6 +458,38 @@ def internal_isolate(encoded):
             os.close(fd)
 
 
+ISOLATION_COMMON_SOCKETS = (
+    "/run/mysqld/mysqld.sock",
+    "/var/run/mysqld/mysqld.sock",
+    "/run/mariadb/mariadb.sock",
+    "/run/postgresql/.s.PGSQL.5432",
+    "/var/run/postgresql/.s.PGSQL.5432",
+    "/run/redis/redis-server.sock",
+    "/var/run/redis/redis-server.sock",
+    "/run/valkey/valkey-server.sock",
+    "/run/memcached/memcached.sock",
+)
+
+
+def isolation_detected_sockets():
+    """Returns existing common database/cache Unix socket paths on this server."""
+    found = []
+    seen_real = set()
+    for path in ISOLATION_COMMON_SOCKETS:
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        if not stat.S_ISSOCK(st.st_mode):
+            continue
+        real = os.path.realpath(path)
+        if real in seen_real:
+            continue
+        seen_real.add(real)
+        found.append(path)
+    return found
+
+
 def cmd_isolation(payload):
     payload = payload or {}
     domain_id = v_domain_id(payload.get("domain_id"))
@@ -508,4 +540,5 @@ def cmd_isolation(payload):
         available, reason = True, ""
     except HelperError as exc:
         available, reason = False, str(exc)
-    return {"options": isolation_options(domain_id), "available": available, "reason": reason}
+    return {"options": isolation_options(domain_id), "available": available, "reason": reason,
+            "detected_sockets": isolation_detected_sockets()}

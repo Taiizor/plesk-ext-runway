@@ -20,8 +20,6 @@ import ProjectPanel from './domain/ProjectPanel';
 import SettingsForm from './domain/SettingsForm';
 import IsolationPanel from './domain/IsolationPanel';
 
-const LOG_LINES = 300;
-
 /**
  * Modern cloud-console application management page:
  * Hero Header with quick actions, Tabbed views for Status & Metrics,
@@ -40,6 +38,7 @@ const Domain = ({ baseUrl, statusMessages }) => {
     const [busyOp, setBusyOp] = useState(null);
     const [confirm, setConfirm] = useState(null);
     const [logKind, setLogKind] = useState('app');
+    const [logLines, setLogLines] = useState(300);
     const [log, setLog] = useState({ text: '', error: null, loading: false });
     const [autoRefresh, setAutoRefresh] = useState(true);
     const [drawer, setDrawer] = useState(null);
@@ -60,14 +59,15 @@ const Domain = ({ baseUrl, statusMessages }) => {
 
     const toast = (intent, message) => statusMessages.add({ intent, message });
 
-    const refreshLog = kind => {
+    const refreshLog = (kind, linesArg) => {
         const which = kind || logKind;
+        const count = linesArg || logLines;
         if (!siteId) {
             return Promise.resolve();
         }
         const current = beginLog();
         setLog(prev => ({ ...prev, loading: true }));
-        return api.get('app/logs', { site_id: siteId, kind: which, lines: LOG_LINES }).then(result => {
+        return api.get('app/logs', { site_id: siteId, kind: which, lines: count }).then(result => {
             if (current()) {
                 setLog({ text: result && typeof result.log === 'string' ? result.log : '', error: null, loading: false });
             }
@@ -80,11 +80,11 @@ const Domain = ({ baseUrl, statusMessages }) => {
 
     useEffect(() => {
         if (configured) {
-            refreshLog(logKind);
+            refreshLog(logKind, logLines);
         } else {
             setLog({ text: '', error: null, loading: false });
         }
-    }, [logKind, configured, siteId]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [logKind, logLines, configured, siteId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // A deployment that finishes: reload the page (the project may have changed) and report it.
     useEffect(() => {
@@ -305,6 +305,9 @@ const Domain = ({ baseUrl, statusMessages }) => {
                     <ProjectPanel
                         data={data}
                         runtimes={runtimes}
+                        api={api}
+                        siteId={siteId}
+                        deploying={deploying}
                         drawer={drawer}
                         busy={drawerBusy}
                         error={drawerError}
@@ -312,6 +315,11 @@ const Domain = ({ baseUrl, statusMessages }) => {
                         onClose={() => setDrawer(null)}
                         onSample={sample}
                         onFetch={fetchBinary}
+                        onTaskDone={() => {
+                            poke();
+                            page.reload();
+                            refreshStatus();
+                        }}
                     />
                 </Tab>
 
@@ -344,7 +352,13 @@ const Domain = ({ baseUrl, statusMessages }) => {
                             error={log.error}
                             loading={log.loading}
                             autoRefresh={autoRefresh}
+                            lines={logLines}
+                            downloadUrl={siteId ? `${baseUrl}/api/app/log-download?site_id=${encodeURIComponent(siteId)}&kind=${encodeURIComponent(logKind)}` : ''}
                             onKind={setLogKind}
+                            onLines={count => {
+                                poke();
+                                setLogLines(count);
+                            }}
                             onAutoRefresh={value => {
                                 poke();
                                 setAutoRefresh(value);

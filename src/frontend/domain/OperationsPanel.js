@@ -3,7 +3,7 @@
 import { createElement, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
-    Alert, Button, Checkbox, Form, FormFieldCheckbox, FormFieldText, Panel, Paragraph, Section, Text, Translate, useTranslate,
+    Alert, Button, Checkbox, Form, FormFieldCheckbox, FormFieldSelect, FormFieldText, Panel, Paragraph, Section, SelectOption, Status, Text, Translate, useTranslate,
 } from '@plesk/plesk-ext-sdk';
 import { operationsBody, operationsValues, recoveryBundle, downloadJson } from '../lib/operations';
 import { useApiData, useLatest, usePolling } from '../lib/hooks';
@@ -12,9 +12,11 @@ import ErrorAlert from '../components/ErrorAlert';
 import LogOutput from '../components/LogOutput';
 
 const EVENTS = ['deploy_succeeded', 'deploy_failed', 'health_restart', 'health_paused', 'app_start', 'app_stop'];
-// i18n-keys: Operations.events.deploy_succeeded Operations.events.deploy_failed Operations.events.health_restart Operations.events.health_paused Operations.events.app_start Operations.events.app_stop
+const NOTIFICATION_FORMATS = ['generic', 'slack', 'discord', 'telegram'];
+// i18n-keys: Operations.events.deploy_succeeded Operations.events.deploy_failed Operations.events.health_restart Operations.events.health_paused Operations.events.app_start Operations.events.app_stop Operations.events.app_task
+// i18n-keys: Operations.formats.generic Operations.formats.slack Operations.formats.discord Operations.formats.telegram
 // i18n-keys: Operations.checks.source Operations.checks.writable Operations.checks.toolchain Operations.checks.disk Operations.checks.release_size
-// i18n-keys: Operations.title Operations.intro Operations.historyTitle Operations.history Operations.history_limit Operations.historyHint Operations.diagnosticsTitle Operations.diagnostics Operations.preflight Operations.preflightHint Operations.min_free_mb Operations.releasesTitle Operations.releases Operations.releasesHint Operations.sharedHint Operations.shared_paths Operations.pathsHint Operations.exclude_paths Operations.excludeHint Operations.release_limit Operations.retentionHint Operations.release_max_mb Operations.sizeHint Operations.notificationsTitle Operations.notifications Operations.notificationsHint Operations.notification_url Operations.notification_secret Operations.secretHint Operations.secretKept Operations.clear_notification_secret Operations.backupTitle Operations.backup Operations.backupHint Operations.backup_secrets Operations.backupSecretsHint Operations.restore_start Operations.restoreStartHint Operations.runDiagnostics Operations.exportReport Operations.exportBackup Operations.importBackup Operations.importHint Operations.recoveryJson Operations.restoreSecrets Operations.invalidBackup Operations.restored Operations.saved Operations.clearReleases Operations.clearHint Operations.rollback Operations.rollbackHint Operations.active Operations.empty Operations.viewLog Operations.confirmTitle Operations.confirm Operations.lastNotification Operations.checksPassed Operations.checksFailed Operations.checkedAtDeploy Operations.passed Operations.failed
+// i18n-keys: Operations.title Operations.intro Operations.historyTitle Operations.history Operations.history_limit Operations.historyHint Operations.diagnosticsTitle Operations.diagnostics Operations.preflight Operations.preflightHint Operations.min_free_mb Operations.releasesTitle Operations.releases Operations.releasesHint Operations.sharedHint Operations.shared_paths Operations.pathsHint Operations.exclude_paths Operations.excludeHint Operations.release_limit Operations.retentionHint Operations.release_max_mb Operations.sizeHint Operations.notificationsTitle Operations.notifications Operations.notificationsHint Operations.notification_url Operations.notification_format Operations.notification_secret Operations.secretHint Operations.secretKept Operations.clear_notification_secret Operations.testNotification Operations.testNotificationOk Operations.testNotificationFailed Operations.backupTitle Operations.backup Operations.backupHint Operations.backup_secrets Operations.backupSecretsHint Operations.restore_start Operations.restoreStartHint Operations.runDiagnostics Operations.exportReport Operations.exportBackup Operations.importBackup Operations.importHint Operations.recoveryJson Operations.restoreSecrets Operations.invalidBackup Operations.restored Operations.saved Operations.clearReleases Operations.clearHint Operations.rollback Operations.rollbackHint Operations.active Operations.empty Operations.viewLog Operations.confirmTitle Operations.confirm Operations.lastNotification Operations.checksPassed Operations.checksFailed Operations.checkedAtDeploy Operations.passed Operations.failed
 const tr = key => <Translate content={`Operations.${key}`} />;
 const codeInput = { dir: 'ltr', spellCheck: false, autoCorrect: 'off', autoCapitalize: 'none' };
 const numberInput = { dir: 'ltr', spellCheck: false, inputMode: 'numeric' };
@@ -42,7 +44,7 @@ const OperationsPanel = ({ api, siteId, deploying, stopped, onChanged }) => {
     usePolling(() => status.reload(), deploying ? 6000 : 15000,
         Boolean(open && options && (options.history || options.releases || options.notifications) && !busy));
 
-    const action = async (name, body = {}, done = null) => {
+    const action = async (name, body = {}, done = null, onError = null) => {
         const current = begin();
         setBusy(name);
         setError(null);
@@ -64,7 +66,11 @@ const OperationsPanel = ({ api, siteId, deploying, stopped, onChanged }) => {
             }
         } catch (err) {
             if (current()) {
-                setError(err);
+                if (onError) {
+                    onError(err);
+                } else {
+                    setError(err);
+                }
             }
         } finally {
             if (current()) {
@@ -88,8 +94,17 @@ const OperationsPanel = ({ api, siteId, deploying, stopped, onChanged }) => {
 
     const testNotification = () => {
         setTestNotifyResult(null);
-        action('test-notification', {}, res => {
-            setTestNotifyResult({ ok: true, status: res && res.result && res.result.status ? res.result.status : 200 });
+        const testOptions = values ? {
+            notification_url: values.notification_url || '',
+            notification_format: values.notification_format || 'generic',
+            notification_secret: values.notification_secret || '',
+            clear_notification_secret: Boolean(values.clear_notification_secret),
+        } : {};
+        action('test-notification', { options: testOptions }, res => {
+            const httpCode = res && res.result && res.result.status ? res.result.status : 200;
+            setTestNotifyResult({ ok: true, status: httpCode });
+        }, err => {
+            setTestNotifyResult({ ok: false, error: err && err.message ? err.message : '' });
         });
     };
 
@@ -144,8 +159,13 @@ const OperationsPanel = ({ api, siteId, deploying, stopped, onChanged }) => {
                         {toggle('notifications', 'notificationsHint')}
                         {values.notifications && (
                             <div>
+                                <FormFieldSelect name="notification_format" label={tr('notification_format')} size="md">
+                                    {NOTIFICATION_FORMATS.map(fmt => (
+                                        <SelectOption key={fmt} value={fmt}>{translate(`Operations.formats.${fmt}`)}</SelectOption>
+                                    ))}
+                                </FormFieldSelect>
                                 {field('notification_url', null, { size: 'xl', placeholder: 'https://example.com/runway' })}
-                                <div style={{ marginTop: '6px', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <div style={{ marginTop: '6px', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                                     <Button
                                         size="small"
                                         icon="send"
@@ -153,11 +173,15 @@ const OperationsPanel = ({ api, siteId, deploying, stopped, onChanged }) => {
                                         state={busy === 'test-notification' ? 'loading' : undefined}
                                         onClick={testNotification}
                                     >
-                                        Test Webhook
+                                        <Translate content="Operations.testNotification" />
                                     </Button>
                                     {testNotifyResult && (
                                         <Status intent={testNotifyResult.ok ? 'success' : 'danger'}>
-                                            {testNotifyResult.ok ? `Delivered (HTTP ${testNotifyResult.status})` : 'Delivery failed'}
+                                            {testNotifyResult.ok
+                                                ? translate('Operations.testNotificationOk', { status: String(testNotifyResult.status) })
+                                                : (testNotifyResult.error
+                                                    ? `${translate('Operations.testNotificationFailed')}: ${testNotifyResult.error}`
+                                                    : translate('Operations.testNotificationFailed'))}
                                         </Status>
                                     )}
                                 </div>
@@ -165,14 +189,16 @@ const OperationsPanel = ({ api, siteId, deploying, stopped, onChanged }) => {
                                     size: 'xl', inputProps: { ...codeInput, type: 'password', autoComplete: 'new-password' },
                                 })}
                                 {options.has_notification_secret && toggle('clear_notification_secret')}
-                                {EVENTS.map(event => (
-                                    <Checkbox
-                                        key={event}
-                                        checked={values.notification_events.includes(event)}
-                                        onChange={checked => setEdited({ ...values, notification_events: checked
-                                            ? [...values.notification_events, event] : values.notification_events.filter(item => item !== event) })}
-                                    >{tr(`events.${event}`)}</Checkbox>
-                                ))}
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 24px', marginTop: '12px' }}>
+                                    {EVENTS.map(event => (
+                                        <Checkbox
+                                            key={event}
+                                            checked={values.notification_events.includes(event)}
+                                            onChange={checked => setEdited({ ...values, notification_events: checked
+                                                ? [...values.notification_events, event] : values.notification_events.filter(item => item !== event) })}
+                                        >{tr(`events.${event}`)}</Checkbox>
+                                    ))}
+                                </div>
                             </div>
                         )}
                     </Section>
@@ -244,7 +270,9 @@ const OperationsPanel = ({ api, siteId, deploying, stopped, onChanged }) => {
                         <Section title={tr('importBackup')}>
                             <Paragraph>{tr('importHint')}</Paragraph>
                             <FormFieldText value={importText} onChange={setImportText} label={tr('recoveryJson')} multiline rows={4} size="xl" inputProps={codeInput} />
-                            <Checkbox checked={restoreSecrets} onChange={setRestoreSecrets}>{tr('restoreSecrets')}</Checkbox>
+                            <div style={{ margin: '8px 0 12px' }}>
+                                <Checkbox checked={restoreSecrets} onChange={setRestoreSecrets}>{tr('restoreSecrets')}</Checkbox>
+                            </div>
                             <Button intent="danger" disabled={blocked || !importText.trim() || !stopped} onClick={() => setConfirm({ action: 'import' })}>{tr('importBackup')}</Button>
                         </Section>
                     )}

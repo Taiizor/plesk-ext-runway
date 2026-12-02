@@ -91,7 +91,7 @@ export const formatTime = value => {
     }
     try {
         return date.toLocaleString();
-    } catch (e) {
+    } catch (_e) {
         return date.toISOString();
     }
 };

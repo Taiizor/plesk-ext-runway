@@ -5,10 +5,50 @@ class _OpsNoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _ops_notification_payload(options, event):
+    fmt = options.get("notification_format") or "generic"
+    name = str(event.get("event") or "event")
+    domain = str(event.get("domain") or event.get("domain_id") or "")
+    when = str(event.get("time") or "")
+    detail = str(event.get("message") or event.get("detail") or "")
+    summary = "[Runway] %s on %s" % (name, domain) if domain else "[Runway] %s" % name
+    if fmt == "slack":
+        lines = ["*Runway*: `%s`" % name]
+        if domain:
+            lines.append("Domain: *%s*" % domain)
+        if when:
+            lines.append("Time: %s" % when)
+        if detail:
+            lines.append(detail)
+        return {"text": summary, "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines)}}]}
+    if fmt == "discord":
+        color = 0xEF4444 if ("fail" in name or "paused" in name) else (0xF59E0B if "restart" in name else 0x10B981)
+        fields = [{"name": "Event", "value": name, "inline": True}]
+        if domain:
+            fields.append({"name": "Domain", "value": domain, "inline": True})
+        if when:
+            fields.append({"name": "Time", "value": when, "inline": False})
+        embed = {"title": summary, "color": color, "fields": fields}
+        if detail:
+            embed["description"] = detail
+        return {"embeds": [embed]}
+    if fmt == "telegram":
+        parts = ["<b>Runway</b>: <code>%s</code>" % html.escape(name)]
+        if domain:
+            parts.append("Domain: <b>%s</b>" % html.escape(domain))
+        if when:
+            parts.append("Time: %s" % html.escape(when))
+        if detail:
+            parts.append(html.escape(detail))
+        return {"text": "\n".join(parts), "parse_mode": "HTML", "disable_web_page_preview": True}
+    return event
+
+
 def _user_send_notification(options, event):
     url = options["notification_url"]
     check_fetch_url(url, False, resolve=False)
-    body = json.dumps(event, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    payload = _ops_notification_payload(options, event)
+    body = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     if len(body) > 8192:
         raise HelperError("Notification payload is too large")
     headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT, "X-Runway-Event": event["event"]}

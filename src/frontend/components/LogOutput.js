@@ -1,8 +1,33 @@
 // Copyright 2026 Taiizor. Licensed under the MIT License.
 
-import { createElement, useEffect, useRef } from 'react';
+import { createElement, useEffect, useMemo, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { Translate } from '@plesk/plesk-ext-sdk';
+
+const ERROR_RE = /\b(error|fatal|panic|exception|traceback|crit(?:ical)?)\b/i;
+const WARN_RE = /\bwarn(?:ing)?\b/i;
+const TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})(\s+.*)$/;
+
+const renderLogLines = text => {
+    const lines = text.split('\n');
+    return lines.map((line, index) => {
+        const newline = index < lines.length - 1 ? '\n' : '';
+        const color = ERROR_RE.test(line) ? '#ffa198' : (WARN_RE.test(line) ? '#e3b341' : undefined);
+        const lineStyle = color ? { color } : undefined;
+        const tsMatch = TIMESTAMP_RE.exec(line);
+        if (tsMatch) {
+            return (
+                <span key={index} style={lineStyle}>
+                    <span style={{ color: '#8b949e' }}>{tsMatch[1]}</span>
+                    {`${tsMatch[2]}${newline}`}
+                </span>
+            );
+        }
+        return color
+            ? <span key={index} style={lineStyle}>{`${line}${newline}`}</span>
+            : `${line}${newline}`;
+    });
+};
 
 const preStyle = {
     margin: 0,
@@ -31,6 +56,7 @@ const darkThemeFix = 'html[data-theme="dark"] pre.runway-log { filter: invert(1)
 const LogOutput = ({ text = '', empty = null }) => {
     const ref = useRef(null);
     const stick = useRef(true);
+    const rendered = useMemo(() => (text ? renderLogLines(text) : null), [text]);
     useEffect(() => {
         const element = ref.current;
         if (element && stick.current) {
@@ -57,7 +83,7 @@ const LogOutput = ({ text = '', empty = null }) => {
                 aria-label="Application logs"
                 data-testid="log-output"
             >
-                {text ? text : (empty || <Translate content="Common.logEmpty" />)}
+                {rendered || empty || <Translate content="Common.logEmpty" />}
             </pre>
         </div>
     );

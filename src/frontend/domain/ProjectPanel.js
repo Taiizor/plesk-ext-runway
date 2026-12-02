@@ -3,13 +3,15 @@
 import { createElement, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
-    Alert, Button, Drawer, FormFieldCheckbox, FormFieldSelect, FormFieldText, Label, Panel, Paragraph, SelectOption, Text,
+    Alert, Button, Drawer, FormFieldCheckbox, FormFieldSelect, FormFieldText, Label, Panel, Paragraph, SelectOption, Status, Text,
     Translate, useTranslate,
 } from '@plesk/plesk-ext-sdk';
 import { formErrors } from '../lib/api';
+import { useLatest } from '../lib/hooks';
 import { isObject, runtimeName, unixPossible } from '../lib/format';
 import ErrorAlert from '../components/ErrorAlert';
 import Facts from '../components/Facts';
+import LogOutput from '../components/LogOutput';
 import Mono from '../components/Mono';
 
 const MAX_ENTRIES = 24;
@@ -200,11 +202,124 @@ FetchDrawer.propTypes = {
     onClose: PropTypes.func.isRequired,
 };
 
+const TASK_TIMEOUTS = ['30', '60', '120', '300'];
+
+const TaskDrawer = ({ isOpen, api, siteId, onTaskDone = null, onClose }) => {
+    const translate = useTranslate();
+    const [values, setValues] = useState({ command: '', timeout: '60' });
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
+    const [result, setResult] = useState(null);
+    const begin = useLatest();
+
+    const submit = () => {
+        const current = begin();
+        setBusy(true);
+        setError(null);
+        api.post('app/task', {
+            site_id: siteId,
+            command: values.command,
+            timeout: Number(values.timeout || 60),
+        }).then(res => {
+            if (!current()) return;
+            setBusy(false);
+            setResult(res);
+            if (onTaskDone) onTaskDone();
+        }, err => {
+            if (!current()) return;
+            setBusy(false);
+            setError(err);
+        });
+    };
+
+    return (
+        <Drawer
+            data-type="runway-task-drawer"
+            isOpen={isOpen}
+            size="md"
+            placement="right"
+            title={<Translate content="Domain.project.taskTitle" />}
+            subtitle={<Translate content="Domain.project.taskSubtitle" />}
+            onClose={onClose}
+            form={{
+                values,
+                errors: formErrors(error),
+                state: busy ? 'submit' : undefined,
+                onFieldChange: (name, value) => setValues(prev => ({ ...prev, [name]: value })),
+                onSubmit: submit,
+                submitButton: {
+                    children: <Translate content="Domain.project.taskSubmit" />,
+                    disabled: busy || !String(values.command || '').trim(),
+                },
+                applyButton: false,
+                cancelButton: { children: <Translate content="Common.close" /> },
+            }}
+        >
+            <ErrorAlert error={error && !error.fieldErrors ? error : null} />
+            <FormFieldText
+                name="command"
+                label={<Translate content="Domain.project.taskCommand" />}
+                description={<Translate content="Domain.project.taskCommandHint" />}
+                placeholder="npm run migrate"
+                size="fill"
+                required
+                inputProps={{
+                    spellCheck: false,
+                    autoCorrect: 'off',
+                    autoCapitalize: 'none',
+                    style: { fontFamily: 'Menlo, Consolas, "Liberation Mono", monospace', fontSize: '12px' },
+                    dir: 'ltr',
+                }}
+            />
+            <FormFieldSelect
+                name="timeout"
+                label={<Translate content="Domain.project.taskTimeout" />}
+            >
+                {TASK_TIMEOUTS.map(seconds => (
+                    <SelectOption key={seconds} value={seconds}>
+                        {translate('Domain.project.taskTimeoutOption', { seconds })}
+                    </SelectOption>
+                ))}
+            </FormFieldSelect>
+            {result && (
+                <div style={{ marginTop: '14px' }}>
+                    <div style={{ marginBottom: '8px' }}>
+                        <Status intent={result.exit_code === 0 && !result.timed_out ? 'success' : 'danger'}>
+                            {translate('Domain.project.taskResult', {
+                                code: String(result.exit_code),
+                                duration: String(result.duration_seconds),
+                            })}
+                        </Status>
+                    </div>
+                    {result.timed_out && (
+                        <Alert intent="warning"><Translate content="Domain.project.taskTimedOut" /></Alert>
+                    )}
+                    {result.truncated && (
+                        <Paragraph><Text intent="muted" fontSize="sm"><Translate content="Domain.project.taskTruncated" /></Text></Paragraph>
+                    )}
+                    <LogOutput text={result.output || ''} empty={<Translate content="Domain.project.taskNoOutput" />} />
+                </div>
+            )}
+        </Drawer>
+    );
+};
+
+TaskDrawer.propTypes = {
+    isOpen: PropTypes.bool.isRequired,
+    api: PropTypes.object.isRequired,
+    siteId: PropTypes.string.isRequired,
+    onTaskDone: PropTypes.func,
+    onClose: PropTypes.func.isRequired,
+};
+
 /**
  * Project card: the application root, what the helper detected in it, and the drawers that
  * create a sample application or download a prebuilt binary.
  */
-const ProjectPanel = ({ data, runtimes, drawer = null, busy = false, error = null, onOpen, onClose, onSample, onFetch }) => {
+const ProjectPanel = ({
+    data, runtimes, api = null, siteId = null, deploying = false, drawer = null, busy = false, error = null,
+    onOpen, onClose, onSample, onFetch, onTaskDone = null,
+}) => {
     const translate = useTranslate();
     // The helper answers {error} when it could not inspect the application root (unreadable for
     // the system user, timeout): that is not an empty directory.
@@ -302,6 +417,16 @@ const ProjectPanel = ({ data, runtimes, drawer = null, busy = false, error = nul
                 >
                     <Translate content="Domain.project.fetch" />
                 </Button>
+                {api && siteId && (
+                    <Button
+                        icon="tools"
+                        disabled={!configured || deploying}
+                        tooltip={configured ? undefined : translate('Domain.project.taskNeedsSave')}
+                        onClick={() => onOpen('task')}
+                    >
+                        <Translate content="Domain.project.task" />
+                    </Button>
+                )}
                 {!configured && <Text intent="muted" fontSize="sm"><Translate content="Domain.project.fetchNeedsSave" /></Text>}
             </div>
             {drawer === 'sample' && (
@@ -320,6 +445,9 @@ const ProjectPanel = ({ data, runtimes, drawer = null, busy = false, error = nul
             {drawer === 'fetch' && (
                 <FetchDrawer isOpen busy={busy} error={error} onSubmit={onFetch} onClose={onClose} />
             )}
+            {drawer === 'task' && api && siteId && (
+                <TaskDrawer isOpen api={api} siteId={siteId} onTaskDone={onTaskDone} onClose={onClose} />
+            )}
         </Panel>
     );
 };
@@ -327,6 +455,9 @@ const ProjectPanel = ({ data, runtimes, drawer = null, busy = false, error = nul
 ProjectPanel.propTypes = {
     data: PropTypes.object.isRequired,
     runtimes: PropTypes.array.isRequired,
+    api: PropTypes.object,
+    siteId: PropTypes.string,
+    deploying: PropTypes.bool,
     drawer: PropTypes.string,
     busy: PropTypes.bool,
     error: PropTypes.object,
@@ -334,6 +465,7 @@ ProjectPanel.propTypes = {
     onClose: PropTypes.func.isRequired,
     onSample: PropTypes.func.isRequired,
     onFetch: PropTypes.func.isRequired,
+    onTaskDone: PropTypes.func,
 };
 
 export default ProjectPanel;

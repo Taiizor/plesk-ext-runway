@@ -9,6 +9,8 @@ class Modules_Runway_WebConfig
 {
     /** Root-owned include files of switchable tcp applications (must match WEB_DIR of the helper). */
     const WEB_DIR = '/etc/runway/web';
+    const PROXY_TIMEOUT_MIN = 10;
+    const PROXY_TIMEOUT_MAX = 3600;
 
     /** Plesk paths excluded from the proxy in "web" mode (nginx regex alternatives). */
     const NGINX_RESERVED = '(plesk-stat|webstat|webstat-ssl|ftpstat|anon_ftpstat|awstats-icon)(/|$)|\.well-known/acme-challenge/';
@@ -60,7 +62,7 @@ class Modules_Runway_WebConfig
     proxy_set_header X-Forwarded-Port $server_port;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $http_connection;
-    proxy_connect_timeout 10s;
+    proxy_connect_timeout 10s;{EXTRA}
 }
 NGINX;
         list($mode, $mount, $static) = self::scope($target);
@@ -95,7 +97,18 @@ NGINX;
             $label = '127.0.0.1:' . self::port($target);
             $proxy = '    proxy_pass http://' . $label . ';';
         }
-        return self::staticGuard($target, false) . str_replace(['{SCOPE}', '{TARGET}', '{MARKER}', '{REGEX}', '{PROXY}'], [$scope, $label, $marker, $regex, $proxy], $template);
+        $extraLines = [];
+        $proxyTimeout = isset($target['proxyTimeout']) ? (int)$target['proxyTimeout'] : 0;
+        if ($proxyTimeout >= self::PROXY_TIMEOUT_MIN && $proxyTimeout <= self::PROXY_TIMEOUT_MAX) {
+            $extraLines[] = '    proxy_read_timeout ' . $proxyTimeout . 's;';
+            $extraLines[] = '    proxy_send_timeout ' . $proxyTimeout . 's;';
+        }
+        if (isset($target['proxyBuffering']) && $target['proxyBuffering'] === false) {
+            $extraLines[] = '    proxy_buffering off;';
+            $extraLines[] = '    proxy_cache off;';
+        }
+        $extra = $extraLines ? "\n" . implode("\n", $extraLines) : '';
+        return self::staticGuard($target, false) . str_replace(['{SCOPE}', '{TARGET}', '{MARKER}', '{REGEX}', '{PROXY}', '{EXTRA}'], [$scope, $label, $marker, $regex, $proxy, $extra], $template);
     }
 
     /**
@@ -203,9 +216,20 @@ APACHE;
             $upstream = 'http://' . $label . $suffix;
             $reverse = $upstream;
         }
+        $proxyOpts = 'retry=0';
         if ($id !== null) {
             // Pooled backend connections would keep reaching the old version after a switch.
-            $template = str_replace(' retry=0', ' retry=0 disablereuse=On', $template);
+            $proxyOpts .= ' disablereuse=On';
+        }
+        $proxyTimeout = isset($target['proxyTimeout']) ? (int)$target['proxyTimeout'] : 0;
+        if ($proxyTimeout >= self::PROXY_TIMEOUT_MIN && $proxyTimeout <= self::PROXY_TIMEOUT_MAX) {
+            $proxyOpts .= ' timeout=' . $proxyTimeout;
+        }
+        if (isset($target['proxyBuffering']) && $target['proxyBuffering'] === false) {
+            $proxyOpts .= ' flushpackets=on';
+        }
+        if ($proxyOpts !== 'retry=0') {
+            $template = str_replace(' retry=0', ' ' . $proxyOpts, $template);
         }
         return self::staticGuard($target, true) . str_replace(
             ['{SCOPE}', '{TARGET}', '{MARKER}', '{EXCLUSIONS}', '{PREFIX}', '{UPSTREAM}', '{REVERSE}'],

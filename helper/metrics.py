@@ -577,6 +577,7 @@ def cmd_server_metrics(payload):
     time_range = payload.get("range", "1h")
     if time_range not in ("1h", "24h", "7d"):
         time_range = "1h"
+    summary_only = bool(payload.get("summary_only"))
 
     collected = collect_metric_samples()
     latest = collected["latest"]
@@ -592,42 +593,43 @@ def cmd_server_metrics(payload):
         step = 3600
 
     results = []
-    db = _open_metrics_db()
-    try:
-        cursor = db.cursor()
-        query = """
-            SELECT
-                (timestamp / ?) * ? AS t,
-                ROUND(AVG(cpu_percent), 2) AS cpu,
-                CAST(AVG(memory_used_bytes) AS INTEGER) AS mem_used,
-                CAST(MAX(memory_total_bytes) AS INTEGER) AS mem_total,
-                CAST(AVG(disk_used_bytes) AS INTEGER) AS disk_used,
-                CAST(MAX(disk_total_bytes) AS INTEGER) AS disk_total,
-                ROUND(AVG(net_rx_rate), 2) AS net_rx_rate,
-                ROUND(AVG(net_tx_rate), 2) AS net_tx_rate,
-                ROUND(AVG(disk_read_rate), 2) AS disk_read_rate,
-                ROUND(AVG(disk_write_rate), 2) AS disk_write_rate
-            FROM server_metrics
-            WHERE timestamp >= ?
-            GROUP BY t
-            ORDER BY t ASC
-        """
-        cursor.execute(query, (step, step, since))
-        for row in cursor.fetchall():
-            results.append({
-                "time": row[0],
-                "cpu": row[1] or 0.0,
-                "memory_used": row[2] or 0,
-                "memory_total": row[3] or 0,
-                "disk_used": row[4] or 0,
-                "disk_total": row[5] or 0,
-                "net_rx_rate": row[6] or 0.0,
-                "net_tx_rate": row[7] or 0.0,
-                "disk_read_rate": row[8],
-                "disk_write_rate": row[9],
-            })
-    finally:
-        db.close()
+    if not summary_only:
+        db = _open_metrics_db()
+        try:
+            cursor = db.cursor()
+            query = """
+                SELECT
+                    (timestamp / ?) * ? AS t,
+                    ROUND(AVG(cpu_percent), 2) AS cpu,
+                    CAST(AVG(memory_used_bytes) AS INTEGER) AS mem_used,
+                    CAST(MAX(memory_total_bytes) AS INTEGER) AS mem_total,
+                    CAST(AVG(disk_used_bytes) AS INTEGER) AS disk_used,
+                    CAST(MAX(disk_total_bytes) AS INTEGER) AS disk_total,
+                    ROUND(AVG(net_rx_rate), 2) AS net_rx_rate,
+                    ROUND(AVG(net_tx_rate), 2) AS net_tx_rate,
+                    ROUND(AVG(disk_read_rate), 2) AS disk_read_rate,
+                    ROUND(AVG(disk_write_rate), 2) AS disk_write_rate
+                FROM server_metrics
+                WHERE timestamp >= ?
+                GROUP BY t
+                ORDER BY t ASC
+            """
+            cursor.execute(query, (step, step, since))
+            for row in cursor.fetchall():
+                results.append({
+                    "time": row[0],
+                    "cpu": row[1] or 0.0,
+                    "memory_used": row[2] or 0,
+                    "memory_total": row[3] or 0,
+                    "disk_used": row[4] or 0,
+                    "disk_total": row[5] or 0,
+                    "net_rx_rate": row[6] or 0.0,
+                    "net_tx_rate": row[7] or 0.0,
+                    "disk_read_rate": row[8],
+                    "disk_write_rate": row[9],
+                })
+        finally:
+            db.close()
 
     return {"ok": True, "range": time_range, "step": step, "metrics": results, "latest": latest,
             "project_summary": collected["project_summary"], "collection_errors": collected["errors"],
@@ -642,17 +644,16 @@ def cmd_health_ping(payload):
     if not isinstance(state, dict):
         raise HelperError("Application is not configured")
 
-    custom_path = payload.get("health_path")
-    if isinstance(custom_path, str) and custom_path.startswith("/"):
-        state["health_path"] = custom_path
+    if "health_path" in payload and payload.get("health_path") is not None:
+        custom_path = v_health_path(payload.get("health_path"))
+        state["health_path"] = custom_path or state.get("health_path") or "/"
     elif not state.get("health_path"):
         state["health_path"] = "/"
 
-    custom_match = payload.get("health_match")
-    if isinstance(custom_match, str):
-        state["health_match"] = custom_match
+    if "health_match" in payload and payload.get("health_match") is not None:
+        state["health_match"] = v_health_match(payload.get("health_match"), state["health_path"])
 
-    pw = pwd.getpwnam(str(state.get("sysuser")))
+    pw = v_sysuser(str(state.get("sysuser")))
     slots = zd_has_slots(state)
     view = live_view(state) if slots else state
     listener, _det, _code, _par = listener_info(view, pw)
@@ -667,6 +668,7 @@ def cmd_health_ping(payload):
         "status": status,
         "detail": detail,
         "code": code,
+        "status_code": (params or {}).get("code"),
         "params": params,
         "latency_ms": elapsed_ms,
         "checked_at": now_iso(),

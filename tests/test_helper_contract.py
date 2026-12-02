@@ -180,6 +180,56 @@ class HelperContractTests(unittest.TestCase):
                     if command == "runtimes" and exit_code == 0:
                         self.assertEqual(list(RUNTIMES), [item["key"] for item in response["runtimes"]])
 
+    def test_health_ping_validates_inputs_and_returns_status_code(self):
+        state, _ = self.state("tcp", health_path="/health", env={})
+        pw = SimpleNamespace(pw_name="runwaytest", pw_uid=10001, pw_gid=10001, pw_dir="/srv/runwaytest")
+        with mock.patch.object(self.helper, "read_json", return_value=state), \
+                mock.patch.object(self.helper, "v_sysuser", return_value=pw), \
+                mock.patch.object(self.helper, "listener_info", return_value=("ok", "", None, {})), \
+                mock.patch.object(self.helper, "health_check", return_value=("healthy", "ok", "http", {"code": 200, "path": "/ping"})):
+            res = self.helper.cmd_health_ping({"domain_id": 17, "health_path": "/ping", "health_match": '{"ok":true}'})
+            self.assertTrue(res["healthy"])
+            self.assertEqual(200, res["status_code"])
+            with self.assertRaises(self.helper.HelperError):
+                self.helper.cmd_health_ping({"domain_id": 17, "health_path": "bad path"})
+            with self.assertRaises(self.helper.HelperError):
+                self.helper.cmd_health_ping({"domain_id": 17, "health_path": "/ping", "health_match": "{bad"})
+
+    def test_server_metrics_summary_only_skips_sqlite_buckets(self):
+        collected = {"latest": {"cpu_percent": 12.5}, "project_summary": {"cpu_percent": 4.0}, "errors": []}
+        with mock.patch.object(self.helper, "collect_metric_samples", return_value=collected), \
+                mock.patch.object(self.helper, "_open_metrics_db", side_effect=AssertionError("DB must not be opened")):
+            res = self.helper.cmd_server_metrics({"range": "1h", "summary_only": True})
+        self.assertTrue(res["ok"])
+        self.assertEqual([], res["metrics"])
+        self.assertEqual(collected["latest"], res["latest"])
+        self.assertEqual(collected["project_summary"], res["project_summary"])
+
+    def test_app_task_redacts_stored_secrets_and_logs_event(self):
+        state, pw = self.state("tcp", env={"API_KEY": "super-secret-token"})
+        events = []
+        with mock.patch.object(self.helper, "load_app_state", return_value=(state, pw)), \
+                mock.patch.object(self.helper, "unit_is_active", return_value=False), \
+                mock.patch.object(self.helper, "call_as_user", return_value=True), \
+                mock.patch.object(self.helper, "merged_env", return_value={"PATH": "/usr/bin", "API_KEY": "super-secret-token"}), \
+                mock.patch.object(self.helper, "isolation_environment_home", return_value="/srv/runwaytest"), \
+                mock.patch.object(self.helper, "isolation_options", return_value={"enabled": False}), \
+                mock.patch.object(self.helper, "_run_bounded_task", return_value=(0, "key=super-secret-token ok", False, False, 0.25)), \
+                mock.patch.object(self.helper, "ops_event", side_effect=lambda st, ev, detail=None: events.append((ev, detail))):
+            res = self.helper.cmd_app_task({"domain_id": 17, "command": "echo test", "timeout": 30, "actor": "admin"})
+        self.assertTrue(res["ok"])
+        self.assertEqual(0, res["exit_code"])
+        self.assertEqual("key=[REDACTED] ok", res["output"])
+        self.assertEqual([("app_task", {"actor": "admin", "exit_code": 0, "timed_out": False, "duration_seconds": 0.25})], events)
+        with self.assertRaises(self.helper.HelperError):
+            self.helper.cmd_app_task({"domain_id": 17, "command": "echo\nbad"})
+        with self.assertRaises(self.helper.HelperError):
+            self.helper.cmd_app_task({"domain_id": 17, "command": "echo test", "timeout": 2})
+
+    def test_isolation_detected_sockets_handles_missing_paths(self):
+        sockets = self.helper.isolation_detected_sockets()
+        self.assertIsInstance(sockets, list)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% mevcut, ancak bir klasör değil.',
     'errorDocumentRootDenied' => 'Belge kökünü değiştirmek için Plesk\'te bu alan adının barındırma ayarlarını yönetme izni gerekir.',
     'errorDocumentRootChange' => 'Plesk belge kökünü değiştirmedi: %%details%%',
+    'errorTaskCmd' => 'Komut tek satır olmalı ve kontrol karakteri içermemelidir (en fazla 1000 karakter).',
+    'errorTaskTimeout' => 'Komut zaman aşımı 5 ile 300 saniye arasında olmalıdır.',
+    'errorProxyTimeout' => 'Proxy zaman aşımı 0 veya %%min%% ile %%max%% arasında bir tam sayı saniye olmalıdır.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Bellek sınırı (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Uygulama servislerini Plesk ile eşitler (silinen, yeniden adlandırılan veya askıya alınan alan adları).',
     'cli.commands.check-update' => 'GitHub\'daki en son Runway sürümünü sorgular; kurulu ve en son sürümü gösterir.',
     'cli.commands.update' => 'Runway\'i GitHub\'daki en son sürüme günceller ve sonucu bekler: --update [-no-wait]',
+    'cli.commands.logs' => 'Uygulama veya dağıtım günlüğünün son satırlarını gösterir: --logs <alan-adı> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Bir alan adı için saklanan sürümleri listeler: --releases <alan-adı> [-json]',
+    'cli.commands.rollback' => 'Bir alan adını saklanan bir sürüme geri alır ve sonucu bekler: --rollback <alan-adı> <sürüm> [-no-wait]',
 ];

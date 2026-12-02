@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => 'Cesta %%path%% existuje, ale není to složka.',
     'errorDocumentRootDenied' => 'Ke změně kořenového adresáře dokumentů je potřeba oprávnění spravovat v panelu Plesk nastavení hostingu této domény.',
     'errorDocumentRootChange' => 'Plesk kořenový adresář dokumentů nezměnil: %%details%%',
+    'errorTaskCmd' => 'Příkaz musí být na jednom řádku bez řídicích znaků (max. 1000 znaků).',
+    'errorTaskTimeout' => 'Časový limit příkazu musí být mezi 5 a 300 sekundami.',
+    'errorProxyTimeout' => 'Časový limit proxy musí být 0 nebo celé číslo v sekundách mezi %%min%% a %%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Limit paměti (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Uvede služby aplikací do souladu s panelem Plesk (smazané, přejmenované nebo pozastavené domény).',
     'cli.commands.check-update' => 'Zjistí na GitHubu nejnovější vydání Runway a zobrazí nainstalovanou a nejnovější verzi.',
     'cli.commands.update' => 'Aktualizuje Runway na nejnovější vydání z GitHubu a počká na výsledek: --update [-no-wait]',
+    'cli.commands.logs' => 'Zobrazí poslední řádky protokolu aplikace nebo nasazení: --logs <doména> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Vypíše uchovaná vydání pro doménu: --releases <doména> [-json]',
+    'cli.commands.rollback' => 'Vrátí doménu na uchované vydání a počká na výsledek: --rollback <doména> <vydání> [-no-wait]',
 ];

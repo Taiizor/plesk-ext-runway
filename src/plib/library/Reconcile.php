@@ -29,6 +29,26 @@ class Modules_Runway_Reconcile
      */
     public static function run()
     {
+        $lock = @fopen(sys_get_temp_dir() . '/runway-reconcile.lock', 'c');
+        if ($lock !== false) {
+            @flock($lock, LOCK_EX);
+        }
+        try {
+            return self::runLocked();
+        } finally {
+            if ($lock !== false) {
+                @flock($lock, LOCK_UN);
+                @fclose($lock);
+            }
+        }
+    }
+
+    /**
+     * @return array Summary: removed, reapplied, recovered, errors, paused
+     * @throws Modules_Runway_Exception When the helper cannot be reached
+     */
+    private static function runLocked()
+    {
         $summary = ['removed' => [], 'reapplied' => [], 'recovered' => [], 'errors' => [], 'paused' => false];
         $result = Modules_Runway_Helper::call('apps-list', ['converge' => true]);
         if (!empty($result['reconcile_paused'])) {

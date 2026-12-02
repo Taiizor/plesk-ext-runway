@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% 已存在，但不是文件夹。',
     'errorDocumentRootDenied' => '更改文档根目录需要在 Plesk 中管理此域名主机设置的权限。',
     'errorDocumentRootChange' => 'Plesk 未更改文档根目录：%%details%%',
+    'errorTaskCmd' => '命令必须是单行且不能包含控制字符（最多 1000 个字符）。',
+    'errorTaskTimeout' => '命令超时时间必须在 5 到 300 秒之间。',
+    'errorProxyTimeout' => '代理超时必须为 0 或 %%min%% 到 %%max%% 之间的整数秒。',
 
     // Field names used in error messages
     'fieldMemoryMb' => '内存限制（MiB）',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => '使应用程序服务与 Plesk 保持一致（已删除、已重命名或已挂起的域名）。',
     'cli.commands.check-update' => '向 GitHub 查询最新的 Runway 发布版本，并显示已安装版本和最新版本。',
     'cli.commands.update' => '将 Runway 更新到 GitHub 上的最新发布版本并等待结果：--update [-no-wait]',
+    'cli.commands.logs' => '显示最近的应用或部署日志行：--logs <域名> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => '列出域名保留的发布版本：--releases <域名> [-json]',
+    'cli.commands.rollback' => '将域名回滚到保留的版本并等待结果：--rollback <域名> <版本> [-no-wait]',
 ];

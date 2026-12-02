@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => 'A(z) %%path%% létezik, de nem mappa.',
     'errorDocumentRootDenied' => 'A dokumentumgyökér módosításához a Pleskben a domain tárhelybeállításainak kezelésére vonatkozó jogosultság szükséges.',
     'errorDocumentRootChange' => 'A Plesk nem módosította a dokumentumgyökeret: %%details%%',
+    'errorTaskCmd' => 'A parancsnak egysorosnak kell lennie vezérlőkarakterek nélkül (legfeljebb 1000 karakter).',
+    'errorTaskTimeout' => 'A parancs időkorlátjának 5 és 300 másodperc között kell lennie.',
+    'errorProxyTimeout' => 'A proxy időkorlátjának 0-nak vagy %%min%% és %%max%% közötti egész másodpercnek kell lennie.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Memóriakorlát (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Az alkalmazásszolgáltatások összehangolása a Plesk adataival (törölt, átnevezett vagy felfüggesztett domainek).',
     'cli.commands.check-update' => 'A legújabb Runway-kiadás lekérdezése a GitHubtól, valamint a telepített és a legújabb verzió megjelenítése.',
     'cli.commands.update' => 'A Runway frissítése a legújabb GitHub-kiadásra az eredmény megvárásával: --update [-no-wait]',
+    'cli.commands.logs' => 'Az alkalmazás vagy telepítés legutóbbi naplósorainak megjelenítése: --logs <domain> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'A domain megőrzött kiadásainak listázása: --releases <domain> [-json]',
+    'cli.commands.rollback' => 'A domain visszaállítása egy megőrzött kiadásra és az eredmény megvárása: --rollback <domain> <kiadás> [-no-wait]',
 ];

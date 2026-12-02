@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => 'Ścieżka %%path%% istnieje, ale nie jest folderem.',
     'errorDocumentRootDenied' => 'Zmiana katalogu głównego dokumentów wymaga uprawnienia do zarządzania ustawieniami hostingu tej domeny w Plesk.',
     'errorDocumentRootChange' => 'Plesk nie zmienił katalogu głównego dokumentów: %%details%%',
+    'errorTaskCmd' => 'Polecenie musi być w jednej linii bez znaków sterujących (maks. 1000 znaków).',
+    'errorTaskTimeout' => 'Limit czasu polecenia musi wynosić od 5 do 300 sekund.',
+    'errorProxyTimeout' => 'Limit czasu proxy musi wynosić 0 lub liczbę całkowitą sekund od %%min%% do %%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Limit pamięci (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Uzgadnia stan usług aplikacji z Plesk (usunięte, przemianowane lub zawieszone domeny).',
     'cli.commands.check-update' => 'Pyta serwis GitHub o najnowsze wydanie Runway i pokazuje wersję zainstalowaną oraz najnowszą.',
     'cli.commands.update' => 'Aktualizuje Runway do najnowszego wydania z serwisu GitHub i czeka na wynik: --update [-no-wait]',
+    'cli.commands.logs' => 'Wyświetla ostatnie wiersze dziennika aplikacji lub wdrożenia: --logs <domena> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Wyświetla zachowane wydania dla domeny: --releases <domena> [-json]',
+    'cli.commands.rollback' => 'Cofa domenę do zachowanego wydania i czeka na wynik: --rollback <domena> <wydanie> [-no-wait]',
 ];

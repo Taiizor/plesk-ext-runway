@@ -104,9 +104,10 @@ jobs:
       - name: Locale files (keys, placeholders and line layout of every locale against en-US)
         run: python tests/check_locales.py
 
-      - name: Frontend tests and build (bun + plesk-ext-sdk)
+      - name: Frontend lint, tests and build (bun + plesk-ext-sdk)
         run: |
           bun install --frozen-lockfile
+          bun run lint:frontend
           bun run test:frontend
           bun run build
 
@@ -123,6 +124,7 @@ jobs:
                 out=$(php -l "$f" 2>&1) || { echo "$out"; rc=1; }
               done
               [ "$rc" = 0 ] && echo "all PHP files OK"
+              php tests/php/core.php || rc=1
               php tests/php/operations.php || rc=1
               php tests/php/isolation.php || rc=1
               exit $rc'

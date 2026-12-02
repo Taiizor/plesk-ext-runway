@@ -10,10 +10,47 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
 
 ## [Unreleased]
 
+### Added
+
+- Per-domain reverse proxy tuning under **Advanced**: `proxyTimeout` (10–3600 seconds) and
+  `proxyBuffering` (off for SSE / LLM token streaming), emitted into nginx and Apache snippets.
+- Bounded one-off task runner (`POST api/app/task`, **Run command** drawer on the Project tab)
+  executing as the subscription user under active isolation, redacting stored secrets, and logging
+  `app_task` audit events.
+- Native webhook payload format presets (`generic`, `slack`, `discord`, `telegram`) with dry-run
+  unsaved credential testing in Optional Operations.
+- Auto-detected database/cache Unix socket quick-add chips (`detected_sockets`) on the Isolation
+  panel and curated per-runtime Framework Presets quick-fill in domain settings.
+- Overview status filter (`all` / `configured` / `running` / `attention`) and enhanced Log viewer
+  with line-count selection (`300`/`1000`/`2000`), server-backed full `.log` downloads
+  (`api/app/log-download`), filter match counts, and subtle log-level highlighting.
+- Extended Plesk CLI (`--logs <domain> [-deploy] [-lines=N] [-json]`, `--releases <domain> [-json]`,
+  `--rollback <domain> <release> [-no-wait]`, plus `-json` output on `--list`, `--status`, `--toolchains`).
+- ESLint configuration (`bun run lint:frontend`), pure PHP core unit tests (`tests/php/core.php`),
+  and unified dark/light theme tokens (`src/frontend/lib/theme.js`).
+
+### Changed
+
+- Overview polling now passes `summary_only=1` to `api/metrics` to skip unused 1-hour SQLite
+  bucket aggregation queries.
+- `Reconcile::run()` now serializes rapid Plesk event bursts via an advisory `flock` lock.
+
 ### Fixed
 
+- Fixed a missing `Status` import crash (`ReferenceError`), untranslated strings, and unsaved
+  option handling when clicking **Test webhook** in `OperationsPanel`.
+- Fixed `.env` double-quote and backslash unescaping round-trips in `EnvEditor`, `App::parseEnv()`,
+  and `App::formatEnv()`, and added password-manager ignore attributes on `.env` inputs.
+- Fixed health-endpoint test button status code rendering and translations in `SettingsForm`, and
+  validated custom `health_path`/`health_match` inputs in helper `cmd_health_ping`.
+- Replaced the mismatched download button label key in `LogsPanel` with dedicated `Domain.logs.download`.
 - The runtime cards of the Toolchains page show how many applications use the runtime; they
   always said "No apps using", because they read a field that `api/toolchains` does not send.
+
+### Security
+
+- Enforced `Access::requireAdmin()` on `ApiController::metricsAction()` so server-wide host metrics
+  can no longer be queried by customer accounts.
 
 ## [1.4.0] - 2026-11-24
 

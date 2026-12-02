@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% đã tồn tại nhưng không phải là thư mục.',
     'errorDocumentRootDenied' => 'Để thay đổi thư mục gốc tài liệu, cần có quyền quản lý cài đặt lưu trữ của tên miền này trong Plesk.',
     'errorDocumentRootChange' => 'Plesk đã không thay đổi thư mục gốc tài liệu: %%details%%',
+    'errorTaskCmd' => 'Lệnh phải nằm trên một dòng không có ký tự điều khiển (tối đa 1000 ký tự).',
+    'errorTaskTimeout' => 'Thời gian chờ của lệnh phải từ 5 đến 300 giây.',
+    'errorProxyTimeout' => 'Thời gian chờ proxy phải là 0 hoặc số nguyên giây từ %%min%% đến %%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Giới hạn bộ nhớ (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Đồng bộ các dịch vụ ứng dụng với Plesk (tên miền đã bị xóa, đổi tên hoặc tạm ngưng).',
     'cli.commands.check-update' => 'Truy vấn GitHub để lấy bản phát hành Runway mới nhất và hiển thị phiên bản đã cài đặt cùng phiên bản mới nhất.',
     'cli.commands.update' => 'Cập nhật Runway lên bản phát hành mới nhất trên GitHub và chờ kết quả: --update [-no-wait]',
+    'cli.commands.logs' => 'Hiển thị các dòng nhật ký ứng dụng hoặc triển khai gần đây: --logs <tên-miền> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Liệt kê các bản phát hành được giữ lại cho tên miền: --releases <tên-miền> [-json]',
+    'cli.commands.rollback' => 'Khôi phục tên miền về một bản phát hành được giữ lại và chờ kết quả: --rollback <tên-miền> <bản-phát-hành> [-no-wait]',
 ];

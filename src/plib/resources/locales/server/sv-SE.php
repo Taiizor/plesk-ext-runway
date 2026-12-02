@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% finns men är inte en mapp.',
     'errorDocumentRootDenied' => 'För att ändra dokumentroten krävs behörighet att hantera domänens webbhotellsinställningar i Plesk.',
     'errorDocumentRootChange' => 'Plesk ändrade inte dokumentroten: %%details%%',
+    'errorTaskCmd' => 'Kommandot måste vara på en enda rad utan styrtecken (högst 1000 tecken).',
+    'errorTaskTimeout' => 'Tidsgränsen för kommandot måste vara mellan 5 och 300 sekunder.',
+    'errorProxyTimeout' => 'Proxy-tidsgränsen måste vara 0 eller ett heltal sekunder mellan %%min%% och %%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Minnesgräns (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Synkroniserar applikationstjänsterna med Plesk (borttagna, omdöpta eller avstängda domäner).',
     'cli.commands.check-update' => 'Frågar GitHub efter den senaste Runway-utgåvan och visar den installerade och den senaste versionen.',
     'cli.commands.update' => 'Uppdaterar Runway till den senaste utgåvan på GitHub och väntar på resultatet: --update [-no-wait]',
+    'cli.commands.logs' => 'Visa senaste raderna i applikations- eller driftsättningsloggen: --logs <domän> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Lista sparade utgåvor för en domän: --releases <domän> [-json]',
+    'cli.commands.rollback' => 'Återställ en domän till en sparad utgåva och vänta på resultatet: --rollback <domän> <utgåva> [-no-wait]',
 ];

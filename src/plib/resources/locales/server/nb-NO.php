@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% finnes, men er ikke en mappe.',
     'errorDocumentRootDenied' => 'Endring av dokumentroten krever tillatelse til å administrere webhotellinnstillingene for dette domenet i Plesk.',
     'errorDocumentRootChange' => 'Plesk endret ikke dokumentroten: %%details%%',
+    'errorTaskCmd' => 'Kommandoen må være på én linje uten kontrolltegn (maks 1000 tegn).',
+    'errorTaskTimeout' => 'Tidsavbrudd for kommandoen må være mellom 5 og 300 sekunder.',
+    'errorProxyTimeout' => 'Tidsavbrudd for proxy må være 0 eller et helt antall sekunder mellom %%min%% og %%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Minnegrense (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Bringer applikasjonstjenestene i samsvar med Plesk (slettede, omdøpte eller suspenderte domener).',
     'cli.commands.check-update' => 'Spør GitHub om den nyeste Runway-utgivelsen og viser installert og nyeste versjon.',
     'cli.commands.update' => 'Oppdaterer Runway til den nyeste GitHub-utgivelsen og venter på resultatet: --update [-no-wait]',
+    'cli.commands.logs' => 'Vis nylige linjer i applikasjons- eller utrullingsloggen: --logs <domene> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'List oppbevarte utgivelser for et domene: --releases <domene> [-json]',
+    'cli.commands.rollback' => 'Rull et domene tilbake til en oppbevart utgivelse og vent på resultatet: --rollback <domene> <utgivelse> [-no-wait]',
 ];

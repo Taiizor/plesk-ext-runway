@@ -8,6 +8,7 @@ import {
 import { formErrors } from './lib/api';
 import { useApi, useApiData } from './lib/hooks';
 import ErrorAlert from './components/ErrorAlert';
+import { theme } from './lib/theme';
 
 const FIELDS = ['portMin', 'portMax', 'buildTimeout', 'memoryMb', 'cpuPercent', 'tasks',
     'buildMemoryMb', 'buildCpuPercent', 'buildTasks', 'maxAppsPerSubscription', 'zeroDowntimeMaxReady', 'zeroDowntimeMaxDrain'];
@@ -134,8 +135,8 @@ const Settings = ({ baseUrl, statusMessages }) => {
 
             {/* Preset Profiles Bar */}
             <div style={{
-                background: 'var(--pul-color-background-surface, #ffffff)',
-                border: '1px solid var(--pul-color-border-subtle, #e5e7eb)',
+                background: theme.surface,
+                border: `1px solid ${theme.borderSubtle}`,
                 borderRadius: '8px',
                 padding: '12px 16px',
                 marginBottom: '16px',
@@ -146,10 +147,10 @@ const Settings = ({ baseUrl, statusMessages }) => {
                 gap: '12px',
             }}>
                 <div>
-                    <span style={{ fontWeight: 600, fontSize: '13px', color: 'var(--pul-color-text-primary, #111827)' }}>
+                    <span style={{ fontWeight: 600, fontSize: '13px', color: theme.text }}>
                         <Translate content="Settings.quickPresets" />
                     </span>
-                    <span style={{ fontSize: '12px', color: 'var(--pul-color-text-muted, #6b7280)', marginLeft: '8px' }}>
+                    <span style={{ fontSize: '12px', color: theme.textSubtle, marginLeft: '8px' }}>
                         <Translate content="Settings.quickPresetsHint" />
                     </span>
                 </div>
@@ -240,7 +241,7 @@ const Settings = ({ baseUrl, statusMessages }) => {
                                 label={<Translate content="Settings.zeroDowntimeMaxDrain" />}
                                 description={<Translate content="Settings.zeroDowntimeMaxDrainHint" />}
                             />
-                            <div style={{ marginTop: '20px', borderTop: '1px solid var(--pul-color-border-subtle, #e5e7eb)', paddingTop: '16px' }}>
+                            <div style={{ marginTop: '20px', borderTop: `1px solid ${theme.borderSubtle}`, paddingTop: '16px' }}>
                                 <Section title={<Translate content="Settings.sectionUpdates" />}>
                                     <FormFieldCheckbox
                                         name="updateCheck"

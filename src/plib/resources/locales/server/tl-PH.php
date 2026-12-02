@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => 'Umiiral ang %%path%% ngunit hindi ito isang folder.',
     'errorDocumentRootDenied' => 'Kailangan ang pahintulot na pamahalaan ang mga hosting setting ng domain na ito sa Plesk upang mapalitan ang document root.',
     'errorDocumentRootChange' => 'Hindi pinalitan ng Plesk ang document root: %%details%%',
+    'errorTaskCmd' => 'Dapat nasa isang linya lang ang command at walang control characters (max. 1000 character).',
+    'errorTaskTimeout' => 'Ang timeout ng command ay dapat nasa pagitan ng 5 at 300 segundo.',
+    'errorProxyTimeout' => 'Ang proxy timeout ay dapat 0 o buong bilang ng mga segundo sa pagitan ng %%min%% at %%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'Limitasyon ng memorya (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'Itugma ang mga serbisyo ng application sa Plesk (mga domain na binura, pinalitan ng pangalan o na-suspend).',
     'cli.commands.check-update' => 'Tanungin sa GitHub ang pinakabagong release ng Runway at ipakita ang naka-install at ang pinakabagong bersyon.',
     'cli.commands.update' => 'I-update ang Runway sa pinakabagong release sa GitHub at hintayin ang resulta: --update [-no-wait]',
+    'cli.commands.logs' => 'Ipakita ang mga kamakailang linya ng log ng app o deployment: --logs <domain> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'Ilista ang mga naka-save na release para sa isang domain: --releases <domain> [-json]',
+    'cli.commands.rollback' => 'I-rollback ang domain sa naka-save na release at hintayin ang resulta: --rollback <domain> <release> [-no-wait]',
 ];

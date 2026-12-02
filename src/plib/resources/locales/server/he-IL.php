@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% קיים, אך אינו תיקייה.',
     'errorDocumentRootDenied' => 'כדי לשנות את שורש המסמכים נדרשת הרשאה לנהל ב-Plesk את הגדרות האחסון של הדומיין הזה.',
     'errorDocumentRootChange' => 'Plesk לא שינה את שורש המסמכים: %%details%%',
+    'errorTaskCmd' => 'הפקודה חייבת להיות בשורה אחת ללא תווי בקרה (עד 1000 תווים).',
+    'errorTaskTimeout' => 'זמן ההמתנה לפקודה חייב להיות בין 5 ל-300 שניות.',
+    'errorProxyTimeout' => 'זמן ההמתנה לפרוקסי חייב להיות 0 או מספר שלם של שניות בין %%min%% ל-%%max%%.',
 
     // Field names used in error messages
     'fieldMemoryMb' => 'מגבלת זיכרון (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => 'מסנכרן את שירותי היישומים עם Plesk (דומיינים שנמחקו, ששמם שונה או שהושעו).',
     'cli.commands.check-update' => 'בודק ב-GitHub מהי הגרסה האחרונה של Runway ומציג את הגרסה המותקנת ואת האחרונה.',
     'cli.commands.update' => 'מעדכן את Runway לגרסה האחרונה ב-GitHub וממתין לתוצאה: --update [-no-wait]',
+    'cli.commands.logs' => 'הצג שורות אחרונות מיומן היישום או הפריסה: --logs <domain> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => 'הצג מהדורות שמורות עבור דומיין: --releases <domain> [-json]',
+    'cli.commands.rollback' => 'החזר דומיין למהדורה שמורה והמתן לתוצאה: --rollback <domain> <release> [-no-wait]',
 ];

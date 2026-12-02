@@ -3,10 +3,11 @@
 import { createElement, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
-    Alert, Button, Icon, Input, Label, List, ListEmptyView, Panel, RouterLink, Text, Toolbar, ToolbarExpander, Translate, useTranslate,
+    Alert, Button, Icon, Input, Label, List, ListEmptyView, Panel, RouterLink, Select, SelectOption, Text, Toolbar, ToolbarExpander, Translate, useTranslate,
 } from '@plesk/plesk-ext-sdk';
 import { formatByteRate, formatBytes, formatTime, isolate, runtimeName } from './lib/format';
 import { useApi, useApiData, usePolling } from './lib/hooks';
+import { theme } from './lib/theme';
 import ErrorAlert from './components/ErrorAlert';
 import Facts from './components/Facts';
 import Mono from './components/Mono';
@@ -24,8 +25,8 @@ const kpiGridStyle = {
 };
 
 const kpiCardStyle = {
-    background: '#ffffff',
-    border: '1px solid #dcdcdc',
+    background: theme.surface,
+    border: `1px solid ${theme.borderSubtler}`,
     borderRadius: '4px',
     padding: '12px 16px',
     display: 'flex',
@@ -136,7 +137,7 @@ const Overview = ({ baseUrl }) => {
     // It is reloaded with the overview (update-status reads only local files), so an admin job
     // that ends, or a self-update started elsewhere, shows up without a page reload.
     const update = useApiData(() => (isAdmin ? api.get('update') : Promise.resolve(null)), [api, isAdmin]);
-    const serverMetrics = useApiData(() => (isAdmin ? api.get('metrics', { range: '1h' }) : Promise.resolve(null)), [api, isAdmin]);
+    const serverMetrics = useApiData(() => (isAdmin ? api.get('metrics', { range: '1h', summary_only: 1 }) : Promise.resolve(null)), [api, isAdmin]);
     usePolling(() => Promise.all([overview.reload(), isAdmin ? update.reload() : null, isAdmin ? serverMetrics.reload() : null]), OVERVIEW_POLL_MS, Boolean(overview.data));
     const [checking, setChecking] = useState(false);
     const [checkError, setCheckError] = useState(null);
@@ -159,7 +160,7 @@ const Overview = ({ baseUrl }) => {
         runtimes[meta.key] = meta;
     });
     const data = overview.data || {};
-    const apps = Array.isArray(data.apps) ? data.apps : [];
+    const apps = useMemo(() => (Array.isArray(data.apps) ? data.apps : []), [data.apps]);
     const configured = apps.filter(row => row.configured).length;
     const server = data.server || null;
     const buildDeps = server && server.build_deps && typeof server.build_deps === 'object' ? server.build_deps : {};
@@ -168,6 +169,7 @@ const Overview = ({ baseUrl }) => {
     const [restartingId, setRestartingId] = useState(null);
     const [actionError, setActionError] = useState(null);
     const [search, setSearch] = useState('');
+    const [statusFilter, setStatusFilter] = useState('all');
 
     const restartApp = row => {
         setRestartingId(row.domainId);
@@ -208,15 +210,24 @@ const Overview = ({ baseUrl }) => {
 
     const filteredApps = useMemo(() => {
         const q = (search || '').trim().toLowerCase();
-        if (!q) {
-            return apps;
-        }
         return apps.filter(row => {
+            if (statusFilter === 'configured' && !row.configured) {
+                return false;
+            }
+            if (statusFilter === 'running' && (!row.configured || row.state !== 'running')) {
+                return false;
+            }
+            if (statusFilter === 'attention' && (!row.configured || (row.state !== 'failed' && row.state !== 'degraded'))) {
+                return false;
+            }
+            if (!q) {
+                return true;
+            }
             const name = (row.displayName || row.domain || '').toLowerCase();
             const rt = (row.runtime || '').toLowerCase();
             return name.includes(q) || rt.includes(q);
         });
-    }, [apps, search]);
+    }, [apps, search, statusFilter]);
 
     const columns = [
         {
@@ -317,6 +328,14 @@ const Overview = ({ baseUrl }) => {
                     </Button>
                     <ToolbarExpander />
                     {apps.length > 0 && (
+                        <Select size="sm" value={statusFilter} onChange={setStatusFilter}>
+                            <SelectOption value="all">{translate('Overview.filterAll')}</SelectOption>
+                            <SelectOption value="configured">{translate('Overview.filterConfigured')}</SelectOption>
+                            <SelectOption value="running">{translate('Overview.filterRunning')}</SelectOption>
+                            <SelectOption value="attention">{translate('Overview.filterAttention')}</SelectOption>
+                        </Select>
+                    )}
+                    {apps.length > 0 && (
                         <div style={{ width: '220px', maxWidth: '100%', marginInlineEnd: '8px' }}>
                             <Input
                                 size="fill"
@@ -392,7 +411,7 @@ const Overview = ({ baseUrl }) => {
                         <div style={{ fontSize: '18px', fontWeight: 600 }}>
                             <span>{projectSummary && typeof projectSummary.cpu_percent === 'number' ? `${projectSummary.cpu_percent}% ${translate('Overview.loadCpu')}` : '—'}</span>
                         </div>
-                        <div style={{ fontSize: '11px', color: 'var(--pul-color-text-muted, #6b7280)', display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '2px' }}>
+                        <div style={{ fontSize: '11px', color: theme.textSubtle, display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '2px' }}>
                             <span>{translate('Overview.loadMemory')}: {formatBytes(projectMemory) || '0 B'}</span>
                             <span>{translate('Overview.loadDisk')}: {projectSummary && typeof projectSummary.disk_bytes === 'number' ? formatBytes(projectSummary.disk_bytes) : '—'} ({translate('Domain.metricsRead')}: {formatByteRate(projectSummary && projectSummary.disk_read_rate)} · {translate('Domain.metricsWrite')}: {formatByteRate(projectSummary && projectSummary.disk_write_rate)})</span>
                             <span>{translate('Overview.loadNetwork')}: {translate('Domain.metricsDownload')}: {formatByteRate(projectSummary && projectSummary.net_rx_rate)} · {translate('Domain.metricsUpload')}: {formatByteRate(projectSummary && projectSummary.net_tx_rate)}</span>
@@ -408,7 +427,7 @@ const Overview = ({ baseUrl }) => {
                             <div style={{ fontSize: '18px', fontWeight: 600 }}>
                                 <span>{serverMetrics.data.latest.cpu_percent || 0}% {translate('Overview.loadCpu')}</span>
                             </div>
-                            <div style={{ fontSize: '11px', color: 'var(--pul-color-text-muted, #6b7280)', display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '2px' }}>
+                            <div style={{ fontSize: '11px', color: theme.textSubtle, display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '2px' }}>
                                 <span>{translate('Overview.loadMemory')}: {formatBytes(serverMetrics.data.latest.memory_used_bytes)} / {formatBytes(serverMetrics.data.latest.memory_total_bytes)}</span>
                                 <span>{translate('Overview.loadDisk')}: {formatBytes(serverMetrics.data.latest.disk_used_bytes)} / {formatBytes(serverMetrics.data.latest.disk_total_bytes)} ({translate('Domain.metricsRead')}: {formatByteRate(serverMetrics.data.latest.disk_read_rate)} · {translate('Domain.metricsWrite')}: {formatByteRate(serverMetrics.data.latest.disk_write_rate)})</span>
                                 <span>{translate('Overview.loadNetwork')}: {translate('Domain.metricsDownload')}: {formatByteRate(serverMetrics.data.latest.net_rx_rate)} · {translate('Domain.metricsUpload')}: {formatByteRate(serverMetrics.data.latest.net_tx_rate)}</span>

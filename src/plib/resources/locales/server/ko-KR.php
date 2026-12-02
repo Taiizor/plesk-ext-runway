@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%%이(가) 존재하지만 폴더가 아닙니다.',
     'errorDocumentRootDenied' => '문서 루트를 변경하려면 Plesk에서 이 도메인의 호스팅 설정을 관리할 권한이 필요합니다.',
     'errorDocumentRootChange' => 'Plesk가 문서 루트를 변경하지 않았습니다: %%details%%',
+    'errorTaskCmd' => '명령은 제어 문자 없이 한 줄이어야 합니다(최대 1000자).',
+    'errorTaskTimeout' => '명령 제한 시간은 5~300초 사이여야 합니다.',
+    'errorProxyTimeout' => '프록시 제한 시간은 0 또는 %%min%%~%%max%% 사이의 정수(초)여야 합니다.',
 
     // Field names used in error messages
     'fieldMemoryMb' => '메모리 제한(MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => '애플리케이션 서비스를 Plesk와 일치시킵니다(삭제되거나 이름이 변경되거나 일시 중단된 도메인).',
     'cli.commands.check-update' => 'GitHub에서 최신 Runway 릴리스를 조회하고 설치된 버전과 최신 버전을 표시합니다.',
     'cli.commands.update' => 'Runway를 최신 GitHub 릴리스로 업데이트하고 결과를 기다립니다: --update [-no-wait]',
+    'cli.commands.logs' => '최근 애플리케이션 또는 배포 로그 줄 표시: --logs <도메인> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => '도메인의 보존된 릴리스 목록 표시: --releases <도메인> [-json]',
+    'cli.commands.rollback' => '도메인을 보존된 릴리스로 롤백하고 결과 대기: --rollback <도메인> <릴리스> [-no-wait]',
 ];

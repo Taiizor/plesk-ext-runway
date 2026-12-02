@@ -85,6 +85,9 @@ return [
     'errorDocumentRootNotDir' => '%%path%% 已存在，但不是資料夾。',
     'errorDocumentRootDenied' => '變更文件根目錄需要在 Plesk 中管理此域名託管設定的權限。',
     'errorDocumentRootChange' => 'Plesk 未變更文件根目錄：%%details%%',
+    'errorTaskCmd' => '命令必須是單行且不可包含控制字元（最多 1000 個字元）。',
+    'errorTaskTimeout' => '命令逾時必須介於 5 與 300 秒之間。',
+    'errorProxyTimeout' => '代理逾時必須為 0 或 %%min%% 至 %%max%% 之間的整數秒。',
 
     // Field names used in error messages
     'fieldMemoryMb' => '記憶體限制 (MiB)',
@@ -128,4 +131,7 @@ return [
     'cli.commands.reconcile' => '使應用程式服務與 Plesk 保持一致（已刪除、重新命名或暫停的域名）。',
     'cli.commands.check-update' => '向 GitHub 查詢最新的 Runway 發行版本，並顯示已安裝版本與最新版本。',
     'cli.commands.update' => '將 Runway 更新至 GitHub 上的最新發行版本並等待結果：--update [-no-wait]',
+    'cli.commands.logs' => '顯示最近的應用程式或部署日誌行：--logs <網域> [-deploy] [-lines=N] [-json]',
+    'cli.commands.releases' => '列出網域保留的釋出版本：--releases <網域> [-json]',
+    'cli.commands.rollback' => '將網域復原至保留的版本並等待結果：--rollback <網域> <版本> [-no-wait]',
 ];
