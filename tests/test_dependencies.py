@@ -116,6 +116,59 @@ class DependencyTests(unittest.TestCase):
                     self.h.dependency_install("apt-get", ["libffi-dev"], self.log)
                 process.assert_not_called()
 
+    def test_apt_pins_matching_repo_version_when_phased_candidate_would_upgrade_installed_lib(self):
+        installed = {"git": "1:2.43", "libssl3t64": "3.0.13-0ubuntu3.16"}
+        after = dict(installed, **{"libssl-dev": "3.0.13-0ubuntu3.16"})
+        madison = (
+            "libssl-dev | 3.0.13-0ubuntu3.17 | http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages\n"
+            "libssl-dev | 3.0.13-0ubuntu3.16 | http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages\n"
+        )
+        observed = {}
+
+        def fake_run(cmd, check=False, timeout=120, env=None):
+            if cmd[:2] == ["apt-cache", "madison"]:
+                return SimpleNamespace(returncode=0, stdout=madison)
+            if "libssl-dev=3.0.13-0ubuntu3.16" in cmd:
+                return SimpleNamespace(returncode=0, stdout="Inst libssl-dev (3.0.13-0ubuntu3.16 repo [amd64])\n")
+            return SimpleNamespace(
+                returncode=0,
+                stdout="Inst libssl3t64 [3.0.13-0ubuntu3.16] (3.0.13-0ubuntu3.17 repo [amd64])\nInst libssl-dev (3.0.13-0ubuntu3.17 repo [amd64])\n",
+            )
+
+        def fake_stream(cmd, log, timeout, env):
+            observed["command"] = cmd
+            return 0
+
+        with mock.patch.object(self.h, "dependency_versions", side_effect=[installed, after]), \
+                mock.patch.object(self.h, "run", side_effect=fake_run), \
+                mock.patch.object(self.h, "stream_process", side_effect=fake_stream):
+            self.h.dependency_install("apt-get", ["git", "libssl-dev"], self.log)
+        self.assertEqual(["libssl-dev=3.0.13-0ubuntu3.16"], [arg for arg in observed["command"] if arg.startswith("libssl-dev")])
+        self.assertIn("--no-upgrade", observed["command"])
+        self.assertTrue(any("Matching libssl-dev 3.0.13-0ubuntu3.16" in call.args[0] for call in self.log.line.call_args_list))
+
+    def test_apt_still_refuses_when_no_alternate_version_avoids_system_upgrade(self):
+        installed = {"libssl3t64": "3.0.13-0ubuntu3.10"}
+        madison = (
+            "libssl-dev | 3.0.13-0ubuntu3.17 | http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages\n"
+            "libssl-dev | 3.0.13-0ubuntu3 | http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n"
+        )
+
+        def fake_run(cmd, check=False, timeout=120, env=None):
+            if cmd[:2] == ["apt-cache", "madison"]:
+                return SimpleNamespace(returncode=0, stdout=madison)
+            return SimpleNamespace(
+                returncode=0,
+                stdout="Inst libssl3t64 [3.0.13-0ubuntu3.10] (3.0.13-0ubuntu3.17 repo [amd64])\nInst libssl-dev (3.0.13-0ubuntu3.17 repo [amd64])\n",
+            )
+
+        with mock.patch.object(self.h, "dependency_versions", return_value=installed), \
+                mock.patch.object(self.h, "run", side_effect=fake_run), \
+                mock.patch.object(self.h, "stream_process") as process:
+            with self.assertRaisesRegex(self.h.HelperError, "Update system packages separately"):
+                self.h.dependency_install("apt-get", ["libssl-dev"], self.log)
+        process.assert_not_called()
+
     def test_apt_hook_rechecks_the_real_transaction_and_allows_only_explicit_incompatibilities(self):
         actions = (("new - < 1 /cache/new.deb", None),
                    ("libc6 1 < 2 /cache/libc6.deb", SystemExit),
