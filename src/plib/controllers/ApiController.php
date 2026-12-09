@@ -337,19 +337,30 @@ class ApiController extends pm_Controller_Action
     }
 
     /**
-     * GET api/settings: server-wide settings. POST api/settings {key: value, ...}: saves them.
+     * GET api/settings: server-wide settings and the server-wide webhook (serverNotifications).
+     * POST api/settings {key: value, ...}: saves them. POST api/settings/test-notification
+     * {options}: one test delivery of the server-wide webhook (saved or unsaved values).
      */
     public function settingsAction()
     {
         $this->respond(function () {
             Modules_Runway_Access::requireAdmin();
+            $sub = $this->subAction('settings');
+            if ($sub === 'test-notification') {
+                $this->requirePost();
+                $body = $this->body();
+                return Modules_Runway_Settings::testServerNotification(isset($body['options']) ? $body['options'] : null);
+            }
+            if ($sub !== '') {
+                throw new Modules_Runway_Exception(pm_Locale::lmsg('errorInvalidOperation'));
+            }
             if ($this->getRequest()->isPost()) {
                 $errors = Modules_Runway_Settings::update($this->body());
                 if ($errors) {
                     throw new Modules_Runway_ValidationException($errors);
                 }
             }
-            return Modules_Runway_Settings::all();
+            return Modules_Runway_Settings::all() + ['serverNotifications' => Modules_Runway_Settings::serverNotifications()];
         });
     }
 

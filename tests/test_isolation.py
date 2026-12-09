@@ -409,7 +409,8 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(sorted(kept), sorted(path.name for path in units.iterdir()))
         self.systemctl.assert_any_call("disable", "--now", *leftovers, timeout=120)
         self.systemctl.assert_any_call("stop", "runway-rerender-*.timer", "runway-rerender-*.service",
-                                       "runway-redeploy-*.timer", "runway-redeploy-*.service", timeout=60)
+                                       "runway-redeploy-*.timer", "runway-redeploy-*.service",
+                                       "runway-notify-*.service", timeout=60)
 
     def test_customer_application_removal_keeps_the_administrator_policy(self):
         self.options()

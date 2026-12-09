@@ -54,6 +54,16 @@ class Modules_Runway_Settings
         'planPolicies' => false,
     ];
 
+    /** Webhook payload formats and selectable events; the helper validates the same lists. */
+    const NOTIFICATION_FORMATS = ['generic', 'slack', 'discord', 'telegram', 'teams', 'google_chat', 'ntfy'];
+    const NOTIFICATION_EVENTS = ['deploy_started', 'deploy_succeeded', 'deploy_failed', 'health_restart', 'health_paused',
+        'health_recovered', 'app_start', 'app_stop', 'app_crashed', 'app_tampered', 'recovery_restored'];
+    /** Server-wide webhook fields the panel may pass on to the helper's server-notifications command. */
+    const SERVER_NOTIFICATION_KEYS = ['notifications', 'notification_format', 'notification_url', 'notification_secret',
+        'clear_notification_secret', 'notification_events'];
+    const SERVER_NOTIFICATION_TEST_KEYS = ['notification_url', 'notification_format', 'notification_secret',
+        'clear_notification_secret'];
+
     /**
      * @param string $key
      * @return int|bool Integer settings, or a bool for the switches (updateCheck, updateAuto)
@@ -194,6 +204,25 @@ class Modules_Runway_Settings
                 $newOps = self::validateOpsDefaults($values['opsDefaults'], self::opsDefaults(), $errors);
             }
         }
+        $serverNotifications = null;
+        if (array_key_exists('serverNotifications', $values) && $values['serverNotifications'] !== null) {
+            if (!is_array($values['serverNotifications'])) {
+                $errors['srv_notification_url'][] = pm_Locale::lmsg('errorInvalidValue');
+            } else {
+                $serverNotifications = array_intersect_key($values['serverNotifications'],
+                    array_flip(self::SERVER_NOTIFICATION_KEYS));
+            }
+        }
+        if (!$errors && $serverNotifications !== null) {
+            // The helper validates and stores the webhook (root-only, write-only secret) before any
+            // other setting changes, so a rejected webhook leaves every setting as it was.
+            try {
+                Modules_Runway_Helper::call('server-notifications', ['action' => 'save', 'options' => $serverNotifications]);
+            } catch (Modules_Runway_Exception $e) {
+                $field = stripos($e->getMessage(), 'secret') !== false ? 'srv_notification_secret' : 'srv_notification_url';
+                $errors[$field][] = $e->getMessage();
+            }
+        }
         if (!$errors) {
             foreach ($new as $key => $value) {
                 self::set($key, $value);
@@ -246,7 +275,7 @@ class Modules_Runway_Settings
         }
         if (array_key_exists('notification_format', $values) && $values['notification_format'] !== null) {
             $fmt = is_string($values['notification_format']) ? trim($values['notification_format']) : '';
-            if (!in_array($fmt, ['generic', 'slack', 'discord', 'telegram'], true)) {
+            if (!in_array($fmt, self::NOTIFICATION_FORMATS, true)) {
                 $errors['ops_notification_format'][] = pm_Locale::lmsg('errorInvalidValue');
             } else {
                 $result['notification_format'] = $fmt;
@@ -274,13 +303,12 @@ class Modules_Runway_Settings
             $errors['ops_notification_url'][] = pm_Locale::lmsg('errorFetchUrl');
         }
         if (array_key_exists('notification_events', $values) && $values['notification_events'] !== null) {
-            $allowedEvents = ['deploy_succeeded', 'deploy_failed', 'health_restart', 'health_paused', 'app_start', 'app_stop'];
             if (!is_array($values['notification_events'])) {
                 $errors['ops_notification_events'][] = pm_Locale::lmsg('errorInvalidValue');
             } else {
                 $picked = [];
                 foreach ($values['notification_events'] as $event) {
-                    if (!is_string($event) || !in_array($event, $allowedEvents, true)) {
+                    if (!is_string($event) || !in_array($event, self::NOTIFICATION_EVENTS, true)) {
                         $errors['ops_notification_events'][] = pm_Locale::lmsg('errorInvalidValue');
                         break;
                     }
@@ -318,6 +346,37 @@ class Modules_Runway_Settings
             }
         }
         return null;
+    }
+
+    /**
+     * Server-wide webhook (administrators): {options, last} from the helper with the secret blanked,
+     * or null when the helper cannot answer (the rest of the settings page still works).
+     *
+     * @return array|null
+     */
+    public static function serverNotifications()
+    {
+        try {
+            return Modules_Runway_Helper::call('server-notifications', ['action' => 'status']);
+        } catch (Exception $e) {
+            Modules_Runway_Log::err('server-notifications status: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * One delivery attempt of a test event with the saved webhook, or with unsaved form values.
+     *
+     * @param mixed $options
+     * @return array
+     */
+    public static function testServerNotification($options)
+    {
+        $payload = ['action' => 'test'];
+        if (is_array($options)) {
+            $payload['options'] = array_intersect_key($options, array_flip(self::SERVER_NOTIFICATION_TEST_KEYS));
+        }
+        return Modules_Runway_Helper::call('server-notifications', $payload);
     }
 
     /**

@@ -78,6 +78,17 @@ class Modules_Runway_Helper
         if ($command === 'app-apply') {
             return ['port' => 25001, 'switchable' => false];
         }
+        if ($command === 'server-notifications') {
+            $url = isset($payload['options']['notification_url']) ? $payload['options']['notification_url'] : '';
+            if ($payload['action'] === 'save' && $url === 'https://rejected.test') {
+                throw new Modules_Runway_Exception('Notification endpoints must use public addresses');
+            }
+            if ($payload['action'] === 'save' && isset($payload['options']['notification_secret'])
+                    && $payload['options']['notification_secret'] === 'short') {
+                throw new Modules_Runway_Exception('The notification signing secret must contain 16 to 256 characters');
+            }
+            return ['options' => ['notifications' => false, 'notification_secret' => ''], 'last' => null];
+        }
         if ($command === 'operations' && $payload['action'] === 'export') {
             return ['bundle' => ['schema' => 1, 'operations' => ['backup' => true]]];
         }
@@ -190,4 +201,31 @@ $domain->setSetting('runwayRecoveryBackup', '1');
 $backup = $hook->backup($domain);
 check(json_decode($backup[0], true)['application']['runtime'] === 'binary', 'Native backup must include application configuration');
 check(array_slice($backup, 1) === [[], [], []], 'Native backup must not duplicate or claim shared content');
+// Server-wide webhook: only known keys reach the helper, which validates before anything is saved.
+Modules_Runway_Helper::$calls = [];
+$errors = Modules_Runway_Settings::update(['buildTimeout' => 120, 'serverNotifications' => [
+    'notifications' => true, 'notification_url' => 'https://example.com/hook', 'notification_secret' => 'abcdefghijklmnop',
+    'injected' => 'x']]);
+check(!$errors && Modules_Runway_Settings::get('buildTimeout') === 120, 'A valid server webhook must save with the settings');
+check(Modules_Runway_Helper::$calls === [['server-notifications', ['action' => 'save', 'options' => [
+    'notifications' => true, 'notification_url' => 'https://example.com/hook', 'notification_secret' => 'abcdefghijklmnop']]]],
+    'Only server webhook fields may reach the helper');
+$errors = Modules_Runway_Settings::update(['buildTimeout' => 600, 'serverNotifications' => ['notification_url' => 'https://rejected.test']]);
+check(isset($errors['srv_notification_url']) && Modules_Runway_Settings::get('buildTimeout') === 120,
+    'A rejected server webhook must leave every other setting unchanged');
+check(array_keys(Modules_Runway_Settings::update(['serverNotifications' => ['notification_secret' => 'short']])) === ['srv_notification_secret'],
+    'A rejected signing secret must be reported on its own field');
+check(Modules_Runway_Settings::update(['serverNotifications' => 'bad']) === ['srv_notification_url' => ['errorInvalidValue']],
+    'A malformed server webhook must be rejected');
+Modules_Runway_Helper::$calls = [];
+Modules_Runway_Settings::testServerNotification(['notification_url' => 'https://example.com/try', 'notifications' => true,
+    'notification_events' => ['app_crashed']]);
+check(Modules_Runway_Helper::$calls === [['server-notifications', ['action' => 'test', 'options' => [
+    'notification_url' => 'https://example.com/try']]]], 'A webhook test must pass only delivery fields');
+check(Modules_Runway_Settings::serverNotifications()['options']['notification_secret'] === '', 'Server webhook status must come from the helper');
+check(!Modules_Runway_Settings::update(['opsDefaults' => ['notification_format' => 'teams', 'notification_events' => ['app_crashed', 'deploy_started']]]),
+    'New payload formats and events must be valid server defaults');
+check(Modules_Runway_Settings::opsDefaults()['notification_format'] === 'teams', 'Saved server default format must be kept');
+check(isset(Modules_Runway_Settings::update(['opsDefaults' => ['notification_format' => 'smtp']])['ops_notification_format']),
+    'Unknown payload formats must be rejected');
 echo "PHP operation, recovery and plan-policy contracts passed.\n";

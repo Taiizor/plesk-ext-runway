@@ -414,6 +414,7 @@ def contain_tampering(state, detail):
     state.update({"stopped": True, "tampered": True, "tampered_detail": detail[:300]})
     journal_note(domain_id, "the application was stopped because its socket path was tampered with (%s). "
                  "Start it again from the panel after checking the start command." % detail)
+    ops_event(state, "app_tampered", {"reason": detail[:200]})
 
 
 def update_state_flags(domain_id, **flags):

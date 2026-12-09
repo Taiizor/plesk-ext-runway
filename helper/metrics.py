@@ -12,7 +12,7 @@ METRICS_INTERVAL = 60
 METRICS_MIN_INTERVAL = 10
 METRIC_PROPS = ["ActiveState", "MainPID", "ActiveEnterTimestampMonotonic", "MemoryCurrent",
                 "CPUUsageNSec", "NRestarts", "ControlGroup", "IPIngressBytes", "IPEgressBytes",
-                "IOReadBytes", "IOWriteBytes"]
+                "IOReadBytes", "IOWriteBytes", "Result"]
 
 
 def unit_disk_counters(info):
@@ -131,6 +131,10 @@ def collect_metric_samples():
                 samples.append(_record_app_metric_sample(domain_id, state, shown))
             except Exception as exc:  # noqa: BLE001 - a broken app must not stop other samples
                 errors.append("#%d: %s" % (domain_id, exc))
+            try:
+                ops_watch_crash(state, shown)
+            except Exception:  # noqa: BLE001 - optional crash notifications never affect metrics
+                pass
         db = _open_metrics_db()
         try:
             with db:

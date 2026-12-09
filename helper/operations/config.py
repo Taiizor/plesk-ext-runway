@@ -3,8 +3,9 @@
 OPS_CONFIG_DIR = CONF_DIR + "/operations"
 OPS_DATA_DIR = STATE_DIR + "/operations"
 OPS_LOG_BYTES = 256 * 1024
-OPS_EVENTS = ("deploy_succeeded", "deploy_failed", "health_restart", "health_paused", "app_start", "app_stop")
-OPS_NOTIFICATION_FORMATS = ("generic", "slack", "discord", "telegram")
+OPS_EVENTS = ("deploy_started", "deploy_succeeded", "deploy_failed", "health_restart", "health_paused",
+              "health_recovered", "app_start", "app_stop", "app_crashed", "app_tampered", "recovery_restored")
+OPS_NOTIFICATION_FORMATS = ("generic", "slack", "discord", "telegram", "teams", "google_chat", "ntfy")
 
 
 def ops_defaults():
@@ -222,15 +223,11 @@ def cmd_operations(payload):
             test_options = ops_validate(subset, test_options)
         if not test_options.get("notification_url"):
             raise HelperError("Notification URL is not configured")
-        test_event = {
-            "event": "test",
-            "time": now_iso(),
-            "domain": state.get("domain", ""),
-            "domain_id": domain_id,
-            "message": "Runway notification webhook test",
-        }
-        res = call_as_user(pw, _user_send_notification, test_options, test_event, timeout=10)
-        return {"ok": True, "result": res}
+        # The same shape as a real event, so receivers can validate their parser with it.
+        test_event = dict(ops_new_event(state, "test", {"message": "Runway notification webhook test"}),
+                          server=ops_server_name())
+        return ops_test_result(call_as_user(pw, _user_send_notification, test_options, test_event,
+                                            timeout=OPS_NOTIFY_CHILD_TIMEOUT))
     raise HelperError("Unknown operations action")
 
 

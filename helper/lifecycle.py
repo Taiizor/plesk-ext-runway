@@ -201,7 +201,7 @@ def remove_leftover_app_units():
     UNIT_DIR, and the pending re-renders. Returns the names of the removed files."""
     names = sorted(name for name in _listdir(UNIT_DIR) if RE_APP_UNIT_FILE.match(name))
     systemctl("stop", "runway-rerender-*.timer", "runway-rerender-*.service",
-              "runway-redeploy-*.timer", "runway-redeploy-*.service", timeout=60)
+              "runway-redeploy-*.timer", "runway-redeploy-*.service", "runway-notify-*.service", timeout=60)
     if names:
         try:
             systemctl("disable", "--now", *names, timeout=120)

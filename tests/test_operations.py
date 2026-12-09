@@ -235,29 +235,182 @@ class OperationsTests(unittest.TestCase):
             with self.assertRaises(self.h.HelperError):
                 self.h.ops_preflight(self.state, self.pw, self.options(diagnostics=True, preflight=True))
 
+    def opener(self, code=204, error=None):
+        response = mock.MagicMock()
+        response.__enter__.return_value.getcode.return_value = code
+        opener = mock.Mock()
+        if error is not None:
+            opener.open.side_effect = error
+        else:
+            opener.open.return_value = response
+        return opener
+
     def test_notification_signs_exact_body_and_disables_redirects_and_proxies(self):
         options = self.options(notification_url="https://example.com/hook", notification_secret="abcdefghijklmnop")
-        event = {"event": "deploy_failed", "detail": {"deployment": self.release}}
-        response = mock.MagicMock()
-        response.__enter__.return_value.getcode.return_value = 204
-        opener = mock.Mock()
-        opener.open.return_value = response
+        event = {"id": self.release, "event": "deploy_failed", "time": "2026-12-01T00:00:00Z", "domain": "api.test",
+                 "server": "host.test", "detail": {"deployment": self.release}}
+        opener = self.opener()
         with mock.patch.object(self.h.urllib.request, "build_opener", return_value=opener) as create:
-            self.h._user_send_notification(options, event)
+            result = self.h._user_send_notification(options, event)
+        self.assertEqual({"state": "succeeded", "status": 204}, result)
         request = opener.open.call_args[0][0]
         expected = "sha256=" + hmac.new(b"abcdefghijklmnop", request.data, hashlib.sha256).hexdigest()
         self.assertEqual(expected, request.get_header("X-runway-signature"))
-        self.assertEqual(event, json.loads(request.data))
+        self.assertEqual(self.release, request.get_header("X-runway-delivery"))
+        body = json.loads(request.data)
+        self.assertEqual({"schema": 1, "id": self.release, "event": "deploy_failed", "title": "Deployment failed",
+                          "severity": "danger", "time": "2026-12-01T00:00:00Z", "domain": "api.test",
+                          "server": "host.test", "detail": {"deployment": self.release}}, body)
         self.assertEqual({}, create.call_args[0][0].proxies)
         self.assertIsInstance(create.call_args[0][1], self.h._PinnedHTTPSHandler)
         self.assertIsNone(create.call_args[0][2].redirect_request(None, None, 302, "", {}, "http://127.0.0.1"))
 
-    def test_notification_error_never_stores_credential_url(self):
-        with mock.patch.object(self.h, "call_as_user", side_effect=OSError("https://example.com/secret-token")):
-            self.h.ops_notify(self.state, self.options(), {"event": "deploy_failed"})
+    def test_send_reports_status_retry_after_and_redacted_reasons(self):
+        options = self.options(notification_url="https://example.com/secret-token?key=hidden")
+        event = {"event": "deploy_failed", "detail": {}}
+        limited = self.h.urllib.error.HTTPError(options["notification_url"], 429, "Too Many", {"Retry-After": "7"}, None)
+        with mock.patch.object(self.h.urllib.request, "build_opener", return_value=self.opener(error=limited)):
+            result = self.h._user_send_notification(options, event)
+        self.assertEqual(("failed", 429, 7.0), (result["state"], result["status"], result["retry_after"]))
+        self.assertTrue(self.h._ops_retryable(result))
+        failure = self.h.urllib.error.URLError("cannot reach https://example.com/secret-token?key=hidden")
+        with mock.patch.object(self.h.urllib.request, "build_opener", return_value=self.opener(error=failure)):
+            result = self.h._user_send_notification(options, event)
+        self.assertIsNone(result["status"])
+        self.assertNotIn("secret-token", result["reason"])
+        self.assertNotIn("hidden", result["reason"])
+        self.assertTrue(self.h._ops_retryable(result))
+        with mock.patch.object(self.h.urllib.request, "build_opener", return_value=self.opener(code=202)):
+            self.assertEqual("succeeded", self.h._user_send_notification(options, event)["state"])
+        refused = self.h._user_send_notification(dict(options, notification_url="http://example.com/hook"), event)
+        self.assertTrue(refused["final"])
+        self.assertFalse(self.h._ops_retryable(refused))
+        self.assertFalse(self.h._ops_retryable({"state": "failed", "status": 404}))
+
+    def enable_notifications(self, **changes):
+        values = {"notifications": True, "notification_url": "https://example.com/secret-token",
+                  "notification_events": list(self.h.OPS_EVENTS)}
+        values.update(changes)
+        self.h.ops_save(17, values)
+
+    def test_event_is_queued_without_sending_in_the_caller(self):
+        self.enable_notifications()
+        with mock.patch.object(self.h, "_ops_start_delivery", return_value=True) as start, \
+                mock.patch.object(self.h, "call_as_user") as send:
+            self.h.ops_event(self.state, "app_stop", {"action": "stop", "actor": "admin"})
+        send.assert_not_called()
+        event_id = start.call_args[0][0]
+        job = json.loads(Path(self.h.ops_outbox_dir(), event_id + ".json").read_text())
+        self.assertEqual(["domain"], job["targets"])
+        self.assertEqual("app_stop", job["event"]["event"])
+        self.assertEqual({"action": "stop", "actor": "admin"}, job["event"]["detail"])
+        self.assertIn("server", job["event"])
+
+    def test_delivery_retries_transient_failures_with_backoff_and_records_outcome(self):
+        self.enable_notifications()
+        outcomes = [{"state": "failed", "status": 503, "error": "HTTPError", "retry_after": 12.0},
+                    {"state": "failed", "status": None, "error": "URLError"},
+                    {"state": "succeeded", "status": 200}]
+        with mock.patch.object(self.h, "_ops_start_delivery", return_value=True) as start:
+            self.h.ops_event(self.state, "deploy_failed", {"mode": "build"})
+        with mock.patch.object(self.h, "call_as_user", side_effect=outcomes) as send, \
+                mock.patch.object(self.h.time, "sleep") as sleep:
+            self.h.ops_deliver(start.call_args[0][0])
+        self.assertEqual(3, send.call_count)
+        self.assertIs(self.pw, send.call_args[0][0])
+        self.assertEqual([mock.call(12.0), mock.call(30.0)], sleep.call_args_list)
+        record = json.loads(Path(self.h.ops_dir(17), "notification.json").read_text())
+        self.assertEqual(("succeeded", 200, 3, "deploy_failed"), (record["state"], record["status"], record["attempts"], record["event"]))
+        self.assertEqual([], os.listdir(self.h.ops_outbox_dir()))
+
+    def test_delivery_stops_at_client_errors_and_never_stores_credential_url(self):
+        self.enable_notifications()
+        with mock.patch.object(self.h, "_ops_start_delivery", return_value=True) as start:
+            self.h.ops_event(self.state, "deploy_failed", {})
+        with mock.patch.object(self.h, "call_as_user", return_value={"state": "failed", "status": 404, "error": "HTTPError"}) as send:
+            self.h.ops_deliver(start.call_args[0][0])
+        send.assert_called_once()
+        record = json.loads(Path(self.h.ops_dir(17), "notification.json").read_text())
+        self.assertEqual((404, 1), (record["status"], record["attempts"]))
+        with mock.patch.object(self.h, "_ops_start_delivery", return_value=False), \
+                mock.patch.object(self.h, "call_as_user", side_effect=OSError("https://example.com/secret-token")) as send, \
+                mock.patch.object(self.h.time, "sleep") as sleep:
+            self.h.ops_event(self.state, "deploy_failed", {})
+        # Without a delivery unit: exactly one inline attempt.
+        send.assert_called_once()
+        sleep.assert_not_called()
         result = Path(self.h.ops_dir(17), "notification.json").read_text()
         self.assertNotIn("secret-token", result)
         self.assertEqual("OSError", json.loads(result)["error"])
+
+    def test_repeated_pause_and_crash_restart_events_are_throttled(self):
+        self.enable_notifications()
+        with mock.patch.object(self.h, "_ops_start_delivery", return_value=True) as start:
+            for _ in range(2):
+                self.h.ops_event(self.state, "health_paused", {"restarts_last_hour": 5})
+                self.h.ops_event(self.state, "app_crashed", {"state": "restarted", "restarts": 1})
+                self.h.ops_event(self.state, "app_crashed", {"state": "failed", "restarts": 1})
+        events = [json.loads(Path(self.h.ops_outbox_dir(), call.args[0] + ".json").read_text())["event"]
+                  for call in start.call_args_list]
+        self.assertEqual(["health_paused", "app_crashed", "app_crashed", "app_crashed"], [event["event"] for event in events])
+        self.assertEqual(["restarted", "failed", "failed"], [event["detail"]["state"] for event in events[1:]])
+
+    def test_server_wide_webhook_runs_as_unprivileged_account_and_hides_secret(self):
+        nobody = SimpleNamespace(pw_name="nobody", pw_dir="/nonexistent", pw_uid=65534, pw_gid=65534)
+        status = self.h.cmd_server_notifications({"action": "save", "options": {
+            "notifications": True, "notification_format": "teams", "notification_url": "https://example.com/admin",
+            "notification_secret": "abcdefghijklmnop", "notification_events": ["app_crashed"]}})
+        self.assertEqual("", status["options"]["notification_secret"])
+        self.assertTrue(status["options"]["has_notification_secret"])
+        self.assertEqual("abcdefghijklmnop", self.h.ops_server_options()["notification_secret"])
+        with self.assertRaises(self.h.HelperError):
+            self.h.cmd_server_notifications({"action": "save", "options": {"history": True}})
+        # The domain itself has no webhook: only the server target is queued.
+        with mock.patch.object(self.h, "_ops_start_delivery", return_value=True) as start:
+            self.h.ops_event(self.state, "app_stop", {})
+            self.h.ops_event(self.state, "app_crashed", {"state": "failed"})
+        start.assert_called_once()
+        with mock.patch.object(self.h.pwd, "getpwnam", return_value=nobody) as account, \
+                mock.patch.object(self.h, "call_as_user", return_value={"state": "succeeded", "status": 202}) as send:
+            self.h.ops_deliver(start.call_args[0][0])
+        account.assert_called_with("nobody")
+        self.assertIs(nobody, send.call_args[0][0])
+        self.assertEqual("teams", send.call_args[0][2]["notification_format"])
+        last = self.h.cmd_server_notifications({"action": "status"})["last"]
+        self.assertEqual(("succeeded", "api.test", "app_crashed"), (last["state"], last["domain"], last["event"]))
+        self.assertFalse(Path(self.h.ops_dir(17), "notification.json").exists())
+
+    def test_health_watch_reports_recovery_once_after_a_restart(self):
+        self.stack.enter_context(mock.patch.object(self.h, "HEALTH_WATCH_DIR", str(self.root / "health")))
+        (self.root / "health").mkdir()
+        state = dict(self.state, health_watch=True, health_failures=1, health_interval=30, tampered=False)
+        unit = self.h.UNIT_APP % 17
+        shown = {unit: {"ActiveState": "active", "SubState": "running",
+                        "ActiveEnterTimestampMonotonic": str(int((time.monotonic() - 3600) * 1e6))}}
+        checks = iter([("unhealthy", "HTTP 500", "status", {}), ("healthy", "", "", {}), ("healthy", "", "", {})])
+        events = []
+        with mock.patch.object(self.h, "unit_show", return_value=shown), \
+                mock.patch.object(self.h, "listener_info", return_value=("ok", "", "", {})), \
+                mock.patch.object(self.h, "health_check", side_effect=lambda *args: next(checks)), \
+                mock.patch.object(self.h, "journal_note"), mock.patch.object(self.h, "systemctl"), \
+                mock.patch.object(self.h, "prepare_start"), \
+                mock.patch.object(self.h, "ops_event", side_effect=lambda st, event, detail=None: events.append(event)):
+            for _ in range(3):
+                self.h._health_watch_locked(state, self.pw, self.h.read_health_watch(17), True)
+        self.assertEqual(["health_restart", "health_recovered"], events)
+
+    def test_crash_watch_reports_automatic_restarts_and_failure_once(self):
+        self.enable_notifications()
+        unit = self.h.app_unit(17)
+        events = []
+        with mock.patch.object(self.h, "ops_event", side_effect=lambda state, event, detail=None: events.append((event, detail))):
+            for restarts, active, result in (("0", "active", "success"), ("2", "active", "exit-code"),
+                                             ("2", "active", "exit-code"), ("5", "failed", "oom-kill"),
+                                             ("5", "failed", "oom-kill"), ("0", "active", "success")):
+                self.h.ops_watch_crash(self.state, {unit: {"NRestarts": restarts, "ActiveState": active, "Result": result}})
+            self.h.ops_watch_crash(dict(self.state, stopped=True), {unit: {"NRestarts": "3", "ActiveState": "failed"}})
+        self.assertEqual([("app_crashed", {"state": "restarted", "result": "exit-code", "restarts": 2}),
+                          ("app_crashed", {"state": "failed", "result": "oom-kill", "restarts": 3})], events)
 
     def test_running_app_refuses_recovery_or_release_clear(self):
         self.h.ops_save(17, {"backup": True})
@@ -387,30 +540,78 @@ class OperationsTests(unittest.TestCase):
         self.h.ops_retire_slots(dict(self.state, slot="a"), True)
         self.assertEqual({"": old}, self.h.ops_release_state(17)["slots"])
 
-    def test_notification_formats_and_unsaved_test_override(self):
-        event = {"event": "deploy_failed", "domain": "<app.test>", "time": "2026-12-01T00:00:00Z", "message": "A & B failed"}
-        slack = self.h._ops_notification_payload({"notification_format": "slack"}, event)
-        self.assertIn("blocks", slack)
-        self.assertIn("deploy_failed", slack["text"])
-        discord = self.h._ops_notification_payload({"notification_format": "discord"}, event)
+    def payload(self, fmt, event):
+        body, content_type, headers = self.h._ops_notification_request({"notification_format": fmt}, event)
+        return (json.loads(body) if content_type == "application/json" else body.decode("utf-8")), headers
+
+    def test_chat_formats_render_readable_titles_and_detail_lines(self):
+        event = {"id": self.release, "event": "deploy_failed", "domain": "<app.test>", "server": "host.test",
+                 "time": "2026-12-01T00:00:00Z",
+                 "detail": {"deployment": self.release, "mode": "rollback", "actor": "A & B", "duration_seconds": 12.345}}
+        rendered = []
+        slack = self.payload("slack", event)[0]
+        self.assertIn("Rollback failed", slack["text"])
+        self.assertIn("&lt;app.test&gt;", slack["blocks"][0]["text"]["text"])
+        self.assertIn({"type": "mrkdwn", "text": "*By*\nA &amp; B"}, slack["blocks"][1]["fields"])
+        rendered.append(json.dumps(slack))
+        discord = self.payload("discord", event)[0]
         self.assertEqual(0xEF4444, discord["embeds"][0]["color"])
-        telegram = self.h._ops_notification_payload({"notification_format": "telegram"}, event)
+        self.assertEqual({"parse": []}, discord["allowed_mentions"])
+        self.assertIn({"name": "Duration", "value": "12.3 s", "inline": True}, discord["embeds"][0]["fields"])
+        rendered.append(json.dumps(discord))
+        telegram = self.payload("telegram", event)[0]
         self.assertEqual("HTML", telegram["parse_mode"])
         self.assertIn("&lt;app.test&gt;", telegram["text"])
-        self.assertIn("A &amp; B failed", telegram["text"])
+        self.assertIn("By: <code>A &amp; B</code>", telegram["text"])
+        rendered.append(telegram["text"])
+        teams = self.payload("teams", event)[0]
+        card = teams["attachments"][0]["content"]
+        self.assertEqual(("AdaptiveCard", "Attention"), (card["type"], card["body"][0]["color"]))
+        self.assertIn({"title": "Mode", "value": "rollback"}, card["body"][1]["facts"])
+        rendered.append(json.dumps(teams))
+        chat = self.payload("google_chat", event)[0]
+        self.assertTrue(chat["text"].startswith("*Rollback failed*"))
+        self.assertNotIn("<", chat["text"])
+        rendered.append(chat["text"])
+        text, headers = self.payload("ntfy", event)
+        self.assertEqual({"Title": "Runway: Rollback failed", "Priority": "high", "Tags": "rotating_light"}, headers)
+        self.assertIn("Deployment: " + self.release, text)
+        rendered.append(text)
+        for body in rendered:
+            # Detail is rendered as labelled lines, never as a Python dict.
+            self.assertNotIn("{'", body)
+            self.assertNotIn("duration_seconds", body)
+        restart = self.payload("slack", dict(event, event="app_start", detail={"action": "restart"}))[0]
+        self.assertIn("Application restarted", restart["text"])
+        size = len(self.h._ops_notification_request({"notification_format": "discord"},
+                                                    dict(event, detail={"k%d" % i: "x" * 1000 for i in range(40)}))[0])
+        self.assertLess(size, self.h.OPS_NOTIFY_BODY_LIMIT)
+
+    def test_notification_formats_and_unsaved_test_override(self):
 
         self.h.ops_save(17, {"notifications": True, "notification_format": "generic", "notification_url": "https://example.com/saved"})
         sent = []
+
+        def deliver(pw, fn, opts, ev, timeout=10):
+            sent.append((opts, ev))
+            return {"state": "succeeded", "status": 200}
         with mock.patch.object(self.h, "load_app_state", return_value=(self.state, self.pw)), \
-                mock.patch.object(self.h, "call_as_user", side_effect=lambda pw, fn, opts, ev, timeout=10: sent.append(opts) or {"status": 200}):
+                mock.patch.object(self.h, "call_as_user", side_effect=deliver):
             res = self.h.cmd_operations({
                 "domain_id": 17,
                 "action": "test-notification",
                 "options": {"notification_url": "https://example.com/unsaved", "notification_format": "discord"},
             })
-        self.assertTrue(res["ok"])
-        self.assertEqual("https://example.com/unsaved", sent[0]["notification_url"])
-        self.assertEqual("discord", sent[0]["notification_format"])
+        self.assertEqual({"ok": True, "result": {"state": "succeeded", "status": 200}}, res)
+        self.assertEqual("https://example.com/unsaved", sent[0][0]["notification_url"])
+        self.assertEqual("discord", sent[0][0]["notification_format"])
+        # The test event has the shape of a real one.
+        self.assertEqual({"id", "event", "time", "domain", "detail", "server"}, set(sent[0][1]))
+        with mock.patch.object(self.h, "load_app_state", return_value=(self.state, self.pw)), \
+                mock.patch.object(self.h, "call_as_user", return_value={"state": "failed", "status": 404}), \
+                self.assertRaises(self.h.HelperError) as failed:
+            self.h.cmd_operations({"domain_id": 17, "action": "test-notification"})
+        self.assertEqual("HTTP 404", str(failed.exception))
         # Saved config was not mutated by the dry-run override.
         self.assertEqual("https://example.com/saved", self.h.ops_options(17)["notification_url"])
 

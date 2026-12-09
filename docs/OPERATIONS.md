@@ -9,8 +9,9 @@ The server-wide **Enforce Plesk service-plan policies** switch also starts off.
 
 History retains completed build, fetch, restart and rollback attempts: actor, trigger source,
 runtime/toolchain, timestamps, duration, outcome and selected release. The actor comes from the
-authenticated panel session or `cli`, not a browser-supplied field. Start/stop requests and
-health-watch restarts/pauses also produce bounded audit events.
+authenticated panel session or `cli`, not a browser-supplied field. The webhook events below
+(deployment starts, start/stop requests, health-watch restarts/pauses/recoveries, crashes, socket
+tampering, recovery imports) also produce bounded audit events.
 
 Keep 1–200 deployment records (default 20). Each retains the last 256 KiB / 2,000 lines of deploy
 log; the viewer returns at most 1,000 lines. Audit events retain at most five times that record
@@ -113,24 +114,63 @@ such as Python virtual environments, should run inside the candidate; exclude ex
 
 ## HTTPS webhook notifications
 
-Set a public HTTPS endpoint, choose events and enable delivery. Payloads contain `id`, `event`,
-UTC `time`, `domain` and metadata-only `detail`. Events cover deployment success/failure,
-health-watch restart/pause and start/stop requests. Environment values, application logs and
-error messages are never added. URLs may contain credentials in their path/query and remain in
-root-only options and the authorized domain settings response.
+Set a public HTTPS endpoint, choose a **Payload format** and events, and enable delivery.
+
+| Event | When |
+|---|---|
+| `deploy_started`, `deploy_succeeded`, `deploy_failed` | A build, fetch, restart or rollback starts and ends (`detail.mode` names it; chat formats title rollbacks as "Rollback …") |
+| `health_restart`, `health_paused`, `health_recovered` | The health watch restarted the application, paused its restarts, and the first healthy check after either of them |
+| `app_start`, `app_stop` | Start/restart and stop requests |
+| `app_crashed` | The metrics timer (every minute) saw systemd restart the application after it exited (`NRestarts` grew; `detail.state` `restarted`), or give up after the start limit (`failed`); `detail.result` is systemd's `Result`, such as `exit-code`, `signal` or `oom-kill`. Stopped, disabled and suspended applications never report it |
+| `app_tampered` | A unix-socket application was stopped because its socket path was tampered with |
+| `recovery_restored` | Recovery settings were imported |
+
+The `generic` format posts `schema` (1), `id`, `event`, `title`, `severity` (`danger`,
+`warning`, `success` or `info`), UTC `time`, `domain`, `server` (the host name) and the
+metadata-only `detail` object. The chat formats render the same title and `detail` as labelled
+lines: `slack` (Block Kit), `discord` (an embed; mentions are disabled), `telegram` (HTML Bot API
+message), `teams` (an Adaptive Card for a Microsoft Teams *Workflows* webhook), `google_chat`
+(text message of an incoming webhook) and `ntfy` (plain-text body for the topic URL, with
+`Title`, `Priority` and `Tags` headers). Environment values, application logs and error messages
+are never added. URLs may contain credentials in their path/query and remain in root-only options
+and the authorized domain settings response.
 
 An optional 16–256-character secret adds `X-Runway-Signature: sha256=<hex>` (HMAC-SHA256 over the
-exact UTF-8 body). `X-Runway-Event` identifies the event. Verify signature and id/time at the
-receiver. Empty password input keeps the secret; the remove checkbox clears it. Stored signing
-secrets are never returned.
+exact body). `X-Runway-Event` names the event and `X-Runway-Delivery` repeats its `id`, which stays
+the same across retries: deduplicate on it and verify signature and `time` at the receiver. Empty
+password input keeps the secret; the remove checkbox clears it. Stored signing secrets are never
+returned.
+
+Delivery never runs in the request, deployment or health-watch process that produced the event:
+the event goes to a root-only outbox (`/var/lib/runway/operations/outbox/`) and a transient unit
+`runway-notify-<id>.service` sends it. Up to three attempts are made, 5 and 30 seconds apart, for
+network errors, timeouts and HTTP 408, 425, 429, 500, 502, 503 and 504; a `Retry-After` header in
+seconds extends a wait up to 120 seconds. Other answers (such as 401 or 404), redirects and
+invalid settings are not retried. Without systemd one attempt is made inline. Repeated
+`health_paused` and restarted-`app_crashed` events are sent at most once every ten minutes. Outbox
+entries older than an hour are dropped. Errors never fail application control or deployments.
 
 Sending runs as the subscription user. All resolved addresses must be public; connections use
 those checked addresses with normal certificate/hostname verification. Proxies and redirects
-are disabled. Bounds: 8 KiB body, 5-second HTTP timeout, 10-second child deadline. Delivery is one
-attempt without a durable retry queue; errors never fail application control/deployments. The
-panel shows the last attempt and supports testing unsaved URL/format/secret settings cleanly. Choose
-**Payload format** (`generic` raw JSON, `slack` mrkdwn blocks, `discord` embeds, or HTML-escaped
-`telegram` Bot API messages).
+are disabled. Bounds: 8 KiB body, 5-second HTTP timeout, 10-second child deadline per attempt. The
+panel shows the last attempt (time, event, HTTP status or error class, number of attempts) and
+**Test webhook** sends one attempt of a `test` event with the shape of a real one, also with unsaved
+URL/format/secret values.
+
+### Server-wide webhook
+
+Administrators can add one more webhook under **Settings > Operations defaults > Server-wide
+webhook**. It receives the selected events of every application on the server, next to each
+domain's own webhook, with the same formats, retries and signing (default events:
+`deploy_failed`, `health_paused`, `app_crashed`, `app_tampered`). Its options and secret are stored
+by the helper in `/etc/runway/operations/server.json` (root-only; the secret is write-only) and its
+last attempt in `/var/lib/runway/operations/server-notification.json`. Requests are sent as the
+unprivileged `nobody` account, never as root or as a customer, so customers cannot see the
+administrator's endpoint or secret. `GET api/settings` returns it as `serverNotifications`
+(`options`, `last`); `POST api/settings` saves `serverNotifications` before any other setting, and
+a rejected webhook leaves every setting unchanged; `POST api/settings/test-notification`
+(`options`) sends one test attempt. The root command is `server-notifications` (`status`, `save`,
+`test`).
 
 ## Plesk backup and recovery
 
@@ -196,7 +236,9 @@ the same names, plus an internal `validate-import` action. Recovery bundles neve
 public endpoint with a destination domain/user identity.
 
 Root-only options: `/etc/runway/operations/<id>.json`; records/notification/release metadata:
-`/var/lib/runway/operations/<id>/`. User code lives in subscription release directories; copying,
+`/var/lib/runway/operations/<id>/` (`notification.json` holds the last delivery, `throttle.json` and
+`crash.json` the notification throttle and crash baseline); queued notifications:
+`/var/lib/runway/operations/outbox/`. User code lives in subscription release directories; copying,
 linking and removal use the subscription identity. The deployed helper stays one standalone
 executable, assembled from `helper/operations/` and the other manifest sections.
 
@@ -204,10 +246,12 @@ executable, assembled from `helper/operations/` and the other manifest sections.
 
 `tests/test_operations.py` covers disabled defaults, bounded/shared copies, symlink/descriptor
 guards, classic and slot failures, stopped deployments, rollback compatibility, history
-redaction/retention, secret opt-ins and webhook signing/error isolation without live services.
-`tests/php/operations.php` covers plan enforcement and native recovery/backup using Plesk fixtures.
-`tests/frontend/operations.test.js` covers document-root opt-in, settings conversion and recovery
-parsing. CI runs these with the existing suites. Real Plesk backup/restore orchestration and
+redaction/retention, secret opt-ins, webhook payload formats, signing, queueing, retries,
+throttling, crash detection, the server-wide webhook and error isolation without live services.
+`tests/php/operations.php` covers plan enforcement, native recovery/backup and the server-wide
+webhook settings using Plesk fixtures.
+`tests/frontend/operations.test.js` covers document-root opt-in, settings conversion, loading
+server defaults into an edited form, delivery records and recovery parsing. CI runs these with the existing suites. Real Plesk backup/restore orchestration and
 runtime-specific release builds still need integration testing; fixtures do not validate those
 external services.
 

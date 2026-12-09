@@ -6,16 +6,17 @@ import {
     Alert, Button, Checkbox, Form, FormField, FormFieldCheckbox, FormFieldSelect, FormFieldText, Panel, Paragraph, Section, SelectOption, Status, Text, Translate, useTranslate,
 } from '@plesk/plesk-ext-sdk';
 import { formatBytes, formatTime } from '../lib/format';
-import { operationsBody, operationsValues, recoveryBundle, downloadJson } from '../lib/operations';
+import {
+    NOTIFICATION_EVENTS, NOTIFICATION_FORMATS, applyOperationDefaults, deliveryText, downloadJson, notificationPlaceholder,
+    operationsBody, operationsValues, recoveryBundle,
+} from '../lib/operations';
 import { useApiData, useLatest, usePolling } from '../lib/hooks';
 import ConfirmDialog from '../components/ConfirmDialog';
 import ErrorAlert from '../components/ErrorAlert';
 import LogOutput from '../components/LogOutput';
 
-const EVENTS = ['deploy_succeeded', 'deploy_failed', 'health_restart', 'health_paused', 'app_start', 'app_stop'];
-const NOTIFICATION_FORMATS = ['generic', 'slack', 'discord', 'telegram'];
-// i18n-keys: Operations.events.deploy_succeeded Operations.events.deploy_failed Operations.events.health_restart Operations.events.health_paused Operations.events.app_start Operations.events.app_stop Operations.events.app_task
-// i18n-keys: Operations.formats.generic Operations.formats.slack Operations.formats.discord Operations.formats.telegram
+// i18n-keys: Operations.events.deploy_started Operations.events.deploy_succeeded Operations.events.deploy_failed Operations.events.health_restart Operations.events.health_paused Operations.events.health_recovered Operations.events.app_start Operations.events.app_stop Operations.events.app_crashed Operations.events.app_tampered Operations.events.recovery_restored Operations.events.app_task
+// i18n-keys: Operations.formats.generic Operations.formats.slack Operations.formats.discord Operations.formats.telegram Operations.formats.teams Operations.formats.google_chat Operations.formats.ntfy
 // i18n-keys: Operations.checks.source Operations.checks.writable Operations.checks.toolchain Operations.checks.disk Operations.checks.release_size
 // i18n-keys: Operations.title Operations.intro Operations.historyTitle Operations.history Operations.history_limit Operations.historyHint Operations.diagnosticsTitle Operations.diagnostics Operations.preflight Operations.preflightHint Operations.min_free_mb Operations.releasesTitle Operations.releases Operations.releasesHint Operations.sharedHint Operations.shared_paths Operations.pathsHint Operations.exclude_paths Operations.excludeHint Operations.release_limit Operations.retentionHint Operations.release_max_mb Operations.sizeHint Operations.notificationsTitle Operations.notifications Operations.notificationsHint Operations.notification_url Operations.notification_format Operations.telegramUrlHint Operations.notification_secret Operations.secretHint Operations.secretKept Operations.clear_notification_secret Operations.testNotification Operations.testNotificationOk Operations.testNotificationFailed Operations.backupTitle Operations.backup Operations.backupHint Operations.backup_secrets Operations.backupSecretsHint Operations.restore_start Operations.restoreStartHint Operations.runDiagnostics Operations.exportReport Operations.exportBackup Operations.importBackup Operations.importHint Operations.recoveryJson Operations.restoreSecrets Operations.invalidBackup Operations.restored Operations.saved Operations.applyDefaults Operations.applyDefaultsHint Operations.defaultsApplied Operations.clearReleases Operations.clearHint Operations.rollback Operations.rollbackHint Operations.active Operations.empty Operations.viewLog Operations.confirmTitle Operations.confirm Operations.lastNotification Operations.checksPassed Operations.checksFailed Operations.checkedAtDeploy Operations.passed Operations.failed
 const tr = key => <Translate content={`Operations.${key}`} />;
@@ -114,7 +115,7 @@ const OperationsPanel = ({ api, siteId, deploying, stopped, onChanged }) => {
         if (!serverDefaults || !values) {
             return;
         }
-        setEdited(operationsValues({ ...values, ...serverDefaults }));
+        setEdited(applyOperationDefaults(values, serverDefaults));
         setNotice(translate('Operations.defaultsApplied'));
     };
 
@@ -184,9 +185,7 @@ const OperationsPanel = ({ api, siteId, deploying, stopped, onChanged }) => {
                                 </FormFieldSelect>
                                 {field('notification_url', values.notification_format === 'telegram' ? 'telegramUrlHint' : null, {
                                     size: 'xl',
-                                    placeholder: values.notification_format === 'telegram'
-                                        ? 'https://api.telegram.org/bot<TOKEN>/sendMessage?chat_id=<ID>'
-                                        : 'https://example.com/runway',
+                                    placeholder: notificationPlaceholder(values.notification_format),
                                 })}
                                 <FormField>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -215,7 +214,7 @@ const OperationsPanel = ({ api, siteId, deploying, stopped, onChanged }) => {
                                 })}
                                 {options.has_notification_secret && toggle('clear_notification_secret')}
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 24px', marginTop: '12px' }}>
-                                    {EVENTS.map(event => (
+                                    {NOTIFICATION_EVENTS.map(event => (
                                         <Checkbox
                                             key={event}
                                             checked={values.notification_events.includes(event)}
@@ -251,7 +250,7 @@ const OperationsPanel = ({ api, siteId, deploying, stopped, onChanged }) => {
                             <Button intent="danger" ghost disabled={blocked} onClick={() => setConfirm({ action: 'clear-releases' })}>{tr('clearReleases')}</Button>
                         )}
                     </div>
-                    {data.notification && <Paragraph>{tr('lastNotification')}: {data.notification.time} — {data.notification.state}</Paragraph>}
+                    {data.notification && <Paragraph>{tr('lastNotification')}: {deliveryText(translate, data.notification)}</Paragraph>}
                     {report && (
                         <Section title={tr('diagnosticsTitle')}>
                             <Text intent={report.ready ? 'success' : 'danger'}>{tr(report.ready ? 'checksPassed' : 'checksFailed')}</Text>

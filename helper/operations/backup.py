@@ -48,4 +48,5 @@ def ops_import(state, pw, bundle, restore_secrets=False):
         write_json(ops_config_path(state["domain_id"]), config)
     finally:
         lock.release()
+    ops_event(state, "recovery_restored", {"environment_restored": environment is not None})
     return {"restored": True, "environment_restored": environment is not None}

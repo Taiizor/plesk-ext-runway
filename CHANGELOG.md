@@ -10,6 +10,42 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-09
+
+### Added
+
+- Webhook events `deploy_started`, `health_recovered` (first healthy check after a health-watch
+  restart or pause), `app_crashed` (systemd restarted the application after it exited, or gave up
+  after the start limit, with systemd's `Result` such as `oom-kill`; detected by the metrics timer),
+  `app_tampered` and `recovery_restored`.
+- Webhook payload formats `teams` (Adaptive Card for Microsoft Teams Workflows), `google_chat` and
+  `ntfy`; the `generic` payload adds `schema`, `title`, `severity` and `server`, and every request
+  carries `X-Runway-Delivery` (the event id, stable across retries).
+- Server-wide webhook for administrators (**Settings > Operations defaults > Server-wide webhook**,
+  `serverNotifications` in `api/settings`, `POST api/settings/test-notification`, helper command
+  `server-notifications`): the selected events of every application, sent as the unprivileged
+  `nobody` account with a write-only signing secret.
+
+### Changed
+
+- Webhook notifications are queued and delivered by a transient `runway-notify-<id>` unit instead of
+  inside start/stop requests, deployments and the health watch, so a slow endpoint no longer delays
+  them. Network errors, timeouts and HTTP 408/425/429/5xx are retried up to three attempts (5 s and
+  30 s apart, `Retry-After` honoured up to 120 s); repeated pauses and crash restarts are sent at
+  most once every ten minutes.
+- Slack, Discord and Telegram messages show a readable title ("Deployment failed", "Rollback
+  succeeded", …) and the event details as labelled lines.
+- The last notification attempt shows the event, the HTTP status or error class and the number of
+  attempts; the **Test webhook** event has the same shape as real events.
+
+### Fixed
+
+- **Fill from server defaults** in Optional operations did nothing (a `TypeError` on the already
+  converted excluded paths); it now loads the defaults into the form without touching paths or the
+  stored signing secret.
+- Slack, Discord and Telegram notifications showed the event details as a Python dictionary
+  (`{'deployment': …}`).
+
 ## [1.5.0] - 2026-12-02
 
 ### Added
@@ -555,7 +591,8 @@ Hardening from the pre-release security review (no released version was affected
   release workflow fails when the tag and `src/meta.xml` differ. CI runs customer-smoke and the
   Go runtime matrix and fails on every shell syntax error.
 
-[Unreleased]: https://github.com/Taiizor/plesk-ext-runway/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/Taiizor/plesk-ext-runway/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/Taiizor/plesk-ext-runway/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/Taiizor/plesk-ext-runway/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Taiizor/plesk-ext-runway/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Taiizor/plesk-ext-runway/compare/v1.2.0...v1.3.0

@@ -189,8 +189,12 @@ def _health_watch_locked(state, pw, watch, now_mode):
     watch.update({"checked_epoch": now, "result": "healthy" if healthy else "unhealthy",
                   "detail": detail, "code": code, "params": params})
     if healthy:
-        watch.update({"failures": 0, "paused": False})
+        # After a restart or a pause the next healthy check reports the recovery once.
+        alerting = bool(watch.get("paused") or watch.get("alerting"))
+        watch.update({"failures": 0, "paused": False, "alerting": False})
         write_json(path, watch)
+        if alerting:
+            ops_event(state, "health_recovered", {"restarts_last_hour": len(_recent_restarts(watch, now))})
         return None
     watch["failures"] = int(watch.get("failures") or 0) + 1
     if watch["failures"] < state["health_failures"]:
@@ -200,6 +204,7 @@ def _health_watch_locked(state, pw, watch, now_mode):
     watch["restarts"] = restarts
     if len(restarts) >= HEALTH_WATCH_MAX_RESTARTS:
         if not watch.get("paused"):
+            watch["alerting"] = True
             ops_event(state, "health_paused", {"restarts_last_hour": len(restarts)})
             journal_note(domain_id, "health watch: %d failed health checks in a row (last: %s), but no restart: it "
                                     "restarted the application %d times within the last hour and restarts it again once "
@@ -219,7 +224,7 @@ def _health_watch_locked(state, pw, watch, now_mode):
         systemctl("restart", "--no-block", unit, check=True)
     restarts.append(now)
     watch.update({"restarts": restarts, "restarted_epoch": now, "restart_detail": detail, "restart_code": code,
-                  "restart_params": params, "failures": 0, "paused": False, "instance": None})
+                  "restart_params": params, "failures": 0, "paused": False, "instance": None, "alerting": True})
     write_json(path, watch)
     ops_event(state, "health_restart", {"restarts_last_hour": len(restarts)})
     return "#%d: %s" % (domain_id, message)

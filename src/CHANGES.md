@@ -1,3 +1,12 @@
+# 1.6.0-1 (9 December 2026)
+
+* [+] New webhook events: deployment started, application healthy again after a health-watch restart or pause, application crashed (systemd restarted it or gave up, with its result such as oom-kill), socket tampering and recovery settings restored.
+* [+] Microsoft Teams (Workflows), Google Chat and ntfy webhook formats; the generic JSON payload adds schema, title, severity and server, and every request carries an X-Runway-Delivery id.
+* [+] Server-wide webhook for administrators in Settings > Operations defaults: the selected events of every application, sent from an unprivileged account with a write-only signing secret, with its own Test webhook.
+* [*] Webhook notifications are queued and delivered in the background with up to three attempts (Retry-After honoured), so a slow endpoint no longer delays start/stop, deployments or the health watch; repeated pauses and crash restarts are sent at most every ten minutes.
+* [*] Slack, Discord and Telegram messages show a readable title and labelled details; the last delivery shows the event, HTTP status or error and the number of attempts.
+* [-] Fixed "Fill from server defaults" in Optional operations, which did nothing, and webhook messages that showed event details as a raw dictionary.
+
 # 1.5.0-1 (2 December 2026)
 
 * [+] Per-domain reverse proxy tuning under Advanced: proxyTimeout (10–3600 seconds) and proxyBuffering (off for SSE/streaming).
