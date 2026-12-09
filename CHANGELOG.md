@@ -21,6 +21,12 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
 - Webhook payload formats `teams` (Adaptive Card for Microsoft Teams Workflows), `google_chat` and
   `ntfy`; the `generic` payload adds `schema`, `title`, `severity` and `server`, and every request
   carries `X-Runway-Delivery` (the event id, stable across retries).
+- **Update these packages and retry** on the build and isolation dependency cards: when missing
+  packages need newer versions of installed system packages (such as `libc6` for `libc6-dev` on a
+  server behind on security updates), the failed job lists them with installed and repository
+  versions (`code: dependency_upgrade_required`, `upgrades`) and the administrator can approve
+  exactly those updates (`approveUpgrades` of `api/build-deps` / `api/isolation-deps`). The APT
+  transaction guard still refuses every other change, removals and downgrades.
 - Server-wide webhook for administrators (**Settings > Operations defaults > Server-wide webhook**,
   `serverNotifications` in `api/settings`, `POST api/settings/test-notification`, helper command
   `server-notifications`): the selected events of every application, sent as the unprivileged

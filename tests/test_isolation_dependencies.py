@@ -99,7 +99,22 @@ class IsolationDependencyTests(unittest.TestCase):
                 mock.patch.object(self.h, "_isolation_build_bwrap") as build:
             self.h.job_isolation_deps(self.log)
         packages.assert_not_called()  # The existing compatible libseccomp is kept.
-        build.assert_called_once_with("apt-get", self.log)
+        build.assert_called_once_with("apt-get", self.log, ())
+
+    def test_approved_system_package_updates_reach_every_installation_step(self):
+        with mock.patch.object(self.h, "isolation_dependencies_status", side_effect=[self.status(), self.status(), self.status(True, True)]), \
+                mock.patch.object(self.h, "dependency_manager", return_value="apt-get"), \
+                mock.patch.object(self.h, "dependency_refresh"), \
+                mock.patch.object(self.h, "_isolation_repository_supported", return_value=False), \
+                mock.patch.object(self.h, "_isolation_build_bwrap") as build:
+            self.h.job_isolation_deps(self.log, ("libc6", "libc-bin"))
+        build.assert_called_once_with("apt-get", self.log, ("libc6", "libc-bin"))
+        with mock.patch.object(self.h, "dependency_install") as packages, \
+                mock.patch.object(self.h, "ensure_dir"), \
+                mock.patch.object(self.h.tempfile, "mkdtemp", side_effect=RuntimeError("stop after the packages")):
+            with self.assertRaises(RuntimeError):
+                self.h._isolation_build_bwrap("apt-get", self.log, ("libc6",))
+        self.assertEqual(("libc6",), packages.call_args.kwargs["approved"])
 
     def test_supported_distribution_updates_only_the_incompatible_bubblewrap(self):
         with mock.patch.object(self.h, "isolation_dependencies_status", side_effect=[self.status(), self.status(), self.status(True), self.status(True)]), \
@@ -109,7 +124,7 @@ class IsolationDependencyTests(unittest.TestCase):
                 mock.patch.object(self.h, "dependency_install") as packages, \
                 mock.patch.object(self.h, "_isolation_build_bwrap") as build:
             self.h.job_isolation_deps(self.log)
-        packages.assert_called_once_with("dnf", ["bubblewrap"], self.log, upgrade=("bubblewrap",))
+        packages.assert_called_once_with("dnf", ["bubblewrap"], self.log, upgrade=("bubblewrap",), approved=())
         build.assert_not_called()
 
     def test_compatible_managed_versions_are_kept_even_when_the_pinned_release_is_newer(self):
@@ -133,7 +148,7 @@ class IsolationDependencyTests(unittest.TestCase):
                 mock.patch.object(self.h, "dependency_install") as packages, \
                 mock.patch.object(self.h, "_isolation_build_bwrap") as build:
             self.h.job_isolation_deps(self.log)
-        packages.assert_called_once_with("dnf", ["libseccomp"], self.log)
+        packages.assert_called_once_with("dnf", ["libseccomp"], self.log, approved=())
         build.assert_not_called()
 
     def test_build_uses_a_pinned_bounded_download_and_private_workspace(self):

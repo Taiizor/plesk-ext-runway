@@ -5,6 +5,7 @@ import importlib.machinery
 import importlib.util
 import io
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -165,9 +166,109 @@ class DependencyTests(unittest.TestCase):
         with mock.patch.object(self.h, "dependency_versions", return_value=installed), \
                 mock.patch.object(self.h, "run", side_effect=fake_run), \
                 mock.patch.object(self.h, "stream_process") as process:
-            with self.assertRaisesRegex(self.h.HelperError, "Update system packages separately"):
+            with self.assertRaises(self.h.DependencyUpgradeRequired) as raised:
                 self.h.dependency_install("apt-get", ["libssl-dev"], self.log)
         process.assert_not_called()
+        # Nothing changes without approval; the error lists exactly what an approval would update.
+        self.assertEqual("dependency_upgrade_required", raised.exception.code)
+        self.assertEqual([{"name": "libssl3t64", "from": "3.0.13-0ubuntu3.10", "to": "3.0.13-0ubuntu3.17"}],
+                         raised.exception.upgrades)
+        self.assertIn("update system packages separately", str(raised.exception))
+
+    @staticmethod
+    def planner(plan, after=None):
+        """run() for dependency_install: the simulated plan, and dpkg --compare-versions."""
+        def fake_run(cmd, check=False, timeout=120, env=None):
+            if cmd[:2] == ["dpkg", "--compare-versions"]:
+                return SimpleNamespace(returncode=0 if cmd[2] > cmd[4] else 1, stdout="")
+            if cmd[:2] == ["apt-cache", "madison"]:
+                return SimpleNamespace(returncode=0, stdout="")
+            return SimpleNamespace(returncode=0, stdout=plan)
+        return fake_run
+
+    def test_only_strict_upgrades_without_removals_can_be_approved(self):
+        installed = {"libc6:amd64": "1", "libc-bin": "1"}
+        plans = {
+            "Inst libc6 [1] (2 repo [amd64])\nInst libc-bin [1] (2 repo [amd64])\nInst libc6-dev (2 repo [amd64])\n":
+                [{"name": "libc6", "from": "1", "to": "2"}, {"name": "libc-bin", "from": "1", "to": "2"}],
+            "Inst libc6 [2] (1 repo [amd64])\n": None,
+            "Inst libc6 [1] (1 repo [amd64])\n": None,
+            "Inst libc6 [1] (2 repo [amd64])\nRemv unrelated [1]\n": None,
+        }
+        for plan, upgrades in plans.items():
+            with self.subTest(plan=plan), \
+                    mock.patch.object(self.h, "dependency_versions", return_value=dict(installed)), \
+                    mock.patch.object(self.h, "run", side_effect=self.planner(plan)), \
+                    mock.patch.object(self.h, "stream_process") as process:
+                with self.assertRaises(self.h.HelperError) as raised:
+                    self.h.dependency_install("apt-get", ["libc6-dev"], self.log)
+                process.assert_not_called()
+                self.assertEqual(upgrades, getattr(raised.exception, "upgrades", None))
+                if upgrades is None:
+                    self.assertIn("Update system packages separately", str(raised.exception))
+
+    def test_approved_updates_install_with_a_guard_that_allows_exactly_them(self):
+        plan = "Inst libc6 [1] (2 repo [amd64])\nInst libc-bin [1] (2 repo [amd64])\nInst libc6-dev (2 repo [amd64])\n"
+        installed = {"libc6:amd64": "1", "libc-bin": "1"}
+        observed = {}
+
+        def process(command, log, timeout, env):
+            guard = Path(next(arg.split("=", 1)[1] for arg in command if arg.startswith("DPkg::Pre-Install-Pkgs::=")))
+            observed["guard"] = guard.read_text()
+            observed["command"] = command
+            return 0
+
+        with mock.patch.object(self.h, "dependency_versions", side_effect=[installed, dict(installed, **{"libc6-dev": "2"})]), \
+                mock.patch.object(self.h, "run", side_effect=self.planner(plan)), \
+                mock.patch.object(self.h, "stream_process", side_effect=process):
+            self.h.dependency_install("apt-get", ["libc6-dev"], self.log, approved=("libc6", "libc-bin"))
+        self.assertIn('allowed = ["libc6", "libc-bin"]', observed["guard"])
+        self.assertIn("--no-upgrade", observed["command"])
+        self.assertIn("--no-remove", observed["command"])
+        self.assertEqual("libc6-dev", observed["command"][-1])
+        lines = [call.args[0] for call in self.log.line.call_args_list]
+        self.assertIn("Updating installed libc6 1 to 2 (approved by the administrator)", lines)
+        # An approval covers only the packages it names: anything else needs a new one.
+        with mock.patch.object(self.h, "dependency_versions", return_value=installed), \
+                mock.patch.object(self.h, "run", side_effect=self.planner(plan)), \
+                mock.patch.object(self.h, "stream_process") as never:
+            with self.assertRaises(self.h.DependencyUpgradeRequired) as raised:
+                self.h.dependency_install("apt-get", ["libc6-dev"], self.log, approved=("libc6",))
+        never.assert_not_called()
+        self.assertEqual(["libc6", "libc-bin"], [item["name"] for item in raised.exception.upgrades])
+
+    def test_transaction_guard_allows_only_upgrades_of_allowed_packages(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        guard = Path(directory.name, "guard")
+        guard.write_text(self.h.dependency_apt_guard(["libc6"]))
+        header = "VERSION 2\nAPT::Architecture=amd64\n\n"
+        cases = {
+            "libc6 1 < 2 /var/cache/apt/archives/libc6.deb\n": 0,
+            "libc6:amd64 1 < 2 /var/cache/apt/archives/libc6.deb\n": 0,
+            "libc6-dev - < 2 /var/cache/apt/archives/libc6-dev.deb\n": 0,
+            "libc6 1 = 1 **CONFIGURE**\n": 0,
+            "libc-bin 1 < 2 /var/cache/apt/archives/libc-bin.deb\n": 1,
+            "libc6 2 > 1 /var/cache/apt/archives/libc6.deb\n": 1,
+            "libc6 1 > - **REMOVE**\n": 1,
+        }
+        for line, code in cases.items():
+            with self.subTest(line=line):
+                proc = subprocess.run([sys.executable, "-I", str(guard)], input=header + line,
+                                      universal_newlines=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.assertEqual(code, proc.returncode, proc.stderr)
+
+    def test_approved_package_names_are_validated_and_reach_the_job(self):
+        self.assertEqual((), self.h.v_dependency_upgrades(None))
+        self.assertEqual(("libc6", "libc-bin"), self.h.v_dependency_upgrades(["libc6", "libc-bin", "libc6"]))
+        for value in ("libc6", ["../etc"], ["libc6;rm"], ["-o"], [1], ["x"] * 65):
+            with self.subTest(value=value), self.assertRaises(self.h.HelperError):
+                self.h.v_dependency_upgrades(value)
+        with mock.patch.object(self.h, "start_admin_job", return_value={"job": "admin"}) as start:
+            self.h.cmd_build_deps_install({"approve_upgrades": ["libc6"]})
+            self.h.cmd_isolation_deps_install({})
+        self.assertEqual([mock.call("build-deps", {"approve_upgrades": ["libc6"]}), mock.call("isolation-deps", {})],
+                         start.call_args_list)
 
     def test_apt_hook_rechecks_the_real_transaction_and_allows_only_explicit_incompatibilities(self):
         actions = (("new - < 1 /cache/new.deb", None),

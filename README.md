@@ -416,9 +416,12 @@ The card shows the compatible bubblewrap version and libseccomp status. The admi
 background job installs missing system packages with apt/dnf. Compatible installed versions
 are kept even when newer releases exist, including an older compatible managed bubblewrap.
 Only an incompatible bubblewrap is replaced. The build dependencies card follows the same
-missing-only policy and checks development packages as well as executables. Package plans
-that require changing other installed packages fail with instructions to update the system
-separately; missing headers are never silently skipped. If the repository offers
+missing-only policy and checks development packages as well as executables. A package plan
+that needs newer versions of installed packages (for example `libc6` for `libc6-dev` on a
+server whose security updates lag behind the archive) stops and lists them with their installed
+and repository versions; the card then offers **Update these packages and retry**, which updates
+exactly those packages and nothing else. Plans that would remove or downgrade a package always
+fail with instructions to update the system separately; missing headers are never silently skipped. If the repository offers
 an older bubblewrap, it downloads the pinned official source release, verifies its SHA-256,
 installs the compiler prerequisites and builds a private copy in `/opt/runway/bin/bwrap`.
 Fallback builds keep the distribution executable; installation preserves application policies. Kernel/LSM/container

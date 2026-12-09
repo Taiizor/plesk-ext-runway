@@ -53,9 +53,36 @@ def dependency_refresh(manager, log):
             raise HelperError("apt-get update failed")
 
 
+DEPENDENCY_UPGRADE_LIMIT = 64
+RE_DEPENDENCY_PACKAGE = re.compile(r"^[a-z0-9][a-z0-9+.-]{0,127}$")
+
+
+class DependencyUpgradeRequired(HelperError):
+    """Missing packages need newer versions of installed ones. The administrator can approve
+    exactly these updates (`upgrades`: name, installed and repository version) and retry."""
+
+    def __init__(self, upgrades):
+        HelperError.__init__(self, "Installing dependencies needs newer versions of installed system packages (%s). "
+                             "Allow these updates in the panel, or update system packages separately, then retry."
+                             % ", ".join("%s %s -> %s" % (item["name"], item["from"], item["to"]) for item in upgrades),
+                             code="dependency_upgrade_required")
+        self.upgrades = upgrades
+
+
+def v_dependency_upgrades(value):
+    """Package names the administrator approved for an update (`approve_upgrades`)."""
+    if value is None:
+        return ()
+    if not isinstance(value, list) or len(value) > DEPENDENCY_UPGRADE_LIMIT \
+            or any(not isinstance(name, str) or not RE_DEPENDENCY_PACKAGE.match(name) for name in value):
+        raise HelperError("Invalid list of approved package updates")
+    return tuple(dict.fromkeys(value))
+
+
 def dependency_apt_guard(upgrade):
     # APT runs this protocol-2 hook under its package locks, before unpacking anything.
     # The earlier simulation gives a readable error; this also catches changes since that plan.
+    # An allowed (requested or approved) package may only move to a newer version.
     return """#!/usr/bin/python3 -I
 # Copyright 2026 Taiizor. Licensed under the MIT License.
 import sys
@@ -70,7 +97,9 @@ for line in sys.stdin:
     if len(fields) != 5:
         sys.exit('Invalid APT dependency transaction')
     name, old, direction, new, action = fields
-    if action == '**REMOVE**' or (old != '-' and name not in allowed and action != '**CONFIGURE**'):
+    if action == '**REMOVE**':
+        sys.exit('Keeping installed package ' + name + '; update system packages separately, then retry')
+    if old != '-' and action != '**CONFIGURE**' and (name.split(':', 1)[0] not in allowed or direction != '<'):
         sys.exit('Keeping installed package ' + name + '; update system packages separately, then retry')
 """ % json.dumps(list(upgrade))
 
@@ -88,6 +117,36 @@ def _apt_plan_conflict(stdout, installed, upgrade):
                                     and name.split(":", 1)[0] not in upgrade):
             return operation, name
     return None
+
+
+def _apt_newer(new, old):
+    proc = run(["dpkg", "--compare-versions", new, "gt", old], timeout=30)
+    return getattr(proc, "returncode", 1) == 0
+
+
+def _apt_plan_upgrades(stdout, installed, upgrade):
+    """Installed packages that the plan moves to a newer repository version, or None when it
+    also removes, downgrades or reinstalls something (which can never be approved)."""
+    changes = []
+    for line in (stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        operation, name = parts[:2]
+        base = name.split(":", 1)[0]
+        if operation == "Remv":
+            return None
+        if operation != "Inst" or not dependency_version(installed, name) or base in upgrade:
+            continue
+        if len(parts) < 4 or not parts[2].startswith("[") or not parts[3].startswith("("):
+            return None
+        old, new = parts[2].strip("[]"), parts[3].lstrip("(")
+        if not RE_DEPENDENCY_PACKAGE.match(base) or not RE_APT_VERSION.match(old) \
+                or not RE_APT_VERSION.match(new) or not _apt_newer(new, old):
+            return None
+        if not any(item["name"] == base for item in changes):
+            changes.append({"name": base, "from": old, "to": new})
+    return changes[:DEPENDENCY_UPGRADE_LIMIT] or None
 
 
 def _apt_plan_version(stdout, package):
@@ -169,8 +228,10 @@ def _apt_resolve_compatible_targets(command, wanted, installed, upgrade, conflic
     return resolved
 
 
-def dependency_install(manager, packages, log, upgrade=()):
-    """Keep compatible installed packages, including transitive dependencies."""
+def dependency_install(manager, packages, log, upgrade=(), approved=()):
+    """Keep compatible installed packages, including transitive dependencies. `approved`: installed
+    packages the administrator allowed to move to a newer repository version for this install."""
+    allowed = tuple(dict.fromkeys(tuple(upgrade) + tuple(approved)))
     installed = dependency_versions(manager)
     wanted = []
     for package in packages:
@@ -191,19 +252,26 @@ def dependency_install(manager, packages, log, upgrade=()):
             command.append("--no-upgrade")
         targets = list(wanted)
         plan = run(command + ["--simulate"] + targets, check=True, timeout=120, env=env)
-        conflict = _apt_plan_conflict(plan.stdout, installed, upgrade)
+        conflict = _apt_plan_conflict(plan.stdout, installed, allowed)
         if conflict:
-            resolved = _apt_resolve_compatible_targets(command, wanted, installed, upgrade, conflict, env, log)
+            resolved = _apt_resolve_compatible_targets(command, wanted, installed, allowed, conflict, env, log)
             if not resolved:
+                required = _apt_plan_upgrades(plan.stdout, installed, upgrade)
+                if required:
+                    raise DependencyUpgradeRequired(required)
                 raise HelperError("Installing dependencies would change installed package %s. "
                                   "Update system packages separately, then retry." % conflict[1])
             targets = resolved
+        elif approved:
+            for item in _apt_plan_upgrades(plan.stdout, installed, upgrade) or []:
+                log.line("Updating installed %s %s to %s (approved by the administrator)"
+                         % (item["name"], item["from"], item["to"]))
         # Use the toolchain directory: hosting servers commonly mount /tmp with noexec.
         ensure_dir(BIN_DIR, 0o755)
         with tempfile.TemporaryDirectory(prefix=".dependencies-", dir=BIN_DIR) as directory:
             guard = directory + "/check-transaction"
             with open(guard, "x", encoding="utf-8") as output:
-                output.write(dependency_apt_guard(upgrade))
+                output.write(dependency_apt_guard(allowed))
             os.chmod(guard, 0o700)
             command += ["-o", "DPkg::Pre-Install-Pkgs::=" + guard,
                         "-o", "DPkg::Tools::Options::%s::Version=2" % guard,
@@ -213,7 +281,7 @@ def dependency_install(manager, packages, log, upgrade=()):
         command = [manager, "install", "-y", "--setopt=install_weak_deps=False", "--setopt=obsoletes=False"]
         # Exclusions filter available packages, so installed dependencies still satisfy requirements.
         # Do not use strict=0: missing development headers must fail, rather than report success.
-        command += ["--exclude=" + name for name in sorted(installed) if name not in upgrade]
+        command += ["--exclude=" + name for name in sorted(installed) if name not in allowed]
         code = stream_process(command + wanted, log, 1800, env)
     if code:
         raise HelperError("Dependency installation failed (exit %d). "

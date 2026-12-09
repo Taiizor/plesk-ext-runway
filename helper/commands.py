@@ -116,7 +116,8 @@ def start_admin_job(action, args, title=None, title_key=None, title_params=None)
         write_json(request_path, {"action": action, "args": args})
         remove_quietly(status_path)
         job_set_status("admin", state="queued", title=title, title_key=title_key, title_params=title_params,
-                       queued_at=now_iso(), queued_epoch=time.time(), started_at=None, finished_at=None, message=None)
+                       queued_at=now_iso(), queued_epoch=time.time(), started_at=None, finished_at=None, message=None,
+                       code=None, upgrades=None)
         run(["systemctl", "reset-failed", UNIT_ADMIN_JOB], timeout=30)
         cmd = ["systemd-run", "--unit=" + UNIT_ADMIN_JOB[:-len(".service")], "--collect", "--quiet",
                "--description=Runway: " + title,
@@ -204,12 +205,14 @@ def rerender_runtime_apps(runtime, log=None):
     return count
 
 
-def cmd_build_deps_install(_payload):
-    return start_admin_job("build-deps", {})
+def cmd_build_deps_install(payload):
+    approved = v_dependency_upgrades((payload or {}).get("approve_upgrades"))
+    return start_admin_job("build-deps", {"approve_upgrades": list(approved)} if approved else {})
 
 
-def cmd_isolation_deps_install(_payload):
-    return start_admin_job("isolation-deps", {})
+def cmd_isolation_deps_install(payload):
+    approved = v_dependency_upgrades((payload or {}).get("approve_upgrades"))
+    return start_admin_job("isolation-deps", {"approve_upgrades": list(approved)} if approved else {})
 
 
 def cmd_job_status(payload):
@@ -241,9 +244,9 @@ def internal_admin_job():
                 rt.update(version, log)
             rerender_runtime_apps(rt.key, log)
         elif action == "build-deps":
-            job_build_deps(log)
+            job_build_deps(log, v_dependency_upgrades(args.get("approve_upgrades")))
         elif action == "isolation-deps":
-            job_isolation_deps(log)
+            job_isolation_deps(log, v_dependency_upgrades(args.get("approve_upgrades")))
         elif action == "self-update":
             job_self_update(args, log)
         else:
@@ -252,6 +255,8 @@ def internal_admin_job():
         job_set_status("admin", state="succeeded", finished_at=now_iso(), exit_code=0, message=None)
     except Exception as exc:  # noqa: BLE001
         log.line("ERROR: %s" % exc)
-        job_set_status("admin", state="failed", finished_at=now_iso(), exit_code=1, message=str(exc))
+        # code/upgrades: the panel offers to approve the listed system package updates and retry.
+        job_set_status("admin", state="failed", finished_at=now_iso(), exit_code=1, message=str(exc),
+                       code=getattr(exc, "code", None), upgrades=getattr(exc, "upgrades", None))
     finally:
         log.close()

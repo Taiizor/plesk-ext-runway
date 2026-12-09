@@ -299,27 +299,53 @@ class ApiController extends pm_Controller_Action
     }
 
     /**
-     * POST api/build-deps: installs compilers and headers with the system package manager.
+     * POST api/build-deps {approveUpgrades?}: installs compilers and headers with the system
+     * package manager. approveUpgrades: installed system packages the administrator allows to be
+     * updated (after a job failed with code dependency_upgrade_required and listed them).
      */
     public function buildDepsAction()
     {
         $this->respond(function () {
             Modules_Runway_Access::requireAdmin();
             $this->requirePost();
-            $result = Modules_Runway_Helper::call('build-deps-install');
+            $result = Modules_Runway_Helper::call('build-deps-install', $this->dependencyApproval());
             return ['job' => $result['job'], 'message' => pm_Locale::lmsg('messageJobStarted')];
         });
     }
 
-    /** POST api/isolation-deps: install the optional isolation backend as an administrator job. */
+    /** POST api/isolation-deps {approveUpgrades?}: install the optional isolation backend as an administrator job. */
     public function isolationDepsAction()
     {
         $this->respond(function () {
             Modules_Runway_Access::requireAdmin();
             $this->requirePost();
-            $result = Modules_Runway_Helper::call('isolation-deps-install');
+            $result = Modules_Runway_Helper::call('isolation-deps-install', $this->dependencyApproval());
             return ['job' => $result['job'], 'message' => pm_Locale::lmsg('messageJobStarted')];
         });
+    }
+
+    /**
+     * Helper payload of a dependency installation: the approved package names, if any (the
+     * helper validates them again and allows nothing else to change).
+     *
+     * @return array
+     */
+    private function dependencyApproval()
+    {
+        $body = $this->body();
+        if (!isset($body['approveUpgrades'])) {
+            return [];
+        }
+        $names = $body['approveUpgrades'];
+        if (!is_array($names) || count($names) > 64) {
+            throw new Modules_Runway_ValidationException(['approveUpgrades' => [pm_Locale::lmsg('errorInvalidValue')]]);
+        }
+        foreach ($names as $name) {
+            if (!is_string($name) || !preg_match('/^[a-z0-9][a-z0-9+.-]{0,127}$/', $name)) {
+                throw new Modules_Runway_ValidationException(['approveUpgrades' => [pm_Locale::lmsg('errorInvalidValue')]]);
+            }
+        }
+        return $names ? ['approve_upgrades' => array_values(array_unique($names))] : [];
     }
 
     /**

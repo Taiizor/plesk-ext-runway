@@ -69,10 +69,10 @@ def _isolation_publish_binary(source):
         remove_quietly(temporary)
 
 
-def _isolation_build_bwrap(manager, log):
+def _isolation_build_bwrap(manager, log, approved=()):
     packages = (["build-essential", "pkg-config", "meson", "ninja-build", "libcap-dev"] if manager == "apt-get"
                 else ["gcc", "make", "pkgconf-pkg-config", "meson", "ninja-build", "libcap-devel"])
-    dependency_install(manager, packages, log)
+    dependency_install(manager, packages, log, approved=approved)
     ensure_dir(BASE_DIR)
     work = tempfile.mkdtemp(prefix=".isolation-install-", dir=BASE_DIR)
     try:
@@ -99,7 +99,7 @@ def _isolation_build_bwrap(manager, log):
         shutil.rmtree(work, ignore_errors=True)
 
 
-def job_isolation_deps(log):
+def job_isolation_deps(log, approved=()):
     current = isolation_dependencies_status()
     if current["available"]:
         log.line("Compatible bubblewrap %s and libseccomp are already installed; keeping installed versions" % current["version"])
@@ -107,14 +107,14 @@ def job_isolation_deps(log):
     manager = dependency_manager()
     dependency_refresh(manager, log)
     if not current["libseccomp"]:
-        dependency_install(manager, ["libseccomp2" if manager == "apt-get" else "libseccomp"], log)
+        dependency_install(manager, ["libseccomp2" if manager == "apt-get" else "libseccomp"], log, approved=approved)
     current = isolation_dependencies_status()
     if not current["bubblewrap"] and _isolation_repository_supported(manager):
-        dependency_install(manager, ["bubblewrap"], log, upgrade=("bubblewrap",))
+        dependency_install(manager, ["bubblewrap"], log, upgrade=("bubblewrap",), approved=approved)
         current = isolation_dependencies_status()
     if not current["bubblewrap"]:
         log.line("The system package does not provide the required version; using Runway's managed executable")
-        _isolation_build_bwrap(manager, log)
+        _isolation_build_bwrap(manager, log, approved)
     final = isolation_dependencies_status()
     if not final["available"]:
         raise HelperError(final["reason"] or "Isolation dependencies are not available after installation")

@@ -7,7 +7,7 @@ import {
     Toolbar, ToolbarExpander, Translate, withStatusMessages, useTranslate,
 } from '@plesk/plesk-ext-sdk';
 import { helperText, isObject, isolate, jobTitle, runtimeName } from './lib/format';
-import { runtimeDomains } from './lib/toolchains';
+import { dependencyUpgradeRequest, runtimeDomains } from './lib/toolchains';
 import { isBusy, POLL_BUSY_MS, POLL_IDLE_MS, useApi, useApiData, useLatest, usePolling } from './lib/hooks';
 import ConfirmDialog from './components/ConfirmDialog';
 import ErrorAlert from './components/ErrorAlert';
@@ -211,13 +211,14 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
 
     const install = (runtime, version) => startJob(api.post('toolchain', { runtime, op: 'install', version }), `install-${runtime}`);
     const update = (runtime, version) => startJob(api.post('toolchain', { runtime, op: 'update', version }), `update-${runtime}-${version}`);
-    const installBuildDeps = () => {
+    // approve: installed system packages the administrator allows to be updated for this install.
+    const installBuildDeps = (approve = null) => {
         setConfirm(null);
-        startJob(api.post('build-deps', {}), 'build-deps');
+        startJob(api.post('build-deps', approve ? { approveUpgrades: approve } : {}), 'build-deps');
     };
-    const installIsolationDeps = () => {
+    const installIsolationDeps = (approve = null) => {
         setConfirm(null);
-        startJob(api.post('isolation-deps', {}), 'isolation-deps');
+        startJob(api.post('isolation-deps', approve ? { approveUpgrades: approve } : {}), 'isolation-deps');
     };
     const remove = (runtime, version) => {
         poke();
@@ -238,6 +239,23 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
         return <ErrorAlert error={toolchains.error || context.error} />;
     }
 
+    const upgradeRequest = jobBusy ? null : dependencyUpgradeRequest(job);
+    const upgradeList = request => (
+        <ul style={{ margin: '6px 0 10px', paddingInlineStart: '20px' }}>
+            {request.upgrades.map(item => (
+                <li key={item.name}><Mono>{`${item.name} ${item.from || ''} → ${item.to || ''}`}</Mono></li>
+            ))}
+        </ul>
+    );
+    const upgradeNotice = action => (upgradeRequest && upgradeRequest.action === action ? (
+        <Alert intent="warning">
+            <Paragraph><Translate content="Toolchains.upgradeRequired" /></Paragraph>
+            {upgradeList(upgradeRequest)}
+            <Button intent="primary" onClick={() => setConfirm({ type: 'approve-upgrades', request: upgradeRequest })}>
+                <Translate content="Toolchains.approveUpgrades" />
+            </Button>
+        </Alert>
+    ) : null);
     const buildDeps = isObject(data.buildDeps) ? data.buildDeps : {};
     const missingDeps = Object.keys(buildDeps).filter(tool => !buildDeps[tool]);
     const isolationDeps = isObject(data.isolationDeps) ? data.isolationDeps : {};
@@ -502,6 +520,7 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
                 >
                     <Translate content="Toolchains.installBuildDeps" />
                 </Button>
+                {upgradeNotice('build-deps')}
             </Panel>
 
             <Panel title={<Translate content="Toolchains.isolationDeps" />}>
@@ -524,6 +543,7 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
                     onClick={() => setConfirm({ type: 'isolation-deps' })}>
                     <Translate content="Toolchains.installIsolationDeps" />
                 </Button>
+                {upgradeNotice('isolation-deps')}
             </Panel>
 
             <ConfirmDialog
@@ -551,7 +571,7 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
                 isOpen={Boolean(confirm && confirm.type === 'build-deps')}
                 title={<Translate content="Toolchains.installBuildDeps" />}
                 confirmText={<Translate content="Toolchains.installBuildDepsConfirm" />}
-                onConfirm={installBuildDeps}
+                onConfirm={() => installBuildDeps()}
                 onClose={() => setConfirm(null)}
             >
                 <Paragraph><Translate content="Toolchains.confirmBuildDeps" /></Paragraph>
@@ -561,9 +581,20 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
                 isOpen={Boolean(confirm && confirm.type === 'isolation-deps')}
                 title={<Translate content="Toolchains.installIsolationDeps" />}
                 confirmText={<Translate content="Toolchains.installBuildDepsConfirm" />}
-                onConfirm={installIsolationDeps}
+                onConfirm={() => installIsolationDeps()}
                 onClose={() => setConfirm(null)}>
                 <Paragraph><Translate content="Toolchains.confirmIsolationDeps" /></Paragraph>
+            </ConfirmDialog>
+
+            <ConfirmDialog
+                isOpen={Boolean(confirm && confirm.type === 'approve-upgrades')}
+                title={<Translate content="Toolchains.approveUpgrades" />}
+                confirmText={<Translate content="Toolchains.approveUpgrades" />}
+                onConfirm={() => (confirm.request.action === 'build-deps'
+                    ? installBuildDeps(confirm.request.names) : installIsolationDeps(confirm.request.names))}
+                onClose={() => setConfirm(null)}>
+                <Paragraph><Translate content="Toolchains.confirmApproveUpgrades" /></Paragraph>
+                {confirm && confirm.type === 'approve-upgrades' && upgradeList(confirm.request)}
             </ConfirmDialog>
         </div>
     );

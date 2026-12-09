@@ -146,13 +146,16 @@ def job_update_rust(toolchain, log):
     chmod_public(RUST_ROOT_DIR)
 
 
-def job_build_deps(log):
+def job_build_deps(log, approved=()):
     manager = dependency_manager()
     packages = BUILD_PACKAGES[manager]
     installed = dependency_versions(manager)
     if any(not dependency_version(installed, package) for package in packages):
         dependency_refresh(manager, log)
-    dependency_install(manager, packages, log)
+    if approved:
+        dependency_install(manager, packages, log, approved=approved)
+    else:
+        dependency_install(manager, packages, log)
     missing = [name for name, available in build_deps_status().items() if not available]
     if missing:
         raise HelperError("Build dependencies are unavailable: %s. Repair the installed packages separately, then retry."
