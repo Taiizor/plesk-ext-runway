@@ -489,6 +489,40 @@ sleep 5
 pid2=$(systemctl show -p MainPID --value runway-app-$ID)
 [ "$pid1" != "$pid2" ] && [ "$pid2" != "0" ] && ok "restart trigger" || bad "restart trigger ($pid1 -> $pid2)"
 
+echo "== additional processes (docs/DESIGN.md section 7, additional processes)"
+PROC=runway-app-$ID-proc-tick
+WORKERS='"workers": [{"name": "tick", "command": "while true; do echo tick-$RUNWAY_PROCESS; sleep 2; done", "enabled": true}]'
+unit_sum=$(md5sum < /etc/systemd/system/runway-app-$ID.service)
+env_sum=$(md5sum < /etc/runway/env/$ID.env)
+expect_reject "an invalid process name" '"workers": [{"name": "Tick", "command": "x"}]'
+expect_reject "two processes with the same name" '"workers": [{"name": "a", "command": "x"}, {"name": "a", "command": "y"}]'
+expect_reject "a process command with a line break" '"workers": [{"name": "a", "command": "x\nExecStartPre=+/bin/sh"}]'
+call app-apply "{$(base), $WORKERS}" >/dev/null
+sleep 3
+[ "$(systemctl is-active $PROC)" = "active" ] && [ "$(systemctl is-enabled $PROC)" = "enabled" ] && [ "$(ps -o user= -p "$(systemctl show -p MainPID --value $PROC)")" = "$USER_NAME" ] && ok "a process runs as the subscription user" || bad "process: $(systemctl is-active $PROC) $(systemctl is-enabled $PROC)"
+[ "$(md5sum < /etc/systemd/system/runway-app-$ID.service)" = "$unit_sum" ] && [ "$(md5sum < /etc/runway/env/$ID.env)" = "$env_sum" ] && ok "the application's unit and environment file do not change with processes" || bad "the app unit or env file changed"
+grep -q '^RUNWAY_PROCESS="tick"$' /etc/runway/env/$ID-proc-tick.env && ! grep -q 'echo tick' /etc/systemd/system/$PROC.service && grep -q '^SocketBindDeny=any$' /etc/systemd/system/$PROC.service && ! grep -qE '^Exec[A-Za-z]*=[-@:]*[+!]' /etc/systemd/system/$PROC.service && ok "process unit: no command text, no listener, no root line" || bad "process unit: $(cat /etc/systemd/system/$PROC.service)"
+[ "$(call app-status "{\"domain_id\": $ID}" | jexpr "[(p['name'], p['active_state']) for p in d['processes']]")" = "[('tick', 'active')]" ] && ok "app-status reports the process" || bad "app-status processes: $(call app-status "{\"domain_id\": $ID}" | jexpr "d.get('processes')")"
+call app-logs "{\"domain_id\": $ID, \"kind\": \"app\", \"lines\": 200}" | field "['log']" | grep -q "runway-app-$ID-proc-tick.*tick-tick" && ok "the application log includes the process" || bad "process output missing from app-logs"
+ppid1=$(systemctl show -p MainPID --value $PROC)
+call app-action "{\"domain_id\": $ID, \"action\": \"restart\"}" >/dev/null
+sleep 2
+ppid2=$(systemctl show -p MainPID --value $PROC)
+[ "$ppid1" != "$ppid2" ] && [ "$ppid2" != "0" ] && ok "Restart restarts the process" || bad "restart: $ppid1 -> $ppid2"
+call app-action "{\"domain_id\": $ID, \"action\": \"stop\"}" >/dev/null
+[ "$(systemctl is-active $PROC)" != "active" ] && [ "$(systemctl is-enabled $PROC)" = "disabled" ] && ok "Stop stops and disables the process" || bad "stop: $(systemctl is-active $PROC) $(systemctl is-enabled $PROC)"
+call app-action "{\"domain_id\": $ID, \"action\": \"start\"}" >/dev/null
+sleep 2
+[ "$(systemctl is-active $PROC)" = "active" ] && [ "$(systemctl is-enabled $PROC)" = "enabled" ] && ok "Start starts the process again" || bad "start: $(systemctl is-active $PROC)"
+ppid1=$(systemctl show -p MainPID --value $PROC)
+call app-deploy "{\"domain_id\": $ID, \"build\": false}" >/dev/null
+[ "$(wait_job deploy-$ID)" = "succeeded" ] && grep -q 'Restarted the additional processes: tick' /var/lib/runway/jobs/deploy-$ID.log && [ "$(systemctl show -p MainPID --value $PROC)" != "$ppid1" ] && ok "a deployment restarts the process" || bad "deploy: $(tail -3 /var/lib/runway/jobs/deploy-$ID.log)"
+call app-apply "{$(base), \"workers\": [{\"name\": \"tick\", \"command\": \"sleep 600\", \"enabled\": false}]}" >/dev/null
+[ ! -e /etc/systemd/system/$PROC.service ] && [ ! -e /etc/runway/env/$ID-proc-tick.env ] && [ "$(systemctl is-active $PROC)" != "active" ] && ok "a disabled process is stopped and its unit removed" || bad "disabled process: $(systemctl is-active $PROC)"
+call app-apply "{$(base), $WORKERS}" >/dev/null
+call app-apply "{$(base)}" >/dev/null
+[ ! -e /etc/systemd/system/$PROC.service ] && [ "$(systemctl is-active $PROC)" != "active" ] && [ "$(systemctl is-active runway-app-$ID)" = "active" ] && ok "a removed process is stopped and its unit removed" || bad "removed process: $(systemctl is-active $PROC)"
+
 echo "== hijack detection (TCP)"
 systemctl stop runway-app-$ID
 runuser -u nobody -- python3 -c "import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', $PORT)); s.listen(); time.sleep(20)" &

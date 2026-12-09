@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk はドキュメントルートを変更しませんでした: %%details%%',
     'errorTaskCmd' => 'コマンドは制御文字を含まない1行で指定してください（最大1000文字）。',
     'errorTaskTimeout' => 'コマンドのタイムアウトは5〜300秒で指定してください。',
+    'errorScheduleCount' => 'アプリケーションごとのスケジュールされたタスクは最大 %%max%% 件です。',
+    'errorScheduleName' => '名前は制御文字を含まない 1～%%max%% 文字にしてください。',
+    'errorScheduleExpression' => '有効な systemd カレンダー式を入力してください（例: hourly、*-*-* 03:30）。',
+    'errorScheduleInterval' => 'スケジュールは 1 分に 1 回を超えて実行できません。',
+    'errorScheduleTimeout' => 'タイムアウトは %%min%%～%%max%% 秒にしてください。',
+    'errorWorkersCount' => 'アプリケーションごとの追加プロセスは最大 %%max%% 個です。',
+    'errorWorkerName' => '名前は英小文字で始め、英小文字、数字、ハイフンのみを使用してください（最大 %%max%% 文字）。',
+    'errorWorkerNameDuplicate' => 'この名前は別のプロセスで使われています。',
+    'errorWorkerCmd' => 'プロセスのコマンドを入力してください: 制御文字を含まない 1 行（最大 %%max%% 文字）。',
     'errorProxyTimeout' => 'プロキシタイムアウトは0または%%min%%〜%%max%%の整数（秒）で指定してください。',
 
     // Field names used in error messages

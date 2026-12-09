@@ -130,6 +130,11 @@ def cmd_reapply_all(_payload):
             try:
                 state, pw = load_app_state(state["domain_id"])
                 state, pw = reapply_app_locked(state, pw)
+                # Scheduled tasks: timers of enabled tasks enabled and active, others removed.
+                try:
+                    schedule_sync_units(state)
+                except Exception as exc:  # noqa: BLE001 - the application itself was re-rendered
+                    errors.append("#%s: scheduled tasks: %s" % (domain_id, exc))
             finally:
                 lock.release()
             if state["listen"] == "unix":
@@ -140,6 +145,12 @@ def cmd_reapply_all(_payload):
             errors.append("#%s: %s" % (domain_id, exc))
             if isinstance(domain_id, int):
                 _strip_app_units(domain_id, errors)
+    try:
+        orphans = schedule_remove_orphans()
+        if orphans:
+            errors.append("removed the scheduled tasks of removed applications: %s" % ", ".join("#%d" % item for item in orphans))
+    except Exception as exc:  # noqa: BLE001 - reapply-all reports per item
+        errors.append("scheduled tasks: %s" % exc)
     systemctl("daemon-reload")
     sync_health_units()
     sync_metrics_units()
@@ -193,12 +204,14 @@ def cmd_uninstall(payload):
     return {"removed_apps": removed, "errors": errors}
 
 
-RE_APP_UNIT_FILE = re.compile(r"^runway-(?:app-\d+(?:-[ab])?\.service|deploy-\d+\.(?:service|path)|public-files-\d+\.(?:service|timer))$")
+RE_APP_UNIT_FILE = re.compile(r"^runway-(?:app-\d+(?:-[ab])?\.service|deploy-\d+\.(?:service|path)|public-files-\d+\.(?:service|timer)"
+                              r"|task-\d+-\d+\.(?:service|timer)|app-\d+-proc-[a-z][a-z0-9-]{0,29}\.service)$")
 
 
 def remove_leftover_app_units():
     """Uninstall: stops and deletes every per-application unit file of Runway that is still in
-    UNIT_DIR, and the pending re-renders. Returns the names of the removed files."""
+    UNIT_DIR (scheduled tasks and additional processes included), and the pending re-renders.
+    Returns the names of the removed files."""
     names = sorted(name for name in _listdir(UNIT_DIR) if RE_APP_UNIT_FILE.match(name))
     systemctl("stop", "runway-rerender-*.timer", "runway-rerender-*.service",
               "runway-redeploy-*.timer", "runway-redeploy-*.service", "runway-notify-*.service", timeout=60)

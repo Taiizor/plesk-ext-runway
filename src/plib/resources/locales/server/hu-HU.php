@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'A Plesk nem módosította a dokumentumgyökeret: %%details%%',
     'errorTaskCmd' => 'A parancsnak egysorosnak kell lennie vezérlőkarakterek nélkül (legfeljebb 1000 karakter).',
     'errorTaskTimeout' => 'A parancs időkorlátjának 5 és 300 másodperc között kell lennie.',
+    'errorScheduleCount' => 'Egy alkalmazásnak legfeljebb %%max%% ütemezett feladata lehet.',
+    'errorScheduleName' => 'A névnek 1–%%max%% karakterből kell állnia, vezérlőkarakterek nélkül.',
+    'errorScheduleExpression' => 'Adjon meg érvényes systemd naptárkifejezést, például hourly vagy *-*-* 03:30.',
+    'errorScheduleInterval' => 'Az ütemezés legfeljebb percenként egyszer futhat.',
+    'errorScheduleTimeout' => 'Az időkorlátnak %%min%% és %%max%% másodperc között kell lennie.',
+    'errorWorkersCount' => 'Egy alkalmazásnak legfeljebb %%max%% további folyamata lehet.',
+    'errorWorkerName' => 'A névnek kisbetűvel kell kezdődnie, és csak kisbetűket, számjegyeket és kötőjeleket tartalmazhat (legfeljebb %%max%% karakter).',
+    'errorWorkerNameDuplicate' => 'Ezt a nevet már egy másik folyamat használja.',
+    'errorWorkerCmd' => 'Adja meg a folyamat parancsát: egyetlen sor vezérlőkarakterek nélkül (legfeljebb %%max%% karakter).',
     'errorProxyTimeout' => 'A proxy időkorlátjának 0-nak vagy %%min%% és %%max%% közötti egész másodpercnek kell lennie.',
 
     // Field names used in error messages

@@ -238,6 +238,9 @@ def validate_app(payload):
         "zero_downtime": bool(payload.get("zero_downtime")) and listen != "none",
         "ready_timeout": v_int(_or_default(payload.get("ready_timeout"), ZD_READY_DEFAULT), 5, 900, "readiness timeout"),
         "drain_seconds": v_int(_or_default(payload.get("drain_seconds"), ZD_DRAIN_DEFAULT), 0, 300, "drain period"),
+        # Additional processes (processes.py): long-running commands next to the web process, also
+        # for workers.
+        "workers": v_processes(payload.get("workers")),
     }
     if state["port"] and state["port"] < 1024:
         raise HelperError("Port must be 1024 or higher")

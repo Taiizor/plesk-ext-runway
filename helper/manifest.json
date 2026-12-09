@@ -26,6 +26,7 @@
   "commands.py",
   "updater.py",
   "applications.py",
+  "processes.py",
   "health.py",
   "health_watch.py",
   "metrics.py",
@@ -48,5 +49,6 @@
   "operations/diagnostics.py",
   "operations/notifications.py",
   "operations/backup.py",
+  "schedules.py",
   "entrypoint.py"
 ]

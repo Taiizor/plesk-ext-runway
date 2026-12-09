@@ -18,6 +18,10 @@ import puppeteer, { type Page, type Browser } from 'puppeteer-core';
 
 const ROOT = resolve(import.meta.dir, '..');
 const CONTAINER = process.env.CONTAINER || 'runway-plesk';
+// The customer views need the subscription's Runway permission ("scripts/plesk-dev.sh prepare"
+// does not grant it); it is granted for the capture and restored afterwards, like customer-smoke.sh.
+const DOMAIN = process.env.DOMAIN || 'gotest.local';
+const PERMISSION = 'ext_permission_runway_manage_runway_apps';
 const PANEL_PORT = process.env.PANEL_PORT || '18880';
 const BASE_URL = `http://localhost:${PANEL_PORT}`;
 
@@ -35,6 +39,25 @@ if (!executablePath) {
     console.error('Chrome executable not found. Set PUPPETEER_EXECUTABLE_PATH.');
     process.exit(1);
 }
+
+const plesk = (...args: string[]): string => execFileSync('docker', ['exec', CONTAINER, 'plesk', 'bin', ...args], { encoding: 'utf-8' });
+
+/** The current value of the Runway permission of DOMAIN ("true"/"false"), or null when unknown. */
+const customerPermission = (): string | null => {
+    try {
+        const line = plesk('subscription_settings', '--info', DOMAIN).split('\n')
+            .map(row => row.trim().split(/\s+/)).find(parts => parts[0] === PERMISSION);
+        return line && line[1] ? line[1] : null;
+    } catch {
+        return null;
+    }
+};
+
+let restorePermission: string | null = null;
+
+const setCustomerPermission = (value: string) => {
+    plesk('subscription_settings', '--update', DOMAIN, `-${PERMISSION}`, value);
+};
 
 const getLoginUrl = (user = 'admin'): string => {
     try {
@@ -334,6 +357,12 @@ async function main() {
             hasCust1 = false;
         }
 
+        const permissionBefore = hasCust1 ? customerPermission() : null;
+        if (hasCust1 && permissionBefore !== 'true') {
+            console.log(`Granting the Runway permission of ${DOMAIN} for the customer views (was ${permissionBefore})...`);
+            setCustomerPermission('true');
+            restorePermission = permissionBefore;
+        }
         if (hasCust1) {
             console.log('\n--- Customer Session (cust1) ---');
             console.log('Logging in as Customer (cust1)...');
@@ -372,6 +401,9 @@ async function main() {
         console.log('\nAll comprehensive screenshots captured successfully!');
     } finally {
         await browser.close();
+        if (restorePermission) {
+            setCustomerPermission(restorePermission);
+        }
     }
 }
 

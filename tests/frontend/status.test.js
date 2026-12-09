@@ -4,10 +4,11 @@ import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { JSDOM } from 'jsdom';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { sdkMock } from './sdk-mock';
 import { createApi } from '../../src/frontend/lib/api';
 
 // Keep the status card's markup observable without loading the SDK's panel-wide providers.
-mock.module('@plesk/plesk-ext-sdk', () => ({
+mock.module('@plesk/plesk-ext-sdk', () => sdkMock({
     useTranslate: () => key => key,
     Alert: ({ children }) => createElement('div', { role: 'alert' }, children),
     Button: ({ children }) => createElement('button', null, children),

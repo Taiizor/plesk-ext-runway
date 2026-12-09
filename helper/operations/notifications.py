@@ -14,7 +14,7 @@ OPS_NOTIFY_MAX_RETRY_AFTER = 120
 OPS_NOTIFY_RETRY_STATUS = (408, 425, 429, 500, 502, 503, 504)
 # A repeated event of these kinds is sent at most once per OPS_NOTIFY_THROTTLE seconds.
 OPS_NOTIFY_THROTTLE = 600
-OPS_NOTIFY_THROTTLED = ("health_paused", "app_crashed:restarted")
+OPS_NOTIFY_THROTTLED = ("health_paused", "app_crashed:restarted", "schedule_failed")
 OPS_NOTIFY_OUTBOX_MAX_AGE = 3600
 # Server-wide notifications run as this unprivileged account: the administrator's endpoint and
 # secret never reach a customer's process, and no request is sent as root.
@@ -42,18 +42,25 @@ OPS_EVENT_TITLES = {
     "app_tampered": "Application stopped: its socket path was tampered with",
     "recovery_restored": "Recovery settings restored",
     "app_task": "One-off command executed",
+    "memory_high": "Memory use is close to the limit",
+    "cpu_high": "CPU use is at the limit",
+    "disk_low": "Server disk space is low",
+    "schedule_failed": "Scheduled task failed",
 }
 OPS_EVENT_SEVERITY = {
     "deploy_failed": "danger", "rollback_failed": "danger", "health_paused": "danger", "app_crashed": "danger",
-    "app_failed": "danger", "app_tampered": "danger", "health_restart": "warning",
-    "deploy_succeeded": "success", "rollback_succeeded": "success", "health_recovered": "success",
-    "app_start": "success", "app_restart": "success",
+    "app_failed": "danger", "app_tampered": "danger", "disk_low": "danger", "schedule_failed": "danger", "health_restart": "warning",
+    "memory_high": "warning", "cpu_high": "warning", "deploy_succeeded": "success", "rollback_succeeded": "success",
+    "health_recovered": "success", "app_start": "success", "app_restart": "success",
 }
 OPS_DETAIL_LABELS = {
     "message": "Message", "deployment": "Deployment", "mode": "Mode", "actor": "By",
     "duration_seconds": "Duration", "restarts_last_hour": "Restarts in the last hour", "restarts": "Restarts",
     "result": "Result", "state": "State", "action": "Action", "reason": "Reason", "exit_code": "Exit code",
-    "timed_out": "Timed out", "environment_restored": "Environment restored",
+    "timed_out": "Timed out", "environment_restored": "Environment restored", "used_mb": "Memory used",
+    "limit_mb": "Memory limit", "percent": "Share of the limit", "cpu_percent": "CPU use",
+    "limit_percent": "CPU limit", "path": "Filesystem", "free_mb": "Free space", "total_mb": "Size",
+    "free_percent": "Free", "task": "Task",
 }
 _OPS_SEVERITY_COLORS = {"danger": 0xEF4444, "warning": 0xF59E0B, "success": 0x10B981, "info": 0x3B82F6}
 _OPS_SEVERITY_TEAMS = {"danger": "Attention", "warning": "Warning", "success": "Good", "info": "Accent"}
@@ -94,6 +101,10 @@ def _ops_detail_lines(detail):
             text = "yes" if value else "no"
         elif key == "duration_seconds" and isinstance(value, (int, float)):
             text = "%s s" % round(value, 1)
+        elif str(key).endswith("_mb") and isinstance(value, (int, float)):
+            text = "%s MiB" % value
+        elif str(key).endswith("percent") and isinstance(value, (int, float)):
+            text = "%s %%" % value
         elif isinstance(value, (dict, list)):
             text = json.dumps(value, ensure_ascii=False, sort_keys=True)
         else:
@@ -330,15 +341,20 @@ def _ops_start_delivery(event_id):
 
 
 def ops_queue_notification(state, data, targets):
-    """Root: stores the event for its delivery unit; without one, a single inline attempt."""
+    """Root: stores the event for its delivery unit; without one, a single inline attempt. A server
+    event (state None) has no domain and no subscription user: it can only go to the server target."""
+    if state is None and list(targets) != ["server"]:
+        raise HelperError("A server event can only be sent to the server-wide webhook")
     directory = ops_outbox_dir()
     ensure_dir(OPS_DATA_DIR, 0o700)
     ensure_dir(directory, 0o700)
     _ops_prune_outbox(directory)
     event_id = ops_valid_release(data["id"])
-    write_json(os.path.join(directory, event_id + ".json"), {
-        "id": event_id, "domain_id": state["domain_id"], "sysuser": state["sysuser"],
-        "event": dict(data, server=ops_server_name()), "targets": list(targets), "queued_epoch": time.time()})
+    job = {"id": event_id, "event": dict(data, server=ops_server_name()), "targets": list(targets),
+           "queued_epoch": time.time()}
+    if state is not None:
+        job.update(domain_id=state["domain_id"], sysuser=state["sysuser"])
+    write_json(os.path.join(directory, event_id + ".json"), job)
     if not _ops_start_delivery(event_id):
         ops_deliver(event_id, retries=False)
 
@@ -439,6 +455,143 @@ def ops_watch_crash(state, shown):
         write_json(path, current)
 
 
+# --- resource alerts (metrics timer) --------------------------------------------------------------
+
+# memory_high / cpu_high: sent once when an application with a limit stays at or above its threshold
+# (percent of the limit) for OPS_ALERT_SAMPLES consecutive samples (one a minute); a sample below
+# OPS_ALERT_REARM percent re-arms it.
+OPS_ALERT_SAMPLES = 5
+OPS_ALERT_THRESHOLDS = {"memory_high": 90.0, "cpu_high": 95.0}
+OPS_ALERT_REARM = 80.0
+# disk_low (server-wide webhook only): less than 10 % or 2 GiB free on the subscriptions'
+# filesystem; repeated at most every six hours while low, re-armed above 15 % and 3 GiB.
+OPS_DISK_PATH = "/var/www/vhosts"
+OPS_DISK_LOW = (10.0, 2 * 1024 ** 3)
+OPS_DISK_OK = (15.0, 3 * 1024 ** 3)
+OPS_DISK_REPEAT = 6 * 3600
+
+
+def _ops_alert_step(entry, percent, threshold):
+    """(entry, fire) after one sample: counts consecutive samples at or above the threshold, fires
+    once at OPS_ALERT_SAMPLES and stays quiet until a sample below OPS_ALERT_REARM re-arms it."""
+    entry = entry if isinstance(entry, dict) else {}
+    count = entry.get("count") if isinstance(entry.get("count"), int) else 0
+    fired = entry.get("fired") is True
+    if percent >= threshold:
+        count = min(count + 1, OPS_ALERT_SAMPLES)
+        fire = count >= OPS_ALERT_SAMPLES and not fired
+        return {"count": count, "fired": fired or fire}, fire
+    return {"count": 0, "fired": fired and percent >= OPS_ALERT_REARM}, False
+
+
+def ops_watch_resources(state, shown, sample):
+    """Called every minute by the metrics timer with the unit properties it read and the sample it
+    recorded (memory_used_bytes: MemoryCurrent minus reclaimable file cache, cpu_percent: one CPU =
+    100; both summed over the running units): memory_high and cpu_high of an application with an
+    effective MemoryMax / CPUQuota (isolation_limits: the values its unit files get). The limit
+    counts once per running unit (both zero-downtime slots during a switch). Pending counters are
+    kept in ops_dir/alerts.json, which is removed when nothing is pending."""
+    domain_id = int(state["domain_id"])
+    if not isinstance(sample, dict) or not ops_wants_events(domain_id):
+        return
+    path = ops_dir(domain_id) + "/alerts.json"
+    previous = read_json(path, None)
+    previous = previous if isinstance(previous, dict) else {}
+    timestamp = sample.get("timestamp")
+    if isinstance(timestamp, int) and isinstance(previous.get("timestamp"), int) and timestamp <= previous["timestamp"]:
+        return  # a reused measurement (two runs within METRICS_MIN_INTERVAL) counts once
+    running = sum(1 for unit in metric_app_units(domain_id, state)
+                  if (shown.get(unit) or {}).get("ActiveState") == "active")
+    expected_down = state.get("stopped") or not state.get("enabled") or state.get("suspended") or state.get("tampered")
+    current = {}
+    events = []
+    if running and not expected_down:
+        limits = isolation_limits(state)
+        memory_mb = int(limits.get("memory_mb") or 0) * running
+        cpu_limit = int(limits.get("cpu_percent") or 0) * running
+        if memory_mb > 0:
+            used = sample.get("memory_used_bytes") or 0
+            percent = used * 100.0 / (memory_mb * 1048576)
+            current["memory_high"], fire = _ops_alert_step(previous.get("memory_high"), percent,
+                                                           OPS_ALERT_THRESHOLDS["memory_high"])
+            if fire:
+                events.append(("memory_high", {"used_mb": int(round(used / 1048576.0)), "limit_mb": memory_mb,
+                                               "percent": round(percent, 1)}))
+        if cpu_limit > 0:
+            cpu = sample.get("cpu_percent") or 0
+            percent = cpu * 100.0 / cpu_limit
+            current["cpu_high"], fire = _ops_alert_step(previous.get("cpu_high"), percent, OPS_ALERT_THRESHOLDS["cpu_high"])
+            if fire:
+                events.append(("cpu_high", {"cpu_percent": round(cpu, 1), "limit_percent": cpu_limit}))
+    pending = {key: value for key, value in current.items() if value["count"] or value["fired"]}
+    if pending != {key: previous[key] for key in OPS_ALERT_THRESHOLDS if key in previous}:
+        if pending:
+            ensure_dir(ops_dir(domain_id), 0o700)
+            write_json(path, dict(pending, timestamp=timestamp))
+        else:
+            remove_quietly(path)
+    for event, detail in events:
+        ops_event(state, event, detail)
+
+
+def ops_server_event(event, detail=None):
+    """A server event without a domain (OPS_SERVER_EVENTS), queued for the server-wide webhook only
+    and only when it selects the event; no domain history records it. True when it was queued."""
+    try:
+        options = ops_server_options()
+        if event not in OPS_SERVER_EVENTS or not options["notifications"] or not options["notification_url"] \
+                or event not in options["notification_events"]:
+            return False
+        data = {"id": ops_new_id(), "event": event, "time": now_iso(), "domain": "", "detail": detail or {}}
+        ops_queue_notification(None, data, ["server"])
+        return True
+    except Exception:  # noqa: BLE001 - optional notifications never affect the metrics timer
+        return False
+
+
+def ops_disk_usage():
+    """(path, bytes available to unprivileged users, size) of the filesystem of the subscriptions."""
+    path = OPS_DISK_PATH if os.path.isdir(OPS_DISK_PATH) else STATE_DIR
+    stat = os.statvfs(path)
+    return path, stat.f_bavail * stat.f_frsize, stat.f_blocks * stat.f_frsize
+
+
+def ops_watch_disk():
+    """Called every minute by the metrics timer: disk_low for the server-wide webhook (nothing is
+    read or written unless it selects the event). State: OPS_DATA_DIR/server-alerts.json."""
+    options = ops_server_options()
+    if not options["notifications"] or not options["notification_url"] \
+            or "disk_low" not in options["notification_events"]:
+        return
+    try:
+        path, free, total = ops_disk_usage()
+    except OSError:
+        return
+    if total <= 0:
+        return
+    percent = free * 100.0 / total
+    state_path = OPS_DATA_DIR + "/server-alerts.json"
+    stored = read_json(state_path, None)
+    stored = stored if isinstance(stored, dict) else {}
+    entry = stored.get("disk_low") if isinstance(stored.get("disk_low"), dict) else None
+    if percent < OPS_DISK_LOW[0] or free < OPS_DISK_LOW[1]:
+        now = time.time()
+        last = entry.get("sent_epoch") if entry is not None else None
+        if isinstance(last, (int, float)) and 0 <= now - last < OPS_DISK_REPEAT:
+            return
+        detail = {"path": path, "free_mb": free // 1048576, "total_mb": total // 1048576,
+                  "free_percent": round(percent, 1)}
+        if ops_server_event("disk_low", detail):
+            ensure_dir(OPS_DATA_DIR, 0o700)
+            write_json(state_path, dict(stored, disk_low={"sent_epoch": now, "free_percent": round(percent, 1)}))
+    elif entry is not None and percent > OPS_DISK_OK[0] and free > OPS_DISK_OK[1]:
+        stored.pop("disk_low")
+        if stored:
+            write_json(state_path, stored)
+        else:
+            remove_quietly(state_path)
+
+
 # --- server-wide notifications (administrator) ----------------------------------------------------
 
 def ops_server_config_path():
@@ -464,7 +617,8 @@ def ops_server_validate(values, previous=None):
     unknown = set(values) - set(OPS_SERVER_KEYS) - {"clear_notification_secret"}
     if unknown:
         raise HelperError("Unknown notification setting: %s" % sorted(unknown)[0])
-    validated = ops_validate(values, dict(ops_defaults(), **(previous or ops_server_defaults())))
+    validated = ops_validate(values, dict(ops_defaults(), **(previous or ops_server_defaults())),
+                             events=OPS_EVENTS + OPS_SERVER_EVENTS)
     return {key: validated[key] for key in OPS_SERVER_KEYS}
 
 

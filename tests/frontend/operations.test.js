@@ -3,8 +3,8 @@
 import { expect, test } from 'bun:test';
 import { documentRootChange } from '../../src/frontend/lib/documentRoot';
 import {
-    NOTIFICATION_EVENTS, NOTIFICATION_FORMATS, applyOperationDefaults, deliveryText, notificationOutcome, notificationPlaceholder,
-    operationsBody, operationsValues, recoveryBundle,
+    NOTIFICATION_EVENTS, NOTIFICATION_FORMATS, SERVER_NOTIFICATION_EVENTS, applyOperationDefaults, deliveryText, notificationOutcome,
+    notificationPlaceholder, operationsBody, operationsValues, recoveryBundle,
 } from '../../src/frontend/lib/operations';
 
 test('document root changes require explicit opt-in and hosting permission', () => {
@@ -55,6 +55,10 @@ test('server defaults load into an edited form without touching paths or the sec
 test('webhook lists, placeholders and delivery records', () => {
     expect(NOTIFICATION_FORMATS).toContain('ntfy');
     expect(NOTIFICATION_EVENTS).toContain('app_crashed');
+    expect(NOTIFICATION_EVENTS).toEqual(expect.arrayContaining(['memory_high', 'cpu_high']));
+    // disk_low has no domain: only the server-wide webhook offers it.
+    expect(NOTIFICATION_EVENTS).not.toContain('disk_low');
+    expect(SERVER_NOTIFICATION_EVENTS).toEqual([...NOTIFICATION_EVENTS, 'disk_low']);
     expect(notificationPlaceholder('ntfy')).toBe('https://ntfy.sh/<topic>');
     expect(notificationPlaceholder('generic')).toBe('https://example.com/runway');
     const translate = (key, params) => (params ? `${key}:${params.status}` : key);
@@ -66,6 +70,7 @@ test('webhook lists, placeholders and delivery records', () => {
         .toBe('Operations.events.app_stop — Operations.testNotificationOk:204');
     expect(deliveryText(translate, { state: 'failed', status: 503, attempts: 3 }))
         .toBe('Operations.testNotificationFailed: HTTP 503 (×3)');
+    expect(notificationOutcome({ state: 'succeeded', status: 200, event: 'disk_low', domain: '' }).event).toBe('disk_low');
 });
 
 test('invalid numeric input reaches server validation without silent coercion', () => {

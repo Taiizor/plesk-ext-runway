@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk nie zmienił katalogu głównego dokumentów: %%details%%',
     'errorTaskCmd' => 'Polecenie musi być w jednej linii bez znaków sterujących (maks. 1000 znaków).',
     'errorTaskTimeout' => 'Limit czasu polecenia musi wynosić od 5 do 300 sekund.',
+    'errorScheduleCount' => 'Aplikacja może mieć najwyżej %%max%% zaplanowanych zadań.',
+    'errorScheduleName' => 'Nazwa musi zawierać od 1 do %%max%% znaków bez znaków sterujących.',
+    'errorScheduleExpression' => 'Wprowadź prawidłowe wyrażenie kalendarzowe systemd, na przykład hourly lub *-*-* 03:30.',
+    'errorScheduleInterval' => 'Harmonogram nie może uruchamiać się częściej niż raz na minutę.',
+    'errorScheduleTimeout' => 'Limit czasu musi wynosić od %%min%% do %%max%% sekund.',
+    'errorWorkersCount' => 'Aplikacja może mieć najwyżej %%max%% dodatkowych procesów.',
+    'errorWorkerName' => 'Nazwa musi zaczynać się od małej litery i zawierać tylko małe litery, cyfry i łączniki (najwyżej %%max%% znaków).',
+    'errorWorkerNameDuplicate' => 'Inny proces ma już tę nazwę.',
+    'errorWorkerCmd' => 'Wprowadź polecenie procesu: jedna linia bez znaków sterujących (maks. %%max%% znaków).',
     'errorProxyTimeout' => 'Limit czasu proxy musi wynosić 0 lub liczbę całkowitą sekund od %%min%% do %%max%%.',
 
     // Field names used in error messages

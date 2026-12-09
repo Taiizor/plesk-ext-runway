@@ -8,6 +8,7 @@ import { isBusy } from '../lib/hooks';
 import Facts from '../components/Facts';
 import Mono from '../components/Mono';
 import { JobLabel, StateLabel } from '../components/StateLabel';
+import { processRows } from '../lib/workers';
 
 const LISTENER_TEXT = {
     ok: <Translate content="Domain.status.listenerOk" />,
@@ -275,6 +276,38 @@ const versionsValue = (translate, current) => {
     );
 };
 
+/**
+ * Additional processes: name, systemd state ("Disabled" for a process that is turned off) and,
+ * while it runs, its PID and own memory, with the automatic restarts so far.
+ */
+const processesValue = (translate, current) => {
+    const rows = processRows(current);
+    if (!rows.length) {
+        return null;
+    }
+    return (
+        <span>
+            {rows.map(row => {
+                const details = [
+                    row.running && row.pid ? `${translate('Domain.status.pid')} ${isolate(String(row.pid))}` : null,
+                    row.running && row.memory !== null ? `${translate('Domain.status.memory')} ${isolate(formatBytes(row.memory))}` : null,
+                    row.restarts ? `${translate('Domain.status.restarts')} ${isolate(String(row.restarts))}` : null,
+                ].filter(Boolean);
+                return (
+                    <div key={row.name}>
+                        <Mono>{row.name}</Mono>
+                        {': '}
+                        {row.enabled
+                            ? (formatServiceState(translate, { active_state: row.activeState, sub_state: row.subState }) || '—')
+                            : <Translate content="Domain.workers.disabled" />}
+                        {details.length ? <Text intent="muted" fontSize="sm">{' '}{details.join(' · ')}</Text> : null}
+                    </div>
+                );
+            })}
+        </span>
+    );
+};
+
 const deployValue = (translate, deploy, deploying) => {
     if (!deploy || !deploy.state || deploy.state === 'none') {
         return null;
@@ -361,6 +394,7 @@ const StatusPanel = ({ data, status = null, error = null, updatedAt = null, busy
         { key: 'zeroDowntime', label: <Translate content="Domain.status.zeroDowntime" />, value: worker ? null : zeroDowntimeValue(current) },
         { key: 'switch', label: <Translate content="Domain.status.switch" />, value: switchValue(translate, deploy, deploying) },
         { key: 'versions', label: <Translate content="Domain.status.versions" />, value: switchable ? versionsValue(translate, current) : null },
+        { key: 'processes', label: <Translate content="Domain.workers.title" />, value: processesValue(translate, current) },
         { key: 'deploy', label: <Translate content="Domain.status.deploy" />, value: deployValue(translate, deploy, deploying) },
         { key: 'triggers', label: <Translate content="Domain.status.triggers" />, value: triggers },
     ];

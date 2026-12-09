@@ -16,6 +16,7 @@ import OverviewTab from './domain/OverviewTab';
 import HelpPanel from './domain/HelpPanel';
 import LogsPanel from './domain/LogsPanel';
 import OperationsPanel from './domain/OperationsPanel';
+import SchedulesPanel from './domain/SchedulesPanel';
 import ProjectPanel from './domain/ProjectPanel';
 import SettingsForm from './domain/SettingsForm';
 import IsolationPanel from './domain/IsolationPanel';
@@ -251,6 +252,7 @@ const Domain = ({ baseUrl, statusMessages }) => {
         { id: 'project', title: <Translate content="Domain.project.title" /> },
         ...(configured ? [
             { id: 'operations', title: <Translate content="Operations.title" /> },
+            { id: 'schedules', title: <Translate content="Schedules.title" /> },
             { id: 'logs', title: <Translate content="Domain.logs.title" /> },
         ] : []),
         { id: 'help', title: <Translate content="Domain.help.title" /> },
@@ -346,6 +348,12 @@ const Domain = ({ baseUrl, statusMessages }) => {
                                 }
                             }}
                         />
+                    </Tab>
+                )}
+
+                {configured && (
+                    <Tab title={<Translate content="Schedules.title" />} onActivate={() => setActiveTab('schedules')}>
+                        <SchedulesPanel api={api} siteId={siteId} />
                     </Tab>
                 )}
 

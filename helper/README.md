@@ -42,6 +42,8 @@ artifact without changing any file. Change the version in `bootstrap.py`, then r
 | `isolation_dependencies.py` | Optional dependency status, apt/dnf installation and a verified managed bubblewrap fallback |
 | `switching/` | Zero-downtime pointers, web server reloads, connections, convergence and traffic switching |
 | `operations/` | Opt-in history, diagnostics, isolated releases, HTTPS notifications and recovery metadata |
+| `schedules.py` | Per-application scheduled tasks: validation, timer and service units, runs and their records |
+| `processes.py` | Per-application additional processes: validation, service units, start/stop with the application, status |
 | `entrypoint.py` | Public command dispatch, internal systemd entry points and JSON protocol |
 
 ## Assembly contract

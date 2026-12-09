@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk belge kökünü değiştirmedi: %%details%%',
     'errorTaskCmd' => 'Komut tek satır olmalı ve kontrol karakteri içermemelidir (en fazla 1000 karakter).',
     'errorTaskTimeout' => 'Komut zaman aşımı 5 ile 300 saniye arasında olmalıdır.',
+    'errorScheduleCount' => 'Bir uygulamanın en fazla %%max%% zamanlanmış görevi olabilir.',
+    'errorScheduleName' => 'Ad, kontrol karakteri içermeyen 1 ile %%max%% arasında karakterden oluşmalıdır.',
+    'errorScheduleExpression' => 'Geçerli bir systemd takvim ifadesi girin, örneğin hourly veya *-*-* 03:30.',
+    'errorScheduleInterval' => 'Zamanlama dakikada birden sık çalışmamalıdır.',
+    'errorScheduleTimeout' => 'Zaman aşımı %%min%% ile %%max%% saniye arasında olmalıdır.',
+    'errorWorkersCount' => 'Bir uygulamanın en fazla %%max%% ek süreci olabilir.',
+    'errorWorkerName' => 'Ad küçük bir harfle başlamalı ve yalnızca küçük harfler, rakamlar ve kısa çizgiler içermelidir (en fazla %%max%% karakter).',
+    'errorWorkerNameDuplicate' => 'Bu ad başka bir süreç tarafından kullanılıyor.',
+    'errorWorkerCmd' => 'Sürecin komutunu girin: kontrol karakteri içermeyen tek bir satır (en fazla %%max%% karakter).',
     'errorProxyTimeout' => 'Proxy zaman aşımı 0 veya %%min%% ile %%max%% arasında bir tam sayı saniye olmalıdır.',
 
     // Field names used in error messages

@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk did not change the document root: %%details%%',
     'errorTaskCmd' => 'The command must be a single line without control characters (max. 1000 characters).',
     'errorTaskTimeout' => 'The command timeout must be between 5 and 300 seconds.',
+    'errorScheduleCount' => 'An application can have at most %%max%% scheduled tasks.',
+    'errorScheduleName' => 'The name must contain 1 to %%max%% characters without control characters.',
+    'errorScheduleExpression' => 'Enter a valid systemd calendar expression, for example hourly or *-*-* 03:30.',
+    'errorScheduleInterval' => 'The schedule must not run more than once a minute.',
+    'errorScheduleTimeout' => 'The timeout must be between %%min%% and %%max%% seconds.',
+    'errorWorkersCount' => 'An application can have at most %%max%% additional processes.',
+    'errorWorkerName' => 'The name must start with a lowercase letter and contain only lowercase letters, digits and hyphens (at most %%max%% characters).',
+    'errorWorkerNameDuplicate' => 'Another process already has this name.',
+    'errorWorkerCmd' => 'Enter the command of the process: a single line without control characters (max. %%max%% characters).',
     'errorProxyTimeout' => 'The proxy timeout must be 0 or a whole number of seconds between %%min%% and %%max%%.',
 
     // Field names used in error messages

@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk endret ikke dokumentroten: %%details%%',
     'errorTaskCmd' => 'Kommandoen må være på én linje uten kontrolltegn (maks 1000 tegn).',
     'errorTaskTimeout' => 'Tidsavbrudd for kommandoen må være mellom 5 og 300 sekunder.',
+    'errorScheduleCount' => 'En applikasjon kan ha høyst %%max%% planlagte oppgaver.',
+    'errorScheduleName' => 'Navnet må inneholde 1 til %%max%% tegn uten kontrolltegn.',
+    'errorScheduleExpression' => 'Angi et gyldig systemd-kalenderuttrykk, for eksempel hourly eller *-*-* 03:30.',
+    'errorScheduleInterval' => 'Tidsplanen kan ikke kjøre oftere enn én gang i minuttet.',
+    'errorScheduleTimeout' => 'Tidsavbruddet må være mellom %%min%% og %%max%% sekunder.',
+    'errorWorkersCount' => 'En applikasjon kan ha høyst %%max%% ekstra prosesser.',
+    'errorWorkerName' => 'Navnet må starte med en liten bokstav og kan bare inneholde små bokstaver, sifre og bindestreker (høyst %%max%% tegn).',
+    'errorWorkerNameDuplicate' => 'En annen prosess har allerede dette navnet.',
+    'errorWorkerCmd' => 'Skriv inn kommandoen til prosessen: én linje uten kontrolltegn (maks. %%max%% tegn).',
     'errorProxyTimeout' => 'Tidsavbrudd for proxy må være 0 eller et helt antall sekunder mellom %%min%% og %%max%%.',
 
     // Field names used in error messages

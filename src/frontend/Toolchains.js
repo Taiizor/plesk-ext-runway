@@ -3,26 +3,24 @@
 import { createElement, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
-    Alert, Button, Input, Label, List, ListEmptyView, Panel, Paragraph, RouterLink, Select, SelectOption, Text,
+    Alert, Button, Input, List, ListEmptyView, Panel, Paragraph, RouterLink, Select, SelectOption, Text,
     Toolbar, ToolbarExpander, Translate, withStatusMessages, useTranslate,
 } from '@plesk/plesk-ext-sdk';
 import { helperText, isObject, isolate, jobTitle, runtimeName } from './lib/format';
-import { dependencyUpgradeRequest, runtimeDomains } from './lib/toolchains';
 import { isBusy, POLL_BUSY_MS, POLL_IDLE_MS, useApi, useApiData, useLatest, usePolling } from './lib/hooks';
 import ConfirmDialog from './components/ConfirmDialog';
 import ErrorAlert from './components/ErrorAlert';
 import JobPanel from './components/JobPanel';
 import Mono from './components/Mono';
 import ResponsiveTableStyle from './components/ResponsiveTableStyle';
-import { theme } from './lib/theme';
+import DependencyPanels from './toolchains/DependencyPanels';
+import RuntimeCards from './toolchains/RuntimeCards';
 
 const installedIds = entry => (Array.isArray(entry.installed) ? entry.installed.map(item => String(item.id)) : []);
 
 // Channels can be updated in place (rust stable/beta/nightly, bun latest); the helper may also flag them.
 const isChannel = item => item.channel === true
     || /^(stable|beta|nightly(-\d{4}-\d{2}-\d{2})?|latest|canary|lts|current)$/.test(String(item.id || ''));
-
-const DEP_TOOLS_HINT = <Translate content="Toolchains.buildDepsHint" />;
 
 /**
  * Install control of a managed runtime: version list from api/toolchains?runtime=<key>
@@ -211,15 +209,9 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
 
     const install = (runtime, version) => startJob(api.post('toolchain', { runtime, op: 'install', version }), `install-${runtime}`);
     const update = (runtime, version) => startJob(api.post('toolchain', { runtime, op: 'update', version }), `update-${runtime}-${version}`);
+    // action: "build-deps" or "isolation-deps" (the API path and the pending key);
     // approve: installed system packages the administrator allows to be updated for this install.
-    const installBuildDeps = (approve = null) => {
-        setConfirm(null);
-        startJob(api.post('build-deps', approve ? { approveUpgrades: approve } : {}), 'build-deps');
-    };
-    const installIsolationDeps = (approve = null) => {
-        setConfirm(null);
-        startJob(api.post('isolation-deps', approve ? { approveUpgrades: approve } : {}), 'isolation-deps');
-    };
+    const installDeps = (action, approve = null) => startJob(api.post(action, approve ? { approveUpgrades: approve } : {}), action);
     const remove = (runtime, version) => {
         poke();
         setPending(`remove-${runtime}-${version}`);
@@ -239,26 +231,6 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
         return <ErrorAlert error={toolchains.error || context.error} />;
     }
 
-    const upgradeRequest = jobBusy ? null : dependencyUpgradeRequest(job);
-    const upgradeList = request => (
-        <ul style={{ margin: '6px 0 10px', paddingInlineStart: '20px' }}>
-            {request.upgrades.map(item => (
-                <li key={item.name}><Mono>{`${item.name} ${item.from || ''} → ${item.to || ''}`}</Mono></li>
-            ))}
-        </ul>
-    );
-    const upgradeNotice = action => (upgradeRequest && upgradeRequest.action === action ? (
-        <Alert intent="warning">
-            <Paragraph><Translate content="Toolchains.upgradeRequired" /></Paragraph>
-            {upgradeList(upgradeRequest)}
-            <Button intent="primary" onClick={() => setConfirm({ type: 'approve-upgrades', request: upgradeRequest })}>
-                <Translate content="Toolchains.approveUpgrades" />
-            </Button>
-        </Alert>
-    ) : null);
-    const buildDeps = isObject(data.buildDeps) ? data.buildDeps : {};
-    const missingDeps = Object.keys(buildDeps).filter(tool => !buildDeps[tool]);
-    const isolationDeps = isObject(data.isolationDeps) ? data.isolationDeps : {};
 
     const removable = (meta, item) => (item.kind ? item.kind === 'managed' : meta.toolchain === 'managed');
 
@@ -428,123 +400,19 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
                 onToggle={collapsed => setJobOpen(!collapsed)}
             />
 
-            {/* Visual Runtime Hub Cards Grid */}
-            <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-                gap: '12px',
-                marginTop: '16px',
-                marginBottom: '20px',
-            }}>
-                {runtimes.map(meta => {
-                    const isSelected = meta.key === activeKey;
-                    const entry = isObject(data.runtimes) && isObject(data.runtimes[meta.key]) ? data.runtimes[meta.key] : {};
-                    const instList = Array.isArray(entry.installed) ? entry.installed : [];
-                    const allDomains = runtimeDomains(entry);
-                    const count = instList.length;
-
-                    return (
-                        <div
-                            key={meta.key}
-                            data-runtime-card={meta.key}
-                            role="button"
-                            tabIndex={0}
-                            onClick={() => setActive(meta.key)}
-                            onKeyDown={e => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    setActive(meta.key);
-                                }
-                            }}
-                            style={{
-                                background: isSelected ? theme.surface : theme.subtle,
-                                border: isSelected ? `2px solid ${theme.primary}` : `1px solid ${theme.borderSubtle}`,
-                                borderRadius: '8px',
-                                padding: '14px',
-                                cursor: 'pointer',
-                                transition: 'all 0.15s ease',
-                                boxShadow: isSelected ? '0 2px 8px rgba(0, 112, 243, 0.12)' : '0 1px 3px rgba(0,0,0,0.03)',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                justifyContent: 'space-between',
-                            }}
-                        >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                <span style={{ fontWeight: 700, fontSize: '15px', color: theme.text }}>
-                                    {runtimeName(translate, meta)}
-                                </span>
-                                <span style={{
-                                    fontSize: '11px',
-                                    fontWeight: 600,
-                                    padding: '2px 6px',
-                                    borderRadius: '12px',
-                                    background: count > 0 ? theme.successSubtle : theme.pill,
-                                    color: count > 0 ? theme.success : theme.textSubtle,
-                                }}>
-                                    {count > 0 ? translate('Toolchains.cardInstalled', { count }) : translate('Toolchains.cardNone')}
-                                </span>
-                            </div>
-                            <div style={{ fontSize: '12px', color: theme.textSubtle }}>
-                                {allDomains.size === 0
-                                    ? translate('Toolchains.noAppsUsing')
-                                    : (allDomains.size === 1
-                                        ? translate('Toolchains.activeAppOne')
-                                        : translate('Toolchains.activeAppMany', { count: allDomains.size }))}
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
+            <RuntimeCards runtimes={runtimes} entries={entries} activeKey={activeKey} onSelect={setActive} />
 
             {/* Active Runtime Details */}
             {activeMeta && renderTab(activeMeta)}
 
-            <Panel title={<Translate content="Toolchains.buildDeps" />}>
-                <Paragraph>{DEP_TOOLS_HINT}</Paragraph>
-                <Paragraph><Text intent="muted"><Translate content="Toolchains.dependencyPolicy" /></Text></Paragraph>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
-                    {Object.keys(buildDeps).map(tool => (
-                        <Label key={tool} intent={buildDeps[tool] ? 'success' : 'warning'} view="light">
-                            {tool}
-                            {': '}
-                            {buildDeps[tool] ? <Translate content="Toolchains.depFound" /> : <Translate content="Toolchains.depMissing" />}
-                        </Label>
-                    ))}
-                </div>
-                <Button
-                    icon="tools"
-                    intent={missingDeps.length ? 'primary' : undefined}
-                    disabled={jobBusy}
-                    state={pending === 'build-deps' ? 'loading' : undefined}
-                    onClick={() => setConfirm({ type: 'build-deps' })}
-                >
-                    <Translate content="Toolchains.installBuildDeps" />
-                </Button>
-                {upgradeNotice('build-deps')}
-            </Panel>
-
-            <Panel title={<Translate content="Toolchains.isolationDeps" />}>
-                <Paragraph><Translate content="Toolchains.isolationDepsHint" /></Paragraph>
-                <Paragraph><Text intent="muted"><Translate content="Toolchains.dependencyPolicy" /></Text></Paragraph>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
-                    <Label intent={isolationDeps.bubblewrap ? 'success' : 'warning'} view="light">
-                        {'bubblewrap ≥ 0.10: '}
-                        {isolationDeps.bubblewrap ? isolate(isolationDeps.version) : <Translate content="Toolchains.depMissing" />}
-                    </Label>
-                    <Label intent={isolationDeps.libseccomp ? 'success' : 'warning'} view="light">
-                        {'libseccomp: '}
-                        <Translate content={isolationDeps.libseccomp ? 'Toolchains.depFound' : 'Toolchains.depMissing'} />
-                    </Label>
-                </div>
-                {isolationDeps.reason && <Paragraph><Text intent="muted">{isolationDeps.reason}</Text></Paragraph>}
-                <Button icon="tools" intent={isolationDeps.available ? undefined : 'primary'}
-                    disabled={jobBusy || pending === 'isolation-deps'}
-                    state={pending === 'isolation-deps' ? 'loading' : undefined}
-                    onClick={() => setConfirm({ type: 'isolation-deps' })}>
-                    <Translate content="Toolchains.installIsolationDeps" />
-                </Button>
-                {upgradeNotice('isolation-deps')}
-            </Panel>
+            <DependencyPanels
+                buildDeps={data.buildDeps}
+                isolationDeps={data.isolationDeps}
+                job={job}
+                jobBusy={jobBusy}
+                pending={pending}
+                onInstall={installDeps}
+            />
 
             <ConfirmDialog
                 isOpen={Boolean(confirm && confirm.type === 'remove')}
@@ -565,36 +433,6 @@ const Toolchains = ({ baseUrl, statusMessages }) => {
                         )}
                     </div>
                 )}
-            </ConfirmDialog>
-
-            <ConfirmDialog
-                isOpen={Boolean(confirm && confirm.type === 'build-deps')}
-                title={<Translate content="Toolchains.installBuildDeps" />}
-                confirmText={<Translate content="Toolchains.installBuildDepsConfirm" />}
-                onConfirm={() => installBuildDeps()}
-                onClose={() => setConfirm(null)}
-            >
-                <Paragraph><Translate content="Toolchains.confirmBuildDeps" /></Paragraph>
-            </ConfirmDialog>
-
-            <ConfirmDialog
-                isOpen={Boolean(confirm && confirm.type === 'isolation-deps')}
-                title={<Translate content="Toolchains.installIsolationDeps" />}
-                confirmText={<Translate content="Toolchains.installBuildDepsConfirm" />}
-                onConfirm={() => installIsolationDeps()}
-                onClose={() => setConfirm(null)}>
-                <Paragraph><Translate content="Toolchains.confirmIsolationDeps" /></Paragraph>
-            </ConfirmDialog>
-
-            <ConfirmDialog
-                isOpen={Boolean(confirm && confirm.type === 'approve-upgrades')}
-                title={<Translate content="Toolchains.approveUpgrades" />}
-                confirmText={<Translate content="Toolchains.approveUpgrades" />}
-                onConfirm={() => (confirm.request.action === 'build-deps'
-                    ? installBuildDeps(confirm.request.names) : installIsolationDeps(confirm.request.names))}
-                onClose={() => setConfirm(null)}>
-                <Paragraph><Translate content="Toolchains.confirmApproveUpgrades" /></Paragraph>
-                {confirm && confirm.type === 'approve-upgrades' && upgradeList(confirm.request)}
             </ConfirmDialog>
         </div>
     );

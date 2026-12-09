@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk לא שינה את שורש המסמכים: %%details%%',
     'errorTaskCmd' => 'הפקודה חייבת להיות בשורה אחת ללא תווי בקרה (עד 1000 תווים).',
     'errorTaskTimeout' => 'זמן ההמתנה לפקודה חייב להיות בין 5 ל-300 שניות.',
+    'errorScheduleCount' => 'ליישום יכולות להיות לכל היותר %%max%% משימות מתוזמנות.',
+    'errorScheduleName' => 'השם חייב להכיל בין 1 ל-%%max%% תווים ללא תווי בקרה.',
+    'errorScheduleExpression' => 'יש להזין ביטוי לוח שנה תקין של systemd, לדוגמה hourly או *-*-* 03:30.',
+    'errorScheduleInterval' => 'לוח הזמנים לא יכול לרוץ יותר מפעם בדקה.',
+    'errorScheduleTimeout' => 'הזמן הקצוב חייב להיות בין %%min%% ל-%%max%% שניות.',
+    'errorWorkersCount' => 'ליישום יכולים להיות לכל היותר %%max%% תהליכים נוספים.',
+    'errorWorkerName' => 'השם חייב להתחיל באות לטינית קטנה ולהכיל רק אותיות לטיניות קטנות, ספרות ומקפים (עד %%max%% תווים).',
+    'errorWorkerNameDuplicate' => 'תהליך אחר כבר משתמש בשם הזה.',
+    'errorWorkerCmd' => 'הזינו את הפקודה של התהליך: שורה אחת ללא תווי בקרה (עד %%max%% תווים).',
     'errorProxyTimeout' => 'זמן ההמתנה לפרוקסי חייב להיות 0 או מספר שלם של שניות בין %%min%% ל-%%max%%.',
 
     // Field names used in error messages

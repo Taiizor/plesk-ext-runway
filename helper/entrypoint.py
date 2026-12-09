@@ -38,6 +38,7 @@ COMMANDS = {
     "install": cmd_install,
     "uninstall": cmd_uninstall,
     "operations": cmd_operations,
+    "schedules": cmd_schedules,
     "server-notifications": cmd_server_notifications,
     "isolation": cmd_isolation,
     "app-metrics": cmd_app_metrics,
@@ -120,6 +121,9 @@ def main(argv):
         return 0
     if command == "_rerender" and len(argv) == 3:
         internal_rerender(v_domain_id(argv[2]))
+        return 0
+    if command == "_schedule" and len(argv) == 4:
+        internal_schedule(v_domain_id(argv[2]), v_int(argv[3], 1, SCHEDULE_ID_MAX, "task"))
         return 0
     if command == "_notify" and len(argv) == 3:
         ops_deliver(argv[2])

@@ -430,7 +430,7 @@ class ApiController extends pm_Controller_Action
 
     /**
      * api/app, api/app/save, api/app/control, api/app/status, api/app/logs, api/app/remove,
-     * api/app/sample, api/app/fetch.
+     * api/app/sample, api/app/fetch, api/app/operations, api/app/schedules, api/app/isolation.
      */
     public function appAction()
     {
@@ -469,6 +469,12 @@ class ApiController extends pm_Controller_Action
                 case 'operations':
                     $body = $this->getRequest()->isPost() ? $this->body() : ['action' => 'status'];
                     return Modules_Runway_Operations::call($this->appModel(), $body);
+                case 'schedules':
+                    $write = $this->getRequest()->isPost();
+                    if ($write) {
+                        $this->requirePost();
+                    }
+                    return Modules_Runway_Schedules::call($this->appModel(), $write ? $this->body() : [], $write);
                 case 'isolation':
                     $write = $this->getRequest()->isPost();
                     if ($write) {

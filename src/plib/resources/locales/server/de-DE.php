@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk hat den Dokumentstamm nicht geändert: %%details%%',
     'errorTaskCmd' => 'Der Befehl muss einzeilig sein und darf keine Steuerzeichen enthalten (max. 1000 Zeichen).',
     'errorTaskTimeout' => 'Das Zeitlimit des Befehls muss zwischen 5 und 300 Sekunden liegen.',
+    'errorScheduleCount' => 'Eine Anwendung kann höchstens %%max%% geplante Aufgaben haben.',
+    'errorScheduleName' => 'Die Bezeichnung muss 1 bis %%max%% Zeichen ohne Steuerzeichen enthalten.',
+    'errorScheduleExpression' => 'Geben Sie einen gültigen systemd-Kalenderausdruck ein, zum Beispiel hourly oder *-*-* 03:30.',
+    'errorScheduleInterval' => 'Der Zeitplan darf höchstens einmal pro Minute ausgeführt werden.',
+    'errorScheduleTimeout' => 'Das Zeitlimit muss zwischen %%min%% und %%max%% Sekunden liegen.',
+    'errorWorkersCount' => 'Eine Anwendung kann höchstens %%max%% zusätzliche Prozesse haben.',
+    'errorWorkerName' => 'Der Name muss mit einem Kleinbuchstaben beginnen und darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten (höchstens %%max%% Zeichen).',
+    'errorWorkerNameDuplicate' => 'Ein anderer Prozess hat bereits diesen Namen.',
+    'errorWorkerCmd' => 'Geben Sie den Befehl des Prozesses ein: eine einzelne Zeile ohne Steuerzeichen (max. %%max%% Zeichen).',
     'errorProxyTimeout' => 'Das Proxy-Zeitlimit muss 0 oder eine ganze Sekundenzahl zwischen %%min%% und %%max%% sein.',
 
     // Field names used in error messages

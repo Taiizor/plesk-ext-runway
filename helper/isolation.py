@@ -516,8 +516,10 @@ def cmd_isolation(payload):
                 if state.get("listen") == "unix":
                     ensure_socket_dir(domain_id, pw)
                 isolation_probe(state, pw, options)
-            # Stop every old slot before changing policy: no old unconfined process may remain.
+            # Stop every old slot before changing policy: no old unconfined process may remain
+            # (the additional processes included; the deployment below starts them again).
             systemctl("stop", *existing_app_units(domain_id), check=True, timeout=120)
+            processes_stop(domain_id, disable=False, check=True)
             try:
                 ensure_dir(ISOLATION_CONFIG_DIR, 0o700)
                 write_json(isolation_config_path(domain_id), options)
@@ -530,6 +532,7 @@ def cmd_isolation(payload):
             except Exception:
                 update_state_flags(domain_id, stopped=True)
                 systemctl("stop", *existing_app_units(domain_id), timeout=120)
+                processes_stop(domain_id)
                 raise
         finally:
             lock.release()

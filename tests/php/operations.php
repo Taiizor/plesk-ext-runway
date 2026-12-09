@@ -48,11 +48,18 @@ class Modules_Runway_Runtime
     public static function unixSupported($runtime, $version) { return true; }
 }
 class Modules_Runway_Exception extends Exception {}
-class Modules_Runway_ValidationException extends Modules_Runway_Exception {}
+class Modules_Runway_ValidationException extends Modules_Runway_Exception
+{
+    private $errors;
+    public function __construct(array $errors) { $this->errors = $errors; parent::__construct('validation'); }
+    public function getErrors() { return $this->errors; }
+}
 class Modules_Runway_Access
 {
     const PERMISSION = 'manage_runway_apps';
+    public static $manage = true;
     public static function isAdmin() { return false; }
+    public static function canManage($domain) { return self::$manage; }
 }
 class Modules_Runway_WebConfig
 {
@@ -89,6 +96,17 @@ class Modules_Runway_Helper
             }
             return ['options' => ['notifications' => false, 'notification_secret' => ''], 'last' => null];
         }
+        if ($command === 'schedules' && $payload['action'] === 'check') {
+            return ['results' => array_map(function ($expression) {
+                if ($expression === 'bogus') {
+                    return ['ok' => false, 'code' => 'schedule_invalid'];
+                }
+                return $expression === '*:*:0/10' ? ['ok' => false, 'code' => 'schedule_too_frequent'] : ['ok' => true, 'next' => null];
+            }, $payload['schedules'])];
+        }
+        if ($command === 'schedules') {
+            return ['schedules' => isset($payload['schedules']) ? $payload['schedules'] : [], 'runs' => [], 'running' => [], 'next' => []];
+        }
         if ($command === 'operations' && $payload['action'] === 'export') {
             return ['bundle' => ['schema' => 1, 'operations' => ['backup' => true]]];
         }
@@ -104,6 +122,7 @@ class Modules_Runway_Helper
 
 $root = dirname(__DIR__, 2) . '/src/plib/';
 foreach (['library/Settings.php', 'library/Policies.php', 'library/App.php', 'library/Operations.php', 'library/Reconcile.php',
+             'library/Schedules.php',
              'hooks/Limits.php', 'hooks/Permissions.php', 'hooks/Backup/Domain.php'] as $file) {
     require $root . $file;
 }
@@ -228,4 +247,88 @@ check(!Modules_Runway_Settings::update(['opsDefaults' => ['notification_format' 
 check(Modules_Runway_Settings::opsDefaults()['notification_format'] === 'teams', 'Saved server default format must be kept');
 check(isset(Modules_Runway_Settings::update(['opsDefaults' => ['notification_format' => 'smtp']])['ops_notification_format']),
     'Unknown payload formats must be rejected');
-echo "PHP operation, recovery and plan-policy contracts passed.\n";
+// Resource alerts: memory_high and cpu_high are application events; disk_low has no domain and is
+// selectable for the server-wide webhook only.
+check(!Modules_Runway_Settings::update(['opsDefaults' => ['notification_events' => ['memory_high', 'cpu_high']]]),
+    'Resource alerts must be valid server defaults');
+check(isset(Modules_Runway_Settings::update(['opsDefaults' => ['notification_events' => ['disk_low']]])['ops_notification_events']),
+    'A server event must not be selectable in the per-domain template');
+Modules_Runway_Helper::$calls = [];
+check(!Modules_Runway_Settings::update(['serverNotifications' => ['notification_events' => ['disk_low', 'memory_high']]]),
+    'disk_low must be selectable for the server-wide webhook');
+check(Modules_Runway_Helper::$calls === [['server-notifications', ['action' => 'save', 'options' => [
+    'notification_events' => ['disk_low', 'memory_high']]]]], 'Server webhook events must reach the helper');
+Modules_Runway_Helper::$calls = [];
+foreach ([['disk_full'], 'disk_low', ['first' => 'disk_low'], [['disk_low']]] as $events) {
+    check(Modules_Runway_Settings::update(['serverNotifications' => ['notification_events' => $events]])
+        === ['srv_notification_events' => ['errorInvalidValue']], 'Invalid server webhook events must be rejected');
+}
+check(!Modules_Runway_Helper::$calls, 'Invalid server webhook events must not reach the helper');
+// Scheduled tasks: customers who may manage the application edit them; the panel validates every
+// field before the helper (systemd-analyze) checks the expressions, and nothing is saved on an error.
+$app = new Modules_Runway_App($domain);
+$schedules = function (array $body, $write = true) use ($app) {
+    return Modules_Runway_Schedules::call($app, $body, $write);
+};
+$rejects = function (array $body) use ($schedules) {
+    try {
+        $schedules($body);
+    } catch (Modules_Runway_ValidationException $e) {
+        return $e->getErrors();
+    } catch (Modules_Runway_Exception $e) {
+        return $e->getMessage();
+    }
+    throw new RuntimeException('Scheduled task request accepted: ' . json_encode($body));
+};
+$helperCommands = function () {
+    return array_map(function ($call) { return $call[0] . ':' . $call[1]['action']; }, Modules_Runway_Helper::$calls);
+};
+$task = ['name' => ' Cleanup ', 'command' => ' php artisan cleanup ', 'schedule' => ' hourly ', 'timeout' => '900', 'enabled' => true];
+Modules_Runway_Helper::$calls = [];
+$status = $schedules([], false);
+check($status['canEdit'] === true && Modules_Runway_Helper::$calls === [['schedules', ['domain_id' => 17, 'action' => 'status']]],
+    'Scheduled task status must come from the helper with the edit permission');
+Modules_Runway_Access::$manage = false;
+Modules_Runway_Helper::$calls = [];
+check($rejects(['action' => 'save', 'schedules' => [$task]]) === 'errorAccessDenied' && !Modules_Runway_Helper::$calls,
+    'Users who may not manage the application must not edit its scheduled tasks');
+check($schedules([], false)['canEdit'] === false, 'Status must report a read-only view');
+Modules_Runway_Access::$manage = true;
+Modules_Runway_Helper::$calls = [];
+$errors = $rejects(['action' => 'save', 'schedules' => [
+    ['name' => '', 'command' => "echo\nrm", 'schedule' => '%n', 'timeout' => 5, 'enabled' => 'yes'],
+    ['name' => str_repeat('x', 61), 'command' => str_repeat('x', 1001), 'schedule' => '-h', 'timeout' => '21601'],
+]]);
+check(array_keys($errors) === ['tasks[0][name]', 'tasks[0][command]', 'tasks[0][schedule]', 'tasks[0][timeout]', 'tasks[0][enabled]',
+    'tasks[1][name]', 'tasks[1][command]', 'tasks[1][schedule]', 'tasks[1][timeout]'], 'Every invalid task field must be reported');
+check($errors['tasks[0][schedule]'] === ['errorScheduleExpression'] && $errors['tasks[0][command]'] === ['errorTaskCmd'],
+    'Task field errors must use the panel wording');
+check(!Modules_Runway_Helper::$calls, 'Invalid task fields must not reach the helper');
+check($rejects(['action' => 'save', 'schedules' => array_fill(0, 11, $task)]) === ['tasks' => ['errorScheduleCount']],
+    'More than ten tasks must be refused');
+check($rejects(['action' => 'save', 'schedules' => ['a' => $task]]) === ['tasks' => ['errorInvalidValue']],
+    'Tasks must be a list');
+Modules_Runway_Helper::$calls = [];
+$errors = $rejects(['action' => 'save', 'schedules' => [$task, ['schedule' => 'bogus'] + $task, ['schedule' => '*:*:0/10'] + $task]]);
+check($errors === ['tasks[1][schedule]' => ['errorScheduleExpression'], 'tasks[2][schedule]' => ['errorScheduleInterval']],
+    'Expressions systemd refuses must be reported on their task');
+check($helperCommands() === ['schedules:check'], 'A refused expression must not save anything');
+Modules_Runway_Helper::$calls = [];
+$errors = $rejects(['action' => 'save', 'schedules' => [['name' => ''] + $task, ['schedule' => 'bogus'] + $task]]);
+check($errors === ['tasks[0][name]' => ['errorScheduleName'], 'tasks[1][schedule]' => ['errorScheduleExpression']]
+    && $helperCommands() === ['schedules:check'], 'Field and expression errors must be reported together');
+Modules_Runway_Helper::$calls = [];
+$saved = $schedules(['action' => 'save', 'schedules' => [['id' => 4] + $task, ['id' => '5', 'timeout' => ''] + $task]]);
+check($helperCommands() === ['schedules:check', 'schedules:save'] && $saved['canEdit'] === true, 'A valid save must check, then save');
+check(Modules_Runway_Helper::$calls[1][1]['schedules'] === [
+    ['name' => 'Cleanup', 'command' => 'php artisan cleanup', 'schedule' => 'hourly', 'timeout' => 900, 'enabled' => true, 'id' => 4],
+    ['name' => 'Cleanup', 'command' => 'php artisan cleanup', 'schedule' => 'hourly', 'timeout' => 600, 'enabled' => true],
+], 'Saved tasks must be normalized and keep integer ids only');
+Modules_Runway_Helper::$calls = [];
+$schedules(['action' => 'run', 'index' => 1, 'id' => 4, 'command' => 'injected']);
+check(Modules_Runway_Helper::$calls === [['schedules', ['domain_id' => 17, 'action' => 'run', 'index' => 1, 'id' => 4]]],
+    'Run now must pass only the task position and id');
+foreach ([['action' => 'run'], ['action' => 'output', 'index' => -1], ['action' => 'output', 'index' => 10], ['action' => 'drop']] as $body) {
+    check(is_string($rejects($body)), 'Invalid scheduled task actions must be refused');
+}
+echo "PHP operation, recovery, plan-policy and scheduled task contracts passed.\n";

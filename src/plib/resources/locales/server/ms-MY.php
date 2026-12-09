@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk tidak mengubah akar dokumen: %%details%%',
     'errorTaskCmd' => 'Perintah mestilah satu baris tanpa aksara kawalan (maks. 1000 aksara).',
     'errorTaskTimeout' => 'Tamat masa perintah mestilah antara 5 dan 300 saat.',
+    'errorScheduleCount' => 'Satu aplikasi boleh mempunyai paling banyak %%max%% tugas berjadual.',
+    'errorScheduleName' => 'Nama mesti mengandungi 1 hingga %%max%% aksara tanpa aksara kawalan.',
+    'errorScheduleExpression' => 'Masukkan ungkapan kalendar systemd yang sah, contohnya hourly atau *-*-* 03:30.',
+    'errorScheduleInterval' => 'Jadual tidak boleh berjalan lebih daripada sekali seminit.',
+    'errorScheduleTimeout' => 'Had masa mesti antara %%min%% dan %%max%% saat.',
+    'errorWorkersCount' => 'Satu aplikasi boleh mempunyai paling banyak %%max%% proses tambahan.',
+    'errorWorkerName' => 'Nama mesti bermula dengan huruf kecil dan hanya mengandungi huruf kecil, digit dan sempang (paling banyak %%max%% aksara).',
+    'errorWorkerNameDuplicate' => 'Proses lain sudah menggunakan nama ini.',
+    'errorWorkerCmd' => 'Masukkan perintah proses: satu baris tanpa aksara kawalan (maks. %%max%% aksara).',
     'errorProxyTimeout' => 'Tamat masa proksi mestilah 0 atau nombor bulat saat antara %%min%% dan %%max%%.',
 
     // Field names used in error messages

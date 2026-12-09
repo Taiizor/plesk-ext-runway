@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk ei muuttanut sivuston juurihakemistoa: %%details%%',
     'errorTaskCmd' => 'Komennon on oltava yksirivinen ilman ohjausmerkkejä (enintään 1000 merkkiä).',
     'errorTaskTimeout' => 'Komennon aikakatkaisun on oltava 5–300 sekuntia.',
+    'errorScheduleCount' => 'Sovelluksella voi olla enintään %%max%% ajastettua tehtävää.',
+    'errorScheduleName' => 'Nimessä on oltava 1–%%max%% merkkiä ilman ohjausmerkkejä.',
+    'errorScheduleExpression' => 'Anna kelvollinen systemd-kalenterilauseke, esimerkiksi hourly tai *-*-* 03:30.',
+    'errorScheduleInterval' => 'Aikataulu ei saa suorittua useammin kuin kerran minuutissa.',
+    'errorScheduleTimeout' => 'Aikakatkaisun on oltava %%min%%–%%max%% sekuntia.',
+    'errorWorkersCount' => 'Sovelluksella voi olla enintään %%max%% lisäprosessia.',
+    'errorWorkerName' => 'Nimen on alettava pienellä kirjaimella, ja se saa sisältää vain pieniä kirjaimia, numeroita ja yhdysmerkkejä (enintään %%max%% merkkiä).',
+    'errorWorkerNameDuplicate' => 'Toisella prosessilla on jo tämä nimi.',
+    'errorWorkerCmd' => 'Anna prosessin komento: yksi rivi ilman ohjausmerkkejä (enintään %%max%% merkkiä).',
     'errorProxyTimeout' => 'Välityspalvelimen aikakatkaisun on oltava 0 tai kokonaisluku sekunteina välillä %%min%%–%%max%%.',
 
     // Field names used in error messages

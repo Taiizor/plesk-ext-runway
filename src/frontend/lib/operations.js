@@ -10,7 +10,10 @@ const SECRET_FIELDS = ['notification_secret', 'clear_notification_secret', 'has_
 /** Webhook payload formats and selectable events (the PHP settings and the helper validate the same lists). */
 export const NOTIFICATION_FORMATS = ['generic', 'slack', 'discord', 'telegram', 'teams', 'google_chat', 'ntfy'];
 export const NOTIFICATION_EVENTS = ['deploy_started', 'deploy_succeeded', 'deploy_failed', 'health_restart', 'health_paused',
-    'health_recovered', 'app_start', 'app_stop', 'app_crashed', 'app_tampered', 'recovery_restored'];
+    'health_recovered', 'app_start', 'app_stop', 'app_crashed', 'app_tampered', 'recovery_restored', 'memory_high', 'cpu_high',
+    'schedule_failed'];
+/** The server-wide webhook also offers the server events, which have no domain. */
+export const SERVER_NOTIFICATION_EVENTS = [...NOTIFICATION_EVENTS, 'disk_low'];
 
 const URL_PLACEHOLDERS = {
     slack: 'https://hooks.slack.com/services/<T>/<B>/<TOKEN>',
@@ -65,7 +68,7 @@ export const notificationOutcome = record => {
         status,
         reason: ok ? '' : (status ? `HTTP ${status}` : String(record.error || '')),
         attempts: Number.isInteger(record.attempts) ? record.attempts : 1,
-        event: NOTIFICATION_EVENTS.includes(record.event) ? record.event : null,
+        event: SERVER_NOTIFICATION_EVENTS.includes(record.event) ? record.event : null,
     };
 };
 

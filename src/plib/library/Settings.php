@@ -56,8 +56,14 @@ class Modules_Runway_Settings
 
     /** Webhook payload formats and selectable events; the helper validates the same lists. */
     const NOTIFICATION_FORMATS = ['generic', 'slack', 'discord', 'telegram', 'teams', 'google_chat', 'ntfy'];
+    /** Events of an application: a domain's webhook and the per-domain template (opsDefaults). */
     const NOTIFICATION_EVENTS = ['deploy_started', 'deploy_succeeded', 'deploy_failed', 'health_restart', 'health_paused',
-        'health_recovered', 'app_start', 'app_stop', 'app_crashed', 'app_tampered', 'recovery_restored'];
+        'health_recovered', 'app_start', 'app_stop', 'app_crashed', 'app_tampered', 'recovery_restored',
+        'memory_high', 'cpu_high', 'schedule_failed'];
+    /** The server-wide webhook: every application event plus the server events without a domain. */
+    const SERVER_NOTIFICATION_EVENTS = ['deploy_started', 'deploy_succeeded', 'deploy_failed', 'health_restart',
+        'health_paused', 'health_recovered', 'app_start', 'app_stop', 'app_crashed', 'app_tampered', 'recovery_restored',
+        'memory_high', 'cpu_high', 'schedule_failed', 'disk_low'];
     /** Server-wide webhook fields the panel may pass on to the helper's server-notifications command. */
     const SERVER_NOTIFICATION_KEYS = ['notifications', 'notification_format', 'notification_url', 'notification_secret',
         'clear_notification_secret', 'notification_events'];
@@ -211,6 +217,10 @@ class Modules_Runway_Settings
             } else {
                 $serverNotifications = array_intersect_key($values['serverNotifications'],
                     array_flip(self::SERVER_NOTIFICATION_KEYS));
+                if (isset($serverNotifications['notification_events'])
+                        && !self::validEvents($serverNotifications['notification_events'], self::SERVER_NOTIFICATION_EVENTS)) {
+                    $errors['srv_notification_events'][] = pm_Locale::lmsg('errorInvalidValue');
+                }
             }
         }
         if (!$errors && $serverNotifications !== null) {
@@ -322,6 +332,24 @@ class Modules_Runway_Settings
             }
         }
         return $result;
+    }
+
+    /**
+     * @param mixed $events Selected notification events
+     * @param array $allowed
+     * @return bool True for a list of known event names
+     */
+    private static function validEvents($events, array $allowed)
+    {
+        if (!is_array($events) || array_values($events) !== $events) {
+            return false;
+        }
+        foreach ($events as $event) {
+            if (!is_string($event) || !in_array($event, $allowed, true)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

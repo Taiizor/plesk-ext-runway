@@ -412,6 +412,173 @@ class OperationsTests(unittest.TestCase):
         self.assertEqual([("app_crashed", {"state": "restarted", "result": "exit-code", "restarts": 2}),
                           ("app_crashed", {"state": "failed", "result": "oom-kill", "restarts": 3})], events)
 
+    def resource_samples(self, state, values, start=1000, shown=None, isolated=False):
+        """Feeds (memory MiB, CPU %) samples a minute apart to ops_watch_resources; returns the events."""
+        shown = shown or {self.h.app_unit(17): {"ActiveState": "active"}}
+        events = []
+        with mock.patch.object(self.h, "ops_event", side_effect=lambda st, event, detail=None: events.append((event, detail))), \
+                mock.patch.object(self.h, "isolation_options", return_value={"enabled": isolated}):
+            for index, (memory_mb, cpu) in enumerate(values):
+                sample = {"timestamp": start + 60 * index, "memory_used_bytes": memory_mb * 1048576, "cpu_percent": cpu}
+                self.h.ops_watch_resources(state, shown, sample)
+        return events
+
+    def test_resource_alerts_need_five_samples_and_rearm_below_80_percent(self):
+        self.enable_notifications()
+        state = dict(self.state, limits={"memory_mb": 100, "cpu_percent": 50})
+        alerts = Path(self.h.ops_dir(17), "alerts.json")
+        # Memory: four high samples and a dip do not count; the fifth consecutive one fires once; a
+        # sample between 80 and 90 % does not re-arm; one below 80 % does.
+        memory = [95, 95, 95, 95, 89] + [95] * 5 + [99, 85] + [95] * 5 + [79] + [90] * 5
+        events = self.resource_samples(state, [(value, 5.0) for value in memory])
+        self.assertEqual([("memory_high", {"used_mb": 95, "limit_mb": 100, "percent": 95.0}),
+                          ("memory_high", {"used_mb": 90, "limit_mb": 100, "percent": 90.0})], events)
+        self.assertEqual({"count": 5, "fired": True}, json.loads(alerts.read_text())["memory_high"])
+        # A reused measurement (the same timestamp) counts once.
+        self.assertEqual([], self.resource_samples(state, [(10, 5.0)], start=10000))
+        self.assertFalse(alerts.exists())
+        for _ in range(5):
+            self.assertEqual([], self.resource_samples(state, [(95, 5.0)], start=20000))
+        self.assertEqual({"count": 1, "fired": False}, json.loads(alerts.read_text())["memory_high"])
+        # CPU: 95 % of the 50 % quota; 47.5 % (95 %) counts, 47 % (94 %) resets the count.
+        os.remove(alerts)
+        cpu = [48.0] * 4 + [47.0] + [47.5] * 5 + [47.0] + [48.0] * 5 + [39.0] + [49.0] * 5
+        events = self.resource_samples(state, [(10, value) for value in cpu], start=30000)
+        self.assertEqual([("cpu_high", {"cpu_percent": 47.5, "limit_percent": 50}),
+                          ("cpu_high", {"cpu_percent": 49.0, "limit_percent": 50})], events)
+        # Nothing pending: the state file goes away.
+        self.resource_samples(state, [(10, 5.0)], start=40000)
+        self.assertFalse(alerts.exists())
+
+    def test_resource_alerts_skip_apps_without_limits_and_reset_stopped_apps(self):
+        busy = [(4096, 800.0)] * 6
+        # Events off: nothing is evaluated or written, even with limits.
+        self.assertEqual([], self.resource_samples(dict(self.state, limits={"memory_mb": 100}), busy))
+        self.assertFalse(Path(self.h.ops_dir(17)).exists())
+        self.enable_notifications()
+        alerts = Path(self.h.ops_dir(17), "alerts.json")
+        self.assertEqual([], self.resource_samples(dict(self.state, limits={"memory_mb": 0, "cpu_percent": 0}), busy))
+        self.assertEqual([], self.resource_samples(self.state, busy, start=5000))
+        self.assertFalse(alerts.exists())
+        # Isolation applies its default limits (1 GiB, one CPU): those are effective limits too.
+        events = self.resource_samples(self.state, [(1000, 99.0)] * 5, start=6000, isolated=True)
+        self.resource_samples(self.state, [(10, 1.0)], start=6500, isolated=True)
+        self.assertEqual(["memory_high", "cpu_high"], [event for event, _detail in events])
+        self.assertEqual(1024, events[0][1]["limit_mb"])
+        self.assertFalse(alerts.exists())
+        state = dict(self.state, limits={"memory_mb": 100})
+        for down in (dict(state, stopped=True), dict(state, enabled=False), dict(state, suspended=True)):
+            with self.subTest(down={key: down[key] for key in ("stopped", "enabled", "suspended")}):
+                self.assertEqual(["memory_high"], [event for event, _ in self.resource_samples(state, [(95, 0)] * 5, start=7000)])
+                self.assertTrue(alerts.exists())
+                # Stopped, disabled or suspended: never an alert, and the state is reset.
+                self.assertEqual([], self.resource_samples(down, [(95, 0)] * 6, start=8000))
+                self.assertFalse(alerts.exists())
+                self.assertEqual([], self.resource_samples(state, [(95, 0)] * 4, start=9000))
+                self.assertEqual(["memory_high"], [event for event, _ in self.resource_samples(state, [(95, 0)], start=9600)])
+                self.resource_samples(down, [(0, 0)], start=9700)
+                self.assertFalse(alerts.exists())
+        # A unit that is not running counts as idle; two running slots double the limit.
+        self.resource_samples(state, [(95, 0)] * 4, start=11000)
+        failed = {self.h.app_unit(17): {"ActiveState": "failed"}}
+        self.assertEqual([], self.resource_samples(state, [(95, 0)], start=11300, shown=failed))
+        self.assertFalse(alerts.exists())
+        slots = dict(state, zero_downtime=True, slot="a")
+        both = {unit: {"ActiveState": "active"} for unit in (self.h.app_unit(17, "a"), self.h.app_unit(17, "b"))}
+        self.assertEqual([], self.resource_samples(slots, [(150, 0)] * 5, start=12000, shown=both))
+        events = self.resource_samples(slots, [(190, 0)] * 5, start=13000, shown=both)
+        self.assertEqual([("memory_high", {"used_mb": 190, "limit_mb": 200, "percent": 95.0})], events)
+
+    def test_disk_low_goes_only_to_the_server_webhook_and_is_throttled(self):
+        gib = 1024 ** 3
+        alerts = Path(self.h.OPS_DATA_DIR, "server-alerts.json")
+        queued = []
+
+        def check(free, total):
+            with mock.patch.object(self.h, "ops_disk_usage", return_value=("/var/www/vhosts", free, total)), \
+                    mock.patch.object(self.h, "_ops_start_delivery", side_effect=lambda event_id: queued.append(event_id) or True):
+                self.h.ops_watch_disk()
+
+        # Without a server webhook that selects it: nothing is measured, queued or written.
+        self.enable_notifications()
+        with mock.patch.object(self.h, "ops_disk_usage") as usage:
+            self.h.ops_watch_disk()
+        usage.assert_not_called()
+        self.assertFalse(self.h.ops_server_event("disk_low", {}))
+        self.h.cmd_server_notifications({"action": "save", "options": {
+            "notifications": True, "notification_url": "https://example.com/admin", "notification_events": ["app_crashed"]}})
+        check(1 * gib, 100 * gib)
+        self.assertEqual(([], False), (queued, alerts.exists()))
+        self.h.cmd_server_notifications({"action": "save", "options": {"notification_events": ["disk_low", "memory_high"]}})
+        check(1 * gib, 100 * gib)
+        self.assertEqual(1, len(queued))
+        job = json.loads(Path(self.h.ops_outbox_dir(), queued[0] + ".json").read_text())
+        self.assertEqual(["server"], job["targets"])
+        self.assertNotIn("sysuser", job)
+        self.assertNotIn("domain_id", job)
+        self.assertEqual(("disk_low", ""), (job["event"]["event"], job["event"]["domain"]))
+        self.assertEqual({"path": "/var/www/vhosts", "free_mb": 1024, "total_mb": 102400, "free_percent": 1.0},
+                         job["event"]["detail"])
+        # Still low: at most once every six hours.
+        check(1 * gib, 100 * gib)
+        check(5 * gib, 100 * gib)
+        self.assertEqual(1, len(queued))
+        stored = json.loads(alerts.read_text())
+        stored["disk_low"]["sent_epoch"] -= self.h.OPS_DISK_REPEAT + 1
+        alerts.write_text(json.dumps(stored))
+        check(1 * gib, 100 * gib)
+        self.assertEqual(2, len(queued))
+        # Between the thresholds nothing changes; above 15 % and 3 GiB it re-arms.
+        check(12 * gib, 100 * gib)
+        self.assertTrue(alerts.exists())
+        check(20 * gib, 100 * gib)
+        self.assertFalse(alerts.exists())
+        # Low by the absolute bound (15 % free, but less than 2 GiB): sent at once after re-arming.
+        check(int(1.5 * gib), 10 * gib)
+        self.assertEqual(3, len(queued))
+        # Delivery: the server target only, as nobody; no domain record.
+        nobody = SimpleNamespace(pw_name="nobody", pw_dir="/nonexistent", pw_uid=65534, pw_gid=65534)
+        with mock.patch.object(self.h.pwd, "getpwnam", return_value=nobody), \
+                mock.patch.object(self.h, "call_as_user", return_value={"state": "succeeded", "status": 204}) as send:
+            self.h.ops_deliver(queued[-1])
+        send.assert_called_once()
+        self.assertIs(nobody, send.call_args[0][0])
+        last = self.h.cmd_server_notifications({"action": "status"})["last"]
+        self.assertEqual(("succeeded", "", "disk_low"), (last["state"], last["domain"], last["event"]))
+        self.assertFalse(Path(self.h.ops_dir(17), "notification.json").exists())
+        self.assertFalse(Path(self.h.ops_dir(17), "events.json").exists())
+        # Only server events can take this path, and a server event never reaches a domain target.
+        self.assertFalse(self.h.ops_server_event("app_crashed", {}))
+        with self.assertRaises(self.h.HelperError):
+            self.h.ops_queue_notification(None, {"id": self.release, "event": "disk_low"}, ["domain"])
+
+    def test_disk_low_is_selectable_only_for_the_server_webhook(self):
+        for events in (["disk_low"], ["memory_high", "disk_low"], ["unknown"], [["memory_high"]]):
+            with self.subTest(events=events), self.assertRaises(self.h.HelperError):
+                self.h.ops_validate({"notification_events": events})
+        self.assertEqual(["memory_high", "cpu_high"],
+                         self.h.ops_save(17, {"notification_events": ["memory_high", "cpu_high", "memory_high"]})["notification_events"])
+        with self.assertRaises(self.h.HelperError):
+            self.h.cmd_operations({"domain_id": 17, "action": "save", "options": {"notification_events": ["disk_low"]}})
+        status = self.h.cmd_server_notifications({"action": "save", "options": {
+            "notification_events": ["disk_low", "memory_high", "cpu_high", "app_crashed"]}})
+        self.assertEqual(["disk_low", "memory_high", "cpu_high", "app_crashed"], status["options"]["notification_events"])
+        with self.assertRaises(self.h.HelperError):
+            self.h.cmd_server_notifications({"action": "save", "options": {"notification_events": ["test"]}})
+        # Payloads: the server event has an empty domain; chat formats label the new details.
+        event = {"id": self.release, "event": "disk_low", "time": "2026-12-09T12:00:00+00:00", "domain": "",
+                 "server": "host.test", "detail": {"path": "/var/www/vhosts", "free_mb": 1024, "free_percent": 4.5}}
+        body = json.loads(self.h._ops_notification_request({"notification_format": "generic"}, event)[0])
+        self.assertEqual(("", "Server disk space is low", "danger"), (body["domain"], body["title"], body["severity"]))
+        text = json.loads(self.h._ops_notification_request({"notification_format": "google_chat"}, event)[0])["text"]
+        self.assertIn("Free space: 1024 MiB", text)
+        self.assertIn("Free: 4.5 %", text)
+        self.assertNotIn("Domain", text)
+        view = self.h.ops_notification_view(dict(event, event="memory_high", domain="api.test",
+                                                 detail={"used_mb": 95, "limit_mb": 100, "percent": 95.0}))
+        self.assertEqual(("Memory use is close to the limit", "warning"), (view["title"], view["severity"]))
+        self.assertEqual([("Memory used", "95 MiB"), ("Memory limit", "100 MiB"), ("Share of the limit", "95.0 %")], view["lines"])
+
     def test_running_app_refuses_recovery_or_release_clear(self):
         self.h.ops_save(17, {"backup": True})
         bundle = self.h.ops_export(self.state, self.options(backup=True))["bundle"]

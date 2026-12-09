@@ -403,6 +403,8 @@ def contain_tampering(state, detail):
         systemctl("disable", "--now", *existing_app_units(domain_id), timeout=120)
     else:
         systemctl("disable", "--now", UNIT_APP % domain_id, timeout=120)
+    # The additional processes stop with it (Start runs them again).
+    processes_stop(domain_id)
     for name in names:
         unlink_socket_entry(domain_id, name)
     with FileLock("ports"):
@@ -488,7 +490,11 @@ def forced_env(state):
     else:
         port = str(state["port"])
         env.update({"PORT": port, "HOST": "127.0.0.1", "LISTEN_ADDR": "127.0.0.1:" + port})
-    if state.get("_slot"):
+    if state.get("_process"):
+        # An additional process (processes.py): its name; the endpoint variables above are the live
+        # instance's (the process itself cannot bind a TCP port).
+        env["RUNWAY_PROCESS"] = state["_process"]
+    elif state.get("_slot"):
         # Zero-downtime slot (docs/DESIGN.md section 12): its socket or port is in the variables above.
         env["RUNWAY_SLOT"] = state["_slot"]
     return env
@@ -564,6 +570,23 @@ def render_app_unit(state, pw):
         ("SyslogIdentifier=runway-app-%d-%s" % (domain_id, slot)) if slot else ("SyslogIdentifier=runway-app-%d" % domain_id),
         # Unix socket mode needs a group-connectable socket (group = web server group).
         "UMask=%s" % ("0007" if state.get("listen") == "unix" else "0027"),
+    ] + unit_hardening_lines(domain_id)
+    if cached_systemd_version() >= 249:
+        # Applications may only bind their own port, so a Runway app can never squat another
+        # app's port (Unix sockets are not affected by these settings).
+        if state.get("listen") == "unix":
+            lines.append("SocketBindDeny=any")
+        else:
+            lines += ["SocketBindAllow=tcp:%d" % int(state["port"]), "SocketBindDeny=any"]
+    lines += unit_limit_lines(state)
+    lines += ["", "[Install]", "WantedBy=multi-user.target", ""]
+    return "\n".join(lines)
+
+
+def unit_hardening_lines(domain_id):
+    """Sandboxing and accounting of the application's services (its unit, zero-downtime slots and
+    additional processes)."""
+    return [
         "LimitNOFILE=65536",
         "NoNewPrivileges=yes",
         "PrivateTmp=yes",
@@ -586,13 +609,12 @@ def render_app_unit(state, pw):
         "BlockIOAccounting=yes",
         "IPAccounting=yes",
     ]
-    if cached_systemd_version() >= 249:
-        # Applications may only bind their own port, so a Runway app can never squat another
-        # app's port (Unix sockets are not affected by these settings).
-        if state.get("listen") == "unix":
-            lines.append("SocketBindDeny=any")
-        else:
-            lines += ["SocketBindAllow=tcp:%d" % int(state["port"]), "SocketBindDeny=any"]
+
+
+def unit_limit_lines(state):
+    """Resource limits of one service of the application (each instance and each additional
+    process gets them on its own)."""
+    lines = []
     limits = isolation_limits(state)
     if limits["memory_mb"]:
         lines.append("MemoryMax=%dM" % limits["memory_mb"])
@@ -606,8 +628,7 @@ def render_app_unit(state, pw):
         # .NET runtime no longer finds the unit's MemoryMax and CPUQuota and sizes its heap for the
         # whole machine. Without the watch it sees the limits again (docs/DESIGN.md section 7).
         lines.append("MemoryPressureWatch=off")
-    lines += ["", "[Install]", "WantedBy=multi-user.target", ""]
-    return "\n".join(lines)
+    return lines
 
 
 def switch_allowance(state):

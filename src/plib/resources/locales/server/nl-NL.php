@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk heeft de documenthoofdmap niet gewijzigd: %%details%%',
     'errorTaskCmd' => 'De opdracht moet één regel zijn zonder stuurtekens (max. 1000 tekens).',
     'errorTaskTimeout' => 'De time-out van de opdracht moet tussen 5 en 300 seconden liggen.',
+    'errorScheduleCount' => 'Een applicatie kan maximaal %%max%% geplande taken hebben.',
+    'errorScheduleName' => 'De naam moet 1 tot %%max%% tekens bevatten zonder besturingstekens.',
+    'errorScheduleExpression' => 'Voer een geldige systemd-kalenderexpressie in, bijvoorbeeld hourly of *-*-* 03:30.',
+    'errorScheduleInterval' => 'De planning mag niet vaker dan één keer per minuut worden uitgevoerd.',
+    'errorScheduleTimeout' => 'De time-out moet tussen %%min%% en %%max%% seconden liggen.',
+    'errorWorkersCount' => 'Een applicatie kan maximaal %%max%% extra processen hebben.',
+    'errorWorkerName' => 'De naam moet met een kleine letter beginnen en mag alleen kleine letters, cijfers en koppeltekens bevatten (maximaal %%max%% tekens).',
+    'errorWorkerNameDuplicate' => 'Een ander proces heeft deze naam al.',
+    'errorWorkerCmd' => 'Voer de opdracht van het proces in: één regel zonder besturingstekens (max. %%max%% tekens).',
     'errorProxyTimeout' => 'De proxytime-out moet 0 of een geheel aantal seconden tussen %%min%% en %%max%% zijn.',
 
     // Field names used in error messages

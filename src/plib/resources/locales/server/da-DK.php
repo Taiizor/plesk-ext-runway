@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk ændrede ikke dokumentroden: %%details%%',
     'errorTaskCmd' => 'Kommandoen skal være på én linje uden kontroltegn (maks. 1000 tegn).',
     'errorTaskTimeout' => 'Kommandoens timeout skal være mellem 5 og 300 sekunder.',
+    'errorScheduleCount' => 'En applikation kan højst have %%max%% planlagte opgaver.',
+    'errorScheduleName' => 'Navnet skal indeholde 1 til %%max%% tegn uden kontroltegn.',
+    'errorScheduleExpression' => 'Angiv et gyldigt systemd-kalenderudtryk, for eksempel hourly eller *-*-* 03:30.',
+    'errorScheduleInterval' => 'Tidsplanen må ikke køre mere end én gang i minuttet.',
+    'errorScheduleTimeout' => 'Timeout skal være mellem %%min%% og %%max%% sekunder.',
+    'errorWorkersCount' => 'En applikation kan højst have %%max%% ekstra processer.',
+    'errorWorkerName' => 'Navnet skal starte med et lille bogstav og må kun indeholde små bogstaver, cifre og bindestreger (højst %%max%% tegn).',
+    'errorWorkerNameDuplicate' => 'En anden proces har allerede dette navn.',
+    'errorWorkerCmd' => 'Angiv processens kommando: én linje uden kontroltegn (maks. %%max%% tegn).',
     'errorProxyTimeout' => 'Proxy-timeout skal være 0 eller et helt antal sekunder mellem %%min%% og %%max%%.',
 
     // Field names used in error messages

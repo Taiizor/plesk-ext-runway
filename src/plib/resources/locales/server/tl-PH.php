@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Hindi pinalitan ng Plesk ang document root: %%details%%',
     'errorTaskCmd' => 'Dapat nasa isang linya lang ang command at walang control characters (max. 1000 character).',
     'errorTaskTimeout' => 'Ang timeout ng command ay dapat nasa pagitan ng 5 at 300 segundo.',
+    'errorScheduleCount' => 'Hanggang %%max%% naka-iskedyul na gawain lang ang maaaring magkaroon ang isang application.',
+    'errorScheduleName' => 'Ang pangalan ay dapat may 1 hanggang %%max%% character na walang control character.',
+    'errorScheduleExpression' => 'Maglagay ng wastong systemd calendar expression, halimbawa hourly o *-*-* 03:30.',
+    'errorScheduleInterval' => 'Hindi dapat tumakbo ang iskedyul nang higit sa isang beses bawat minuto.',
+    'errorScheduleTimeout' => 'Ang timeout ay dapat nasa pagitan ng %%min%% at %%max%% segundo.',
+    'errorWorkersCount' => 'Hanggang %%max%% karagdagang proseso lang ang maaaring magkaroon ang isang application.',
+    'errorWorkerName' => 'Dapat magsimula ang pangalan sa maliit na titik at maglaman lang ng maliliit na titik, numero at gitling (hanggang %%max%% character).',
+    'errorWorkerNameDuplicate' => 'May ibang proseso nang gumagamit ng pangalang ito.',
+    'errorWorkerCmd' => 'Ilagay ang command ng proseso: isang linya na walang control character (hanggang %%max%% character).',
     'errorProxyTimeout' => 'Ang proxy timeout ay dapat 0 o buong bilang ng mga segundo sa pagitan ng %%min%% at %%max%%.',
 
     // Field names used in error messages

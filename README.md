@@ -28,7 +28,7 @@ Node.js is deliberately not a Runway runtime: Plesk ships its own Node.js suppor
 [Listen modes](#listen-modes) · [Static files and the document root](#static-files-and-the-document-root) ·
 [Application isolation](#application-isolation) · [Zero-downtime deployments](#zero-downtime-deployments) · [Memory](#memory) ·
 [When an application fails](#when-an-application-fails) ·
-[Deploying with Git](#deploying-with-git) · [Command line](#command-line) · [Configuration reference](#configuration-reference) ·
+[Deploying with Git](#deploying-with-git) · [Scheduled tasks](#scheduled-tasks) · [Additional processes](#additional-processes) · [Command line](#command-line) · [Configuration reference](#configuration-reference) ·
 [How it works](#how-it-works) · [Uninstalling](#uninstalling) · [Development](#development) ·
 [License](#license)
 
@@ -64,7 +64,7 @@ made is described in [docs/RELEASING.md](docs/RELEASING.md#screenshots).
   summary statistics, and 14-day rolling retention in SQLite.
 - **Cloud-console management view**: modern Hero Header with instant control buttons (Start, Stop,
   Restart, Build & restart), runtime and toolchain badges, and organized tabs (Status & Metrics,
-  Settings, Project & Files, Optional operations, Logs, Help).
+  Settings, Project & Files, Optional operations, Scheduled tasks, Logs, Help).
 - **Visual Environment Editor**: interactive key-value table with secret masking/unmasking eye
   toggles, inline adding/removing, and a synchronized raw `.env` editor.
 - Runtime, toolchain version, application directory, build and start commands with
@@ -82,14 +82,21 @@ made is described in [docs/RELEASING.md](docs/RELEASING.md#screenshots).
 - **Create sample app** writes a minimal application for the chosen runtime; prebuilt binaries
   or archives can be fetched from an HTTPS URL (optional SHA-256 check).
 - Trigger files for Git and CI deployments.
+- **Scheduled tasks**: up to 10 commands per application on a systemd timer (every 5 minutes,
+  hourly, daily, weekly or a calendar expression) with the application's environment, toolchain
+  and isolation, never overlapping, with **Run now**, the last run and its output.
+- **Additional processes**: up to 5 long-running commands next to the application (a queue
+  worker, a scheduler), each its own service with the application's environment, code, isolation
+  and limits, started, stopped and restarted with it.
 - Optional **zero-downtime deployments**: the new version starts next to the running one and
   takes over when it is ready; a version that does not become ready never gets traffic.
 - Optional **health watch**: requests the health check path regularly and restarts an application
   that hangs without crashing (a crashed one is restarted by systemd anyway).
-- Optional **deployment history, diagnostics, isolated releases and rollback, HTTPS notifications,
-  recovery backups and service-plan policies**. Each addition starts off; configure it in the
-  domain's Optional operations panel or the administrator's Settings page. Shared paths such as
-  a large `wwwroot` stay in place. See [the operations guide](docs/OPERATIONS.md).
+- Optional **deployment history, diagnostics, isolated releases and rollback, HTTPS notifications
+  (also memory, CPU and disk space alerts), recovery backups and service-plan policies**. Each
+  addition starts off; configure it in the domain's Optional operations panel or the
+  administrator's Settings page. Shared paths such as a large `wwwroot` stay in place. See
+  [the operations guide](docs/OPERATIONS.md).
 
 **Languages**: the interface follows the panel language, in all 32 languages of Plesk. English and
 Turkish are written by hand; the other 30 were machine-translated and reviewed, and corrections
@@ -518,6 +525,10 @@ Things to know before turning it on:
   schedulers or cron jobs inside the application, SQLite databases and file locks. Applications
   with an embedded single-writer database or a lock file (bbolt, Badger, LevelDB, Prometheus TSDB,
   SQLite in exclusive mode, pid files) cannot start a second instance: keep the setting off.
+- **[Additional processes](#additional-processes) are not switched.** A queue worker or scheduler
+  that runs as an additional process (instead of inside the application) exists once: it is
+  restarted in place after a successful switch, with a short gap, and keeps running when the
+  switch fails.
 - **Listen where Runway tells you.** The application must use `RUNWAY_SOCKET` or `PORT`, not a
   fixed path or port: a configuration that hardcodes `/run/runway/<id>/app.sock` (for example in
   `gunicorn.conf.py`, `config/puma.rb` or a Caddyfile) or a port makes the switch fail.
@@ -657,6 +668,76 @@ A trigger file touched while a deployment runs (two quick pushes) starts another
 as the current one has finished. An application that was stopped with **Stop** is built but
 stays stopped.
 
+## Scheduled tasks
+
+The **Scheduled tasks** tab of a configured domain runs commands on a timer, like cron, but with
+what Plesk's own scheduled tasks do not get: the application's environment variables, its
+toolchain on `PATH`, its `HOME` and, when the administrator enabled it, its isolation sandbox.
+Customers who may manage the application can edit them, as they can edit its start and build
+commands.
+
+- Up to 10 tasks per application, each with a name, a command (one line, at most 1000
+  characters, run with bash in the application directory as the subscription's user), a schedule,
+  a timeout (10–21600 seconds, default 600) and an **Enabled** switch.
+- Schedules: **Every 5 minutes**, **Hourly**, **Daily at midnight**, **Weekly on Monday at
+  midnight** or a custom systemd calendar expression in the server's time zone
+  (`*-*-* 03:30`, `Mon..Fri 08:00`, see `man systemd.time`). Runway checks it with
+  `systemd-analyze` and refuses one that runs more often than once a minute.
+- A run never overlaps the previous one. It runs in the live code of the application (the active
+  release or zero-downtime slot) and is skipped, and shown as skipped, while the application is
+  disabled, suspended or stopped, or while a deployment runs.
+- **Run now** starts a task at once (also a disabled one); the tab shows the last run (time, exit
+  code, duration, who started it), the next run and **View output**: the last 64 KiB of the
+  output, with the stored environment values replaced by `[REDACTED]`.
+- As for **Run command**, a file a task writes may grow to 256 MiB; background processes a task
+  starts end with its run.
+- A failed run (exit code other than 0, timeout, a command that could not start) is the event
+  `schedule_failed` of the deployment history and audit and of the webhooks
+  ([operations guide](docs/OPERATIONS.md)).
+
+Each task is a systemd timer and oneshot service, `runway-task-<domainId>-<n>.timer` and
+`.service`, with the build limits of the application; removing the application or the
+extension removes them. On the server: `systemctl list-timers 'runway-task-*'`.
+
+## Additional processes
+
+Next to its web process (or worker), an application can run up to 5 additional processes:
+long-running commands such as a queue worker (`php artisan queue:work`), a scheduler
+(`php artisan schedule:work`) or a mail sender. They are set in the **Additional processes**
+section of the domain's settings; customers who may edit the start command may edit them, and a
+recovery backup carries them with the other settings.
+
+- Each process has a name (a lowercase letter, then lowercase letters, digits and hyphens, at most
+  30 characters), a command (the rules of the start command: one line, at most 1000 characters, run
+  with `bash -c` in the application directory) and an **Enabled** switch.
+- Every enabled process is a systemd service `runway-app-<id>-proc-<name>.service` with what the
+  application's own service has: the subscription's user, the environment variables (also the
+  listen variables of the application, `PORT` or `RUNWAY_SOCKET`, so a process can call it), the
+  live code (the active release, the live [zero-downtime](#zero-downtime-deployments) slot), the
+  same hardening and, when the administrator turned it on, the
+  [isolation](#application-isolation) sandbox. `RUNWAY_PROCESS` holds the process's name.
+- **The resource limits apply to each process**: every process gets the application's memory, CPU
+  and task limits on its own, like each zero-downtime slot, so an application with two processes
+  can use up to three times its limits.
+- Processes have no listener: their services may not bind TCP or UDP ports (`SocketBindDeny=any`)
+  and the web server only talks to the application itself. Like the start command, a command must
+  keep running: systemd restarts it 3 seconds after it exits and gives up after 10 starts within
+  120 seconds; the scheduled reconcile starts it again within 10 minutes.
+- They start, stop and restart together with the application: **Start**, **Stop** (it persists for
+  them too), **Restart**, **Build & restart**, deployments by trigger file or download, rollbacks,
+  saving the settings, disabling, suspension and removal. After every deployment they are restarted,
+  so they run the new version. With zero-downtime deployments the processes are not switched: once
+  the new version serves, they are restarted in place, so each of them is briefly interrupted (and
+  none of them runs twice). A switch that fails leaves them running.
+- The status card lists them with their state, PID, memory and automatic restarts. Their output is
+  part of the application log (the lines carry `runway-app-<id>-proc-<name>`), and the resource
+  charts, Project Load and the `app_crashed` notification include them. The health watch and the
+  listener checks only look at the application itself.
+- A process that is turned off or removed is stopped and its service deleted when the settings are
+  saved.
+
+On the server: `systemctl list-units 'runway-app-*-proc-*'`, `journalctl -u runway-app-<id>-proc-<name>`.
+
 ## Command line
 
 Runway extends the Plesk CLI (`pm_Hook_ApiCli`, administrators only):
@@ -696,8 +777,9 @@ plesk ext runway --update                            # update Runway to it (see 
 | Check interval, failed checks | how often the health watch checks (10-3600 s) and after how many failed checks in a row it restarts (1-20) | 30 s, 3 |
 | Build command | runs with `bash -c` in the application directory as the system user | per runtime |
 | Start command | runs with `bash -c` in the application directory as the system user | per runtime |
+| Additional processes | up to 5 long-running commands next to the application, each with a name and an **Enabled** switch (see [Additional processes](#additional-processes)) | none |
 | Trigger files | watch `tmp/deploy.txt` and `tmp/restart.txt` | on |
-| Environment variables | `KEY=value` lines; `PORT`, `HOST`, `LISTEN_ADDR`, `HOME`, `USER`, `LOGNAME` and the `RUNWAY_*` variables set by Runway are reserved (except `RUNWAY_SLOT`, which only the units of [zero-downtime](#zero-downtime-deployments) slots get: there Runway's value replaces a variable of that name); the loader variables `LD_PRELOAD`, `LD_AUDIT`, `GCONV_PATH` and `GLIBC_TUNABLES` cannot be set here (put them in the start command, e.g. `LD_PRELOAD=... ./app`) | |
+| Environment variables | `KEY=value` lines; `PORT`, `HOST`, `LISTEN_ADDR`, `HOME`, `USER`, `LOGNAME` and the `RUNWAY_*` variables set by Runway are reserved (except `RUNWAY_SLOT` and `RUNWAY_PROCESS`, which only the units of [zero-downtime](#zero-downtime-deployments) slots and of [additional processes](#additional-processes) get: there Runway's value replaces a variable of that name); the loader variables `LD_PRELOAD`, `LD_AUDIT`, `GCONV_PATH` and `GLIBC_TUNABLES` cannot be set here (put them in the start command, e.g. `LD_PRELOAD=... ./app`) | |
 | Memory, CPU, tasks | `MemoryMax`, `CPUQuota`, `TasksMax` of the service; administrators only. Untouched, the application follows the server settings; a value changed on the domain page stays for that application | server settings |
 | Zero-downtime deployments | start the new version next to the running one and switch when it is ready (TCP and Unix socket only, see [Zero-downtime deployments](#zero-downtime-deployments)); customers only when the server setting allows it | off |
 | Readiness timeout | seconds the new version may take to listen and pass the health check (5 up to the server's maximum) | 60 |
@@ -723,13 +805,14 @@ plesk ext runway --update                            # update Runway to it (see 
 |---|---|
 | Root helper | `/usr/local/psa/admin/sbin/modules/runway/runway-helper`, stable copy `/opt/runway/bin/runway-helper` used by the units |
 | Toolchains | `/opt/runway/<runtime>/...` (`/opt/runway/go/1.27.4`, `/opt/runway/rust/{rustup,cargo}`, `/opt/runway/dotnet`, `/opt/runway/uv/uv`, ...) |
-| State, job logs, caches | `/var/lib/runway/{apps,jobs,locks,cache,health}` (root, 0700); the updater's last check in `/var/lib/runway/cache/update.json`; the health watch's failures and restarts in `/var/lib/runway/health/<id>.json` |
-| Environment files | `/etc/runway/env/<domainId>.env` (root, 0600) |
-| Units | `runway-app-<id>.service`, `runway-deploy-<id>.service`, `runway-deploy-<id>.path`, `runway-job-admin.service`; with zero-downtime deployments the slots `runway-app-<id>-a.service` and `-b.service` (environment files `<id>-a.env`, `<id>-b.env`) and `runway-converge.service` (repairs an interrupted switch at boot); while an application has the health watch on, `runway-health.timer` and `runway-health.service` |
+| State, job logs, caches | `/var/lib/runway/{apps,jobs,locks,cache,health,schedules}` (root, 0700); the updater's last check in `/var/lib/runway/cache/update.json`; the health watch's failures and restarts in `/var/lib/runway/health/<id>.json`; the last run and output of a scheduled task in `/var/lib/runway/schedules/<id>/<n>.json` and `.log` |
+| Environment files | `/etc/runway/env/<domainId>.env` (root, 0600); additional processes `<domainId>-proc-<name>.env` |
+| Scheduled tasks | `/etc/runway/schedules/<domainId>.json` (root, 0600) |
+| Units | `runway-app-<id>.service`, `runway-deploy-<id>.service`, `runway-deploy-<id>.path`, `runway-job-admin.service`; with zero-downtime deployments the slots `runway-app-<id>-a.service` and `-b.service` (environment files `<id>-a.env`, `<id>-b.env`) and `runway-converge.service` (repairs an interrupted switch at boot); while an application has the health watch on, `runway-health.timer` and `runway-health.service`; per scheduled task `runway-task-<id>-<n>.service` and, while it is enabled, `runway-task-<id>-<n>.timer`; per enabled additional process `runway-app-<id>-proc-<name>.service` |
 | Unix sockets | `/run/runway/<id>/app.sock`; the directory is recreated at boot from `/etc/tmpfiles.d/runway-<id>.conf`. Zero-downtime: `a.sock`, `b.sock` and the root-owned link `/run/runway/<id>.sock` the web server uses |
 | Zero-downtime include files (TCP) | `/etc/runway/web/<id>.nginx.conf` and `<id>.apache.conf` (the live port) |
 | Per-user caches | `~/.runway/` in the subscription |
-| Logs | `/var/log/plesk/panel.log` (PHP), `journalctl -u runway-app-<id>` (applications; with zero-downtime deployments also `-u runway-app-<id>-a -u runway-app-<id>-b`; also the restarts of the health watch), `journalctl -u runway-health` (every check that failed), `/var/lib/runway/jobs/*.log` (builds and toolchain jobs) |
+| Logs | `/var/log/plesk/panel.log` (PHP), `journalctl -u runway-app-<id>` (applications; with zero-downtime deployments also `-u runway-app-<id>-a -u runway-app-<id>-b`, additional processes `-u runway-app-<id>-proc-<name>`; also the restarts of the health watch), `journalctl -u runway-health` (every check that failed), `/var/lib/runway/jobs/*.log` (builds and toolchain jobs) |
 
 ## How it works
 
@@ -855,7 +938,9 @@ docker run -d --name runway-plesk --hostname plesk.runway.test \
 docker exec runway-plesk plesk bin admin --get-login-link -relative-url   # open on http://localhost:18880
 ```
 
-On Windows with Git Bash prefix `docker` commands with `MSYS_NO_PATHCONV=1`.
+On Windows with Git Bash prefix `docker` commands with `MSYS_NO_PATHCONV=1`. In WSL with Docker
+Desktop, start the container with `docker.exe run …` (the scripts do this automatically): the
+Linux CLI maps `/sys/fs/cgroup` to the WSL distribution, and systemd in the container exits at once.
 
 The CI helper job runs `python3 scripts/cache_toolchain_releases.py --container runway-plesk`
 before its smoke tests. It uses the runner's authenticated `gh` CLI to fetch public Bun, uv

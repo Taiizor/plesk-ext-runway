@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'O Plesk não alterou a raiz do documento: %%details%%',
     'errorTaskCmd' => 'O comando deve estar numa única linha sem carateres de controlo (máx. 1000 carateres).',
     'errorTaskTimeout' => 'O tempo limite do comando deve estar entre 5 e 300 segundos.',
+    'errorScheduleCount' => 'Uma aplicação pode ter no máximo %%max%% tarefas agendadas.',
+    'errorScheduleName' => 'O nome deve ter de 1 a %%max%% caracteres, sem caracteres de controlo.',
+    'errorScheduleExpression' => 'Introduza uma expressão de calendário do systemd válida, por exemplo hourly ou *-*-* 03:30.',
+    'errorScheduleInterval' => 'O agendamento não pode ser executado mais de uma vez por minuto.',
+    'errorScheduleTimeout' => 'O tempo limite tem de estar entre %%min%% e %%max%% segundos.',
+    'errorWorkersCount' => 'Uma aplicação pode ter no máximo %%max%% processos adicionais.',
+    'errorWorkerName' => 'O nome tem de começar por uma letra minúscula e conter apenas letras minúsculas, algarismos e hífenes (no máximo %%max%% caracteres).',
+    'errorWorkerNameDuplicate' => 'Outro processo já tem este nome.',
+    'errorWorkerCmd' => 'Introduza o comando do processo: uma única linha sem caracteres de controlo (máx. %%max%% caracteres).',
     'errorProxyTimeout' => 'O tempo limite do proxy deve ser 0 ou um número inteiro de segundos entre %%min%% e %%max%%.',
 
     // Field names used in error messages

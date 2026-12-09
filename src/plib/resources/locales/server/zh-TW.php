@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk 未變更文件根目錄：%%details%%',
     'errorTaskCmd' => '命令必須是單行且不可包含控制字元（最多 1000 個字元）。',
     'errorTaskTimeout' => '命令逾時必須介於 5 與 300 秒之間。',
+    'errorScheduleCount' => '每個應用程式最多可有 %%max%% 個排程工作。',
+    'errorScheduleName' => '名稱必須包含 1 到 %%max%% 個字元，且不含控制字元。',
+    'errorScheduleExpression' => '請輸入有效的 systemd 日曆運算式，例如 hourly 或 *-*-* 03:30。',
+    'errorScheduleInterval' => '排程的執行頻率不得超過每分鐘一次。',
+    'errorScheduleTimeout' => '逾時必須介於 %%min%% 到 %%max%% 秒之間。',
+    'errorWorkersCount' => '每個應用程式最多可有 %%max%% 個附加處理程序。',
+    'errorWorkerName' => '名稱必須以小寫字母開頭，且只能包含小寫字母、數字與連字號（最多 %%max%% 個字元）。',
+    'errorWorkerNameDuplicate' => '已有其他處理程序使用此名稱。',
+    'errorWorkerCmd' => '請輸入處理程序的命令：不含控制字元的單行（最多 %%max%% 個字元）。',
     'errorProxyTimeout' => '代理逾時必須為 0 或 %%min%% 至 %%max%% 之間的整數秒。',
 
     // Field names used in error messages

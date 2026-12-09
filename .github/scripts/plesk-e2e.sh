@@ -51,6 +51,17 @@ fi
 
 # Git Bash on Windows: no path conversion for docker arguments.
 dock() { MSYS_NO_PATHCONV=1 docker "$@"; }
+# WSL with Docker Desktop: the Linux CLI resolves "-v /sys/fs/cgroup:..." against the WSL
+# distribution, whose cgroup tree is not the Docker VM's, and systemd in the container exits at
+# once ("Failed to create /docker/<id>/init.scope control group"). The Windows CLI talks to the
+# same engine and resolves the path inside the VM. Only "run" needs it (no Linux paths in it).
+dock_run() {
+    if grep -qi microsoft /proc/version 2>/dev/null && command -v docker.exe >/dev/null 2>&1; then
+        docker.exe run "$@"
+    else
+        dock run "$@"
+    fi
+}
 in_c() { dock exec "$CONTAINER" "$@"; }
 in_ci() { dock exec -i "$CONTAINER" "$@"; }
 log() { echo "== $*"; }
@@ -70,7 +81,7 @@ cmd_start() {
     for mapping in $PUBLISH; do publish+=(-p "$mapping"); done
     dock rm -f "$CONTAINER" >/dev/null 2>&1 || true
     # The same flags as the documented local test environment (README.md, "Development").
-    dock run -d --name "$CONTAINER" --hostname plesk.runway.test \
+    dock_run -d --name "$CONTAINER" --hostname plesk.runway.test \
         --tmpfs /tmp --tmpfs /run --tmpfs /run/lock \
         -v /sys/fs/cgroup:/sys/fs/cgroup --cgroupns=host \
         --cap-add SYS_ADMIN "${security[@]}" \

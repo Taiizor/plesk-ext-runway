@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk kořenový adresář dokumentů nezměnil: %%details%%',
     'errorTaskCmd' => 'Příkaz musí být na jednom řádku bez řídicích znaků (max. 1000 znaků).',
     'errorTaskTimeout' => 'Časový limit příkazu musí být mezi 5 a 300 sekundami.',
+    'errorScheduleCount' => 'Aplikace může mít nejvýše %%max%% naplánovaných úloh.',
+    'errorScheduleName' => 'Název musí obsahovat 1 až %%max%% znaků bez řídicích znaků.',
+    'errorScheduleExpression' => 'Zadejte platný kalendářní výraz systemd, například hourly nebo *-*-* 03:30.',
+    'errorScheduleInterval' => 'Plán se nesmí spouštět častěji než jednou za minutu.',
+    'errorScheduleTimeout' => 'Časový limit musí být mezi %%min%% a %%max%% sekundami.',
+    'errorWorkersCount' => 'Aplikace může mít nejvýše %%max%% dalších procesů.',
+    'errorWorkerName' => 'Název musí začínat malým písmenem a obsahovat pouze malá písmena, číslice a pomlčky (nejvýše %%max%% znaků).',
+    'errorWorkerNameDuplicate' => 'Tento název už má jiný proces.',
+    'errorWorkerCmd' => 'Zadejte příkaz procesu: jeden řádek bez řídicích znaků (max. %%max%% znaků).',
     'errorProxyTimeout' => 'Časový limit proxy musí být 0 nebo celé číslo v sekundách mezi %%min%% a %%max%%.',
 
     // Field names used in error messages

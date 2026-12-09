@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk tidak mengubah root dokumen: %%details%%',
     'errorTaskCmd' => 'Perintah harus satu baris tanpa karakter kontrol (maks. 1000 karakter).',
     'errorTaskTimeout' => 'Batas waktu perintah harus antara 5 dan 300 detik.',
+    'errorScheduleCount' => 'Satu aplikasi dapat memiliki paling banyak %%max%% tugas terjadwal.',
+    'errorScheduleName' => 'Nama harus berisi 1 hingga %%max%% karakter tanpa karakter kontrol.',
+    'errorScheduleExpression' => 'Masukkan ekspresi kalender systemd yang valid, misalnya hourly atau *-*-* 03:30.',
+    'errorScheduleInterval' => 'Jadwal tidak boleh berjalan lebih dari sekali per menit.',
+    'errorScheduleTimeout' => 'Batas waktu harus antara %%min%% dan %%max%% detik.',
+    'errorWorkersCount' => 'Satu aplikasi dapat memiliki paling banyak %%max%% proses tambahan.',
+    'errorWorkerName' => 'Nama harus diawali huruf kecil dan hanya berisi huruf kecil, angka, dan tanda hubung (paling banyak %%max%% karakter).',
+    'errorWorkerNameDuplicate' => 'Proses lain sudah menggunakan nama ini.',
+    'errorWorkerCmd' => 'Masukkan perintah proses: satu baris tanpa karakter kontrol (maks. %%max%% karakter).',
     'errorProxyTimeout' => 'Batas waktu proxy harus 0 atau bilangan bulat detik antara %%min%% dan %%max%%.',
 
     // Field names used in error messages

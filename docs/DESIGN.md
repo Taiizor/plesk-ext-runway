@@ -61,13 +61,14 @@ Runway/
 |---|---|
 | Helper | `/usr/local/psa/admin/sbin/modules/runway/runway-helper`, stable copy `/opt/runway/bin/runway-helper` |
 | Toolchains | `/opt/runway/<runtime>/...` (e.g. `/opt/runway/go/1.27.4`, `/opt/runway/rust/{rustup,cargo}`, `/opt/runway/bun/1.3.2`, `/opt/runway/java/21.0.5`, `/opt/runway/dotnet` (shared root, versions inside), `/opt/runway/python/3.13.1` (uv-managed), `/opt/runway/uv/uv`) |
-| State | `/var/lib/runway/{apps,jobs,locks,cache,health,rerender}` (root 0700; `health/<id>.json`: the health watch, §7; `rerender/<id>`: a deferred re-render, §12.8) |
-| Env files | `/etc/runway/env/<domainId>.env` (root 0600) |
-| Units | `runway-app-<id>.service`, `runway-deploy-<id>.service`, `runway-deploy-<id>.path`, transient `runway-job-admin.service`, `runway-redeploy-<id>` (timer that restarts a deployment when a trigger file changed while no time was left) `runway-rerender-<id>` (timer that re-renders an application a minute after an upgrade or a toolchain change found its deploy lock busy, §12.8) and `runway-notify-<event id>` (delivers one queued webhook notification with its retries, [OPERATIONS.md](OPERATIONS.md)); zero-downtime slots `runway-app-<id>-a.service`, `-b.service` and the boot unit `runway-converge.service` (§12.3); `runway-health.timer` + `runway-health.service` while an application has the health watch on (§7) |
+| State | `/var/lib/runway/{apps,jobs,locks,cache,health,rerender,schedules}` (root 0700; `health/<id>.json`: the health watch, §7; `rerender/<id>`: a deferred re-render, §12.8; `schedules/<id>/<n>.json` and `<n>.log`: the last run and output tail of a scheduled task, §7) |
+| Env files | `/etc/runway/env/<domainId>.env` (root 0600); per additional process `<domainId>-proc-<name>.env` (§7) |
+| Scheduled tasks | `/etc/runway/schedules/<domainId>.json` (root 0600, directory 0700; §7) |
+| Units | `runway-app-<id>.service`, `runway-deploy-<id>.service`, `runway-deploy-<id>.path`, transient `runway-job-admin.service`, `runway-redeploy-<id>` (timer that restarts a deployment when a trigger file changed while no time was left) `runway-rerender-<id>` (timer that re-renders an application a minute after an upgrade or a toolchain change found its deploy lock busy, §12.8) and `runway-notify-<event id>` (delivers one queued webhook notification with its retries, [OPERATIONS.md](OPERATIONS.md)); zero-downtime slots `runway-app-<id>-a.service`, `-b.service` and the boot unit `runway-converge.service` (§12.3); `runway-health.timer` + `runway-health.service` while an application has the health watch on (§7); per scheduled task `runway-task-<id>-<n>.service` (oneshot, `_schedule <id> <n>`) and, while the task is enabled, `runway-task-<id>-<n>.timer` (§7); per enabled additional process `runway-app-<id>-proc-<name>.service` (§7) |
 | Sockets | `/run/runway/<id>/app.sock` (dir `sysuser:psaserv` 2750, created by the helper as root; at boot by `systemd-tmpfiles` from `/etc/tmpfiles.d/runway-<id>.conf`, plus `runway.conf` for `/run/runway` itself); zero-downtime: `a.sock`, `b.sock` and the root link `/run/runway/<id>.sock` (§12.3) |
 | Web include files | zero-downtime tcp applications: `/etc/runway/web/<id>.nginx.conf`, `<id>.apache.conf` (root 0644, the live port) |
 | Per-user caches | `~/.runway/` in the subscription (GOPATH, GOCACHE, CARGO_HOME, BUN_INSTALL cache, Maven/Gradle caches, NUGET_PACKAGES, pip/uv cache, GEM_HOME, Composer cache) |
-| App env vars | tcp and none: `PORT`, `HOST=127.0.0.1`, `LISTEN_ADDR`; unix: `RUNWAY_SOCKET` only (no `PORT`/`HOST`/`LISTEN_ADDR`; the port stays reserved in the state); always `RUNWAY_LISTEN` (tcp\|unix\|none), `RUNWAY_APP_ROOT`, `RUNWAY_START_CMD` (internal); zero-downtime slots also `RUNWAY_SLOT` (a\|b) and their own port or socket. Reserved for users: these plus `HOME`, `USER`, `LOGNAME`; refused: `LD_PRELOAD`, `LD_AUDIT`, `GCONV_PATH`, `GLIBC_TUNABLES` ("put it in the start command") |
+| App env vars | tcp and none: `PORT`, `HOST=127.0.0.1`, `LISTEN_ADDR`; unix: `RUNWAY_SOCKET` only (no `PORT`/`HOST`/`LISTEN_ADDR`; the port stays reserved in the state); always `RUNWAY_LISTEN` (tcp\|unix\|none), `RUNWAY_APP_ROOT`, `RUNWAY_START_CMD` (internal); zero-downtime slots also `RUNWAY_SLOT` (a\|b) and their own port or socket; additional processes `RUNWAY_PROCESS` (their name) and the listen variables of the live instance (§7). Reserved for users: these plus `HOME`, `USER`, `LOGNAME`; refused: `LD_PRELOAD`, `LD_AUDIT`, `GCONV_PATH`, `GLIBC_TUNABLES` ("put it in the start command") |
 | Trigger files | `<app root>/tmp/deploy.txt` (build + restart), `<app root>/tmp/restart.txt` (restart) |
 | Domain settings keys | `runwayApp` (JSON config without env), `runwayLimits` (admin-only limits) |
 | Permission | `manage_runway_apps` (plan/subscription) |
@@ -225,7 +226,7 @@ customer with permission and access). Admin-only actions check `Access::requireA
 | `api/build-deps` | POST | admin | `{approveUpgrades?: [package]}` → `{job}`; `approveUpgrades` lists installed system packages the administrator allows to be updated, after a job failed with `code: dependency_upgrade_required` and `upgrades: [{name, from, to}]` |
 | `api/isolation-deps` | POST | admin | `{approveUpgrades?: [package]}` → `{job}`; optional isolation packages and compatible bubblewrap installation; `approveUpgrades` as for `api/build-deps` |
 | `api/job` | GET | admin | `?job=admin\|deploy-<id>` → `{state,title,message,log,...}` |
-| `api/settings` | GET/POST | admin | all server settings (`portMin, portMax, buildTimeout, memoryMb, cpuPercent, tasks, buildMemoryMb, buildCpuPercent, buildTasks, maxAppsPerSubscription, zeroDowntimeMaxReady` (5–900, default 120), `zeroDowntimeMaxDrain` (0–300, default 30) integers, `updateCheck` (default true), `updateAuto` (default false) and `zeroDowntimeCustomers` (default false) booleans: JSON booleans, 0/1 or "true"/"false", else field error, plus `opsDefaults` template for Optional operations and `serverNotifications` `{options, last}` of the server-wide webhook, whose secret is never returned; POST `serverNotifications` is validated and stored by the helper's `server-notifications` command before any other setting, field error `srv_notification_url`; POST `api/settings/test-notification` `{options}` sends one test event); `maxAppsPerSubscription` limits the **enabled** apps of one system user and is checked when an app is enabled (field error `enabled`) |
+| `api/settings` | GET/POST | admin | all server settings (`portMin, portMax, buildTimeout, memoryMb, cpuPercent, tasks, buildMemoryMb, buildCpuPercent, buildTasks, maxAppsPerSubscription, zeroDowntimeMaxReady` (5–900, default 120), `zeroDowntimeMaxDrain` (0–300, default 30) integers, `updateCheck` (default true), `updateAuto` (default false) and `zeroDowntimeCustomers` (default false) booleans: JSON booleans, 0/1 or "true"/"false", else field error, plus `opsDefaults` template for Optional operations and `serverNotifications` `{options, last}` of the server-wide webhook, whose secret is never returned; POST `serverNotifications` is validated and stored by the helper's `server-notifications` command before any other setting, field error `srv_notification_url` (`srv_notification_events` for an event outside the server-wide list, which adds `disk_low` to the application events); POST `api/settings/test-notification` `{options}` sends one test event); `maxAppsPerSubscription` limits the **enabled** apps of one system user and is checked when an app is enabled (field error `enabled`) |
 | `api/update` | GET | admin | built-in updater, no network: `{installed: "X.Y.Z-R", latest: {version, release, full, tag, htmlUrl, publishedAt} \| null, available, checkedAt, error, updateSource, lastFailedVersion, job: {admin job status}, updateCheck, updateAuto}` (helper `update-status` plus the two settings) |
 | `api/update/check` | POST | admin | forced check (helper `update-check {force: true}`; within 60 s of the previous check the cache answers) → `api/update` shape plus `checked`; a failed check is `error`, not an API error; HTTP 404 of GitHub (nothing published) is `latest: null` |
 | `api/update/install` | POST | admin | `{version: "X.Y.Z-R"}` (the version the administrator saw; field error `version` when malformed) → helper `update-install` → `{job, version, message}`; refused unless it is the cached available update, newer than the installed one, and no admin job runs |
@@ -236,6 +237,7 @@ customer with permission and access). Admin-only actions check `Access::requireA
 | `api/app/logs` | GET | domain | `?kind=app\|deploy&lines=N` (`10..5000`) → `{log, kind}` |
 | `api/app/log-download` | GET | domain | `?kind=app\|deploy` → downloads the bounded full log as `text/plain` attachment (`Content-Disposition`) |
 | `api/app/task` | POST | domain | `{command, timeout?: 5..300}` → bounded one-off command in app env/isolation (`exit_code`, `output`, `timed_out`, `truncated`, `duration_seconds`), redacting stored env secrets and logging an `app_task` audit event |
+| `api/app/schedules` | GET/POST | domain | scheduled tasks (`Modules_Runway_Schedules`, helper `schedules`, §7): GET → `{schedules: [{id, name, command, schedule, timeout, enabled}], runs: [last run record \| null], running: [bool], next: [ISO time \| null], limit, canEdit}` (the lists follow `schedules`); POST `{action: "save", schedules: [{id?, name, command, schedule, timeout?, enabled?}]}` (at most 10; name 1–60 characters without control characters, command the rules of `startCmd` (one line, at most 1000 characters), schedule a systemd calendar expression of at most 128 characters from letters, digits, space and `* : , . / ~ + _ -`, timeout 10–21600 s (default 600)); field errors `tasks[<i>][<field>]` (`errorScheduleName`, `errorTaskCmd`, `errorScheduleExpression`, `errorScheduleInterval` (more than once a minute), `errorScheduleTimeout`; `tasks`: `errorScheduleCount`), the expressions checked by the helper (`check`) before anything is saved; `{action: "run", index, id?}` starts the task's service at once ("Run now"), `{action: "output", index, id?}` → `{id, output, run}`. `canEdit`: `Access::canManage()` (customers with the Runway permission may edit, as they may set the start and build commands); a POST without it is refused |
 | `api/app/remove` | POST | domain | → `{message}` |
 | `api/app/sample` | POST | domain | `{runtime, listen, force?, enable?}` (message: one file / %%count%% files) → writes the sample app into the app root (helper `app-sample`, as the user), points the config at it (runtime, listen, toolchain chosen by the helper, default commands; `enable: true` also enables and starts it), applies it like `api/app/save` and answers like `api/app` plus `{written, build, buildError, message}`. A non-empty app root without `force` → field error `force`; `listen: unix` without a toolchain that supports sockets (PHP without FrankenPHP) → field error `listen` |
 | `api/app/fetch` | POST | domain | `{url (https:// only; http:// only with the helper's test flag), sha256?, extract?: bool, filename?, build?: bool}` → starts a deploy job in `fetch` mode (download as the user into the app root, verify, chmod +x / extract, optional build, restart unless stopped) → `{job, message}`; needs a configured app (the UI disables the button until the settings are saved) |
@@ -325,7 +327,20 @@ readable for others, which Runway now does itself for a document root inside the
 (§7 *Public files*).
 
 Config fields (JSON, camelCase on the API, snake_case toward the helper):
-`enabled, runtime, toolchain, appRoot, listen (tcp|unix|none), mode (web|path|worker), mountPath, staticPaths[], healthPath, healthMatch (string, default "" = off; trimmed like PHP's trim(), at most 200 characters, no control characters (C0, DEL, C1): field error errorHealthMatch; text that starts with "{" must be a JSON object: errorHealthMatchJson; needs healthPath: errorHealthMatchPath; a non-string: errorInvalidValue), healthWatch (bool, needs healthPath: field error errorHealthWatchPath), healthWatchInterval (10-3600, default 30), healthWatchFailures (1-20, default 3), buildCmd, startCmd, autoDeploy, zeroDowntime, readyTimeout, drainSeconds, env (text, API only)`; admin-only: `memoryMb, cpuPercent, tasks`; read-only: `port`, `switchable` (§12.10). Workers (listen `none`) keep a stored `healthMatch`, but the payload sends `health_match: ""` for them and whenever `healthPath` is empty.
+`enabled, runtime, toolchain, appRoot, listen (tcp|unix|none), mode (web|path|worker), mountPath, staticPaths[], healthPath, healthMatch (string, default "" = off; trimmed like PHP's trim(), at most 200 characters, no control characters (C0, DEL, C1): field error errorHealthMatch; text that starts with "{" must be a JSON object: errorHealthMatchJson; needs healthPath: errorHealthMatchPath; a non-string: errorInvalidValue), healthWatch (bool, needs healthPath: field error errorHealthWatchPath), healthWatchInterval (10-3600, default 30), healthWatchFailures (1-20, default 3), buildCmd, startCmd, autoDeploy, zeroDowntime, readyTimeout, drainSeconds, env (text, API only)`; admin-only: `memoryMb, cpuPercent, tasks`; read-only: `port`, `switchable` (§12.10).
+
+`workers` (additional processes, also for workers; payload `workers`, helper §7 *Additional
+processes*): a list of at most 5 `{name, command, enabled}`; `name` `^[a-z][a-z0-9-]{0,29}$` (trimmed),
+unique; `command` the rules of `startCmd` (trimmed, one line, at most 1000 characters, not empty);
+`enabled` a boolean like `autoDeploy` (default true). Field errors `workers[<i>][name]`
+(`errorWorkerName`, `errorWorkerNameDuplicate`, `errorInvalidValue` for an entry that is not an
+object), `workers[<i>][command]` (`errorWorkerCmd`), `workers[<i>][enabled]` (`errorInvalidValue`) and
+`workers` (`errorWorkersCount`, `errorInvalidValue` for anything but a list, and `errorConfigTooLarge`
+when the processes are the longest field: they count toward the 4500 characters of the stored
+configuration). Whoever may save the application may edit them (customers with the Runway
+permission, as they edit the start command). The stored configuration omits the key while the list
+is empty; `config` always answers a list. Recovery export/import carries them as part of
+`application` (§13). Workers (listen `none`) keep a stored `healthMatch`, but the payload sends `health_match: ""` for them and whenever `healthPath` is empty.
 
 ## 7. Helper command contract (`runway-helper <command>`, JSON payload on stdin)
 
@@ -345,27 +360,30 @@ application that was stopped while it waited).
 | `toolchains` | — | `{runtimes:{key:{installed:[{id,label,path,version?,kind?}], in_use:{id:[domains]}, toolchain, build_deps}}, build_deps, job}`; `kind` (`detected\|managed`) marks PHP entries (`plesk-<x.y>` vs `frankenphp-<ver>`), `version` the resolved version of channels (rust `stable` → `1.x.y`) |
 | `releases` | `{runtime, force}` | `{runtime, toolchain, install_help, available:[{id,label}], error}` (network errors never fail the command; cached 6 h) |
 | `toolchain-install/-update/-remove` | `{runtime, version}` | `{job}` / `{removed}` |
-| `app-apply` | config incl. `listen, mode, mount_path, static_paths, document_root, health_path, health_match, health_watch, health_interval, health_failures, zero_downtime, ready_timeout, drain_seconds, build_limits, start, restart, resume` | `{port, state, switchable, job}`; the port of the stored state wins over the payload's `port` (the panel's copy, used for a new application; §12.8); keeps `stopped`/`tampered` of the stored state unless `resume: true` (explicit save); a stopped app is rendered and its trigger watcher enabled, but the app unit stays disabled; renders `/etc/tmpfiles.d/runway-<id>.conf` in unix mode (removed otherwise, together with `/run/runway/<id>`); zero-downtime: §12.5 (`job` is the switch job a restart started); `document_root` (the domain's document root relative to the home directory, §6) is stored in the state (`v_state_document_root`: the rules of `v_document_root`, anything invalid or missing is `""`; always `""` for workers) and used only by the step of *Public files* below, never by a unit or environment file |
+| `app-apply` | config incl. `listen, mode, mount_path, static_paths, document_root, health_path, health_match, health_watch, health_interval, health_failures, zero_downtime, ready_timeout, drain_seconds, build_limits, workers, start, restart, resume` | `{port, state, switchable, job}`; the port of the stored state wins over the payload's `port` (the panel's copy, used for a new application; §12.8); keeps `stopped`/`tampered` of the stored state unless `resume: true` (explicit save); a stopped app is rendered and its trigger watcher enabled, but the app unit stays disabled; renders `/etc/tmpfiles.d/runway-<id>.conf` in unix mode (removed otherwise, together with `/run/runway/<id>`); zero-downtime: §12.5 (`job` is the switch job a restart started); `document_root` (the domain's document root relative to the home directory, §6) is stored in the state (`v_state_document_root`: the rules of `v_document_root`, anything invalid or missing is `""`; always `""` for workers) and used only by the step of *Public files* below, never by a unit or environment file |
 | `app-page` | `{domain_id, sysuser, app_root, runtime, listen?, toolchain?, document_roots?}` | `{toolchains:{key:[installed...]}, build_deps, config:{env} \| null, status, inspect:{exists, entries (max 80), entry_count, triggers:{deploy,restart}, document_root, public_dirs, path, home, <runtime>: detection \| null, inspect_errors?}, defaults:{key:{build_cmd, start_cmd, unix_supported, listen, variants}}}`; `variants["<tcp\|unix>\|<toolchain>"]` holds the defaults per listen mode (toolchain `""`, or every installed toolchain for runtimes whose defaults depend on it: PHP) |
 | `app-sample` | `{domain_id, sysuser, app_root, runtime, listen, toolchain?, force?}` | `{written:[files], toolchain, defaults:{build_cmd,start_cmd,...}}`; refuses a non-empty app root (entries other than `tmp`) unless `force` (code `not_empty`) and a unix sample for a toolchain outside `unix_toolchain_re` (code `unix_unsupported`) |
 | `app-deploy` | `{domain_id, build: bool, start?: bool}` or `{domain_id, fetch:{url, sha256, extract, filename, build}}` | `{job}`; `start: true` (panel "Build & restart") clears `stopped`/`tampered`; deploys of a stopped app (CLI, fetch, trigger files) build but do not start it (job succeeds with "The application is stopped; it was not started") |
 | `app-action` | `{domain_id, action: start\|restart\|stop\|recover, plain?}` | `{action}` (`{action, job}` for the switch job of a zero-downtime restart; `plain: true` restarts in place); start/restart clear `stopped`/`tampered`, call `prepare_start()` and enable + start the unit; stop sets `stopped` and runs `disable --now`; recover (Reconcile, for apps systemd gave up on: `start_limit_hit` in `apps-list`) refuses stopped apps. Start, restart and recover run under the deploy lock (refused while a deployment runs; a start or restart whose application was stopped while it waited for the lock is refused: "The application was stopped while this action waited; start it again"); stop waits up to 10 s for a short holder of the lock, never for a deployment (§12.5) |
-| `app-status` | `{domain_id}` | `{configured, service:{load_state, active_state, sub_state, main_pid, started_at (systemctl with TZ=UTC), started_iso, restarts, memory_bytes, memory_used_bytes, memory_cache_bytes, result, enabled}, watcher:{active_state, enabled}, deploy:{job status}}` plus, for configured apps, `enabled, suspended, stopped, tampered (+ tampered_at, tampered_detail), listen_mode, mode, mount_path, static_paths, health_path, health_match, health (healthy\|unhealthy\|unknown), health_detail, health_code, health_params, health_watch` (null while off, see below), and with a port `port, socket (unix), listener (ok\|none\|foreign\|tampered\|worker), listener_detail, listener_code, listener_params, listening`. Unix mode: a tampered socket path is contained before the status is read |
-| `apps-list` | — | `{apps:[{domain_id, domain, runtime, toolchain, port, enabled, listen, mode, document_root, updated_epoch, suspended, stopped, tampered, sysuser, app_dir, home_changed, active_state, sub_state, result, start_limit_hit, memory_bytes, memory_used_bytes, memory_cache_bytes}], reconcile_paused}` (memory: see below); `start_limit_hit` = failed and (`Result=start-limit-hit` or `NRestarts` ≥ 10: systemd 255 keeps the last exit result when automatic restarts hit the limit); contains tampered socket paths of unix apps (the scheduled reconcile calls it every 10 minutes); zero-downtime fields and `{converge: true}`: §12.8 |
+| `app-status` | `{domain_id}` | `{configured, service:{load_state, active_state, sub_state, main_pid, started_at (systemctl with TZ=UTC), started_iso, restarts, memory_bytes, memory_used_bytes, memory_cache_bytes, result, enabled}, watcher:{active_state, enabled}, deploy:{job status}}` plus, for configured apps, `enabled, suspended, stopped, tampered (+ tampered_at, tampered_detail), listen_mode, mode, mount_path, static_paths, health_path, health_match, health (healthy\|unhealthy\|unknown), health_detail, health_code, health_params, health_watch` (null while off, see below), `processes` (`[{name, enabled, unit, active_state, sub_state, pid, memory_bytes, memory_used_bytes, memory_cache_bytes, restarts, started_iso}]` of the configured additional processes, `[]` without any), and with a port `port, socket (unix), listener (ok\|none\|foreign\|tampered\|worker), listener_detail, listener_code, listener_params, listening`. Unix mode: a tampered socket path is contained before the status is read |
+| `apps-list` | — | `{apps:[{domain_id, domain, runtime, toolchain, port, enabled, listen, mode, document_root, updated_epoch, suspended, stopped, tampered, sysuser, app_dir, home_changed, active_state, sub_state, result, start_limit_hit, memory_bytes, memory_used_bytes, memory_cache_bytes, processes: [{name, enabled, active_state, sub_state, pid, memory_bytes, restarts, start_limit_hit}]}], reconcile_paused}` (the memory fields include the additional processes; Reconcile recovers an application whose enabled process hit the start limit) (memory: see below); `start_limit_hit` = failed and (`Result=start-limit-hit` or `NRestarts` ≥ 10: systemd 255 keeps the last exit result when automatic restarts hit the limit); contains tampered socket paths of unix apps (the scheduled reconcile calls it every 10 minutes); zero-downtime fields and `{converge: true}`: §12.8 |
 | `info` | — | `{helper_version, python, systemd, os, arch, rust_target, build_deps, installed, fetch_insecure, selinux, update_source}` (`update_source`: the URL of the test-only switch, or null) |
 | `update-status` | — | no network: `{installed: "X.Y.Z-R", installed_version, installed_release, latest: {tag, version, release, full, html_url, published_at, zip: {name, url, size}, sums_url} \| null, available, checked_at, error, update_source, last_failed_version, last_failed_at, job}`; the installed version comes from Plesk's `/usr/local/psa/admin/plib/modules/runway/meta.xml` (`VERSION` and release 0 when unreadable); `latest`/`checked_at`/`error` only when they belong to the current source |
 | `update-check` | `{force, auto_install}` | the `update-status` fields plus `checked` (network used), `started` (self-update job started), `auto_skipped`/`auto_error`; uses the network unless the cache of the current source is younger than 12 hours (`force`: 60 seconds); failures are cached with `checked_at` as `error`; `auto_install` starts the job when an update is available, no admin job runs and the same version did not fail within 24 hours |
 | `update-install` | `{version: "X.Y.Z-R"}` | `{job: "admin", version}`; refuses a malformed version, one that is not newer than the installed one, one that is not the cached available update, and a running admin job |
-| `install`, `reapply-all` | — | `{count, errors, info?}`: re-renders env files, units and tmpfiles entries of every app and creates the socket directories (running services keep running); stored variables that are no longer allowed are dropped (reported in `errors`), and units of apps that cannot be re-rendered lose root-privileged Exec lines; an app whose deploy lock is busy is reported, loses those lines too and is re-rendered a minute later (`runway-rerender-<id>`, §12.8); post-install prints and logs `errors` |
+| `install`, `reapply-all` | — | `{count, errors, info?}`: re-renders env files, units and tmpfiles entries of every app and creates the socket directories (running services keep running), syncs the units of scheduled tasks and removes those of applications without a state; stored variables that are no longer allowed are dropped (reported in `errors`), and units of apps that cannot be re-rendered lose root-privileged Exec lines; an app whose deploy lock is busy is reported, loses those lines too and is re-rendered a minute later (`runway-rerender-<id>`, §12.8); post-install prints and logs `errors` |
 | `docroot-check` | `{sysuser, document_root}` | `{exists, real, document_root}`: as the system user, the document root (relative, `v_document_root`: the rules of an application root, at most 255 characters, no segment that starts with `-`) must stay strictly inside the home directory once `os.path.realpath` resolved the links (code `docroot_outside`) and, when it exists (`lexists`), be a directory (code `docroot_not_dir`); `real` is the resolved path relative to the home directory. A missing path is fine. Changes nothing |
 | `docroot-access` | `{sysuser, document_root}` | `{changed, blocked, document_root}`: run by the panel after Plesk changed the document root. As the system user, every directory of the resolved path below the home directory, the document root included, that the web server group cannot pass (neither group `psaserv` with `g+x` nor `o+x`) gets `o+x` (`fchmod` through an `O_NOFOLLOW` descriptor, never the read bit); directories of other owners and unopenable ones are reported in `blocked`, never changed |
 | `app-docroot` | `{domain_id, document_root, open?}` | `{configured, document_root, public}`: the domain's document root for the application's state (§6): stored like `app-apply`'s `document_root` (under the state lock, `""` for workers and invalid values); with `open: true` the step of *Public files* runs at once (`public`: its result, `null` when it does not apply, `{error}` when it failed; the state is stored anyway). Without a state `configured: false` and nothing changes |
-| `app-logs`, `app-remove`, `app-config`, `app-inspect`, `job-status`, `build-deps-install`, `web-reconfigure`, `uninstall` | as in the base (`uninstall` also removes the tmpfiles entries and `/run/runway`, removes an application also when its deploy lock stays busy, deletes every per-application unit file that is left and returns `errors`; `app-remove`: §12.8); `app-logs` merges the journals of the app units (§12.10) | |
+| `app-logs`, `app-remove`, `app-config`, `app-inspect`, `job-status`, `build-deps-install`, `web-reconfigure`, `uninstall` | as in the base (`uninstall` also removes the tmpfiles entries and `/run/runway`, removes an application also when its deploy lock stays busy, deletes every per-application unit file that is left (scheduled tasks included) and returns `errors`; `app-remove`: §12.8); `app-logs` merges the journals of the app units (§12.10) and of the configured additional processes | |
 | `_converge` (internal) | — | run by `runway-converge.service` at boot (and usable by hand): the convergence of §12.8 for every application with zero-downtime slots or pointer files |
+| `schedules` | `{domain_id, action: "status" \| "save" \| "run" \| "output" \| "check", schedules?, index?, id?}` | scheduled tasks below: `status` → `{schedules, runs, running, next, limit}`; `save` (under the deploy lock: refused with `deployment_running` while a deployment runs) validates every task again (`systemd-analyze calendar --iterations=2 -- <expression>`, no shell, 15 s), stores `/etc/runway/schedules/<id>.json`, renders and syncs the units and deletes the records of removed tasks; `run` writes a request with the actor and starts the service (`--no-block`; refused while the task runs, code `schedule_running`); `output` → `{id, output, run}`; `check` `{schedules: [expression]}` → `{results: [{ok, next} \| {ok: false, code: schedule_invalid \| schedule_too_frequent, error}]}` (the panel's pre-check, nothing stored) |
+| `_schedule <id> <n>` (internal) | — | run by `runway-task-<id>-<n>.service` (its timer or "Run now"): one run of a scheduled task, see below |
 | `_rerender <id>` (internal) | — | run by the transient `runway-rerender-<id>` a minute after `reapply-all` or a toolchain change found the application's deploy lock busy: waits for the lock, then re-renders like `reapply-all` (§12.8) |
-| `_notify <event id>` (internal) | — | run by the transient `runway-notify-<event id>` that `ops_event` starts: delivers the queued event of `/var/lib/runway/operations/outbox/` to the domain and/or the server-wide webhook, with up to three attempts ([OPERATIONS.md](OPERATIONS.md)) |
-| `server-notifications` | `{action: "status" \| "save" \| "test", options?}` | the administrator's server-wide webhook: `status` `{options, last}` (secret blanked, `has_notification_secret`), `save` validates like the domain webhook and stores `/etc/runway/operations/server.json`, `test` sends one attempt as `nobody` (PHP calls it for administrators only) |
+| `_notify <event id>` (internal) | — | run by the transient `runway-notify-<event id>` that `ops_event` starts: delivers the queued event of `/var/lib/runway/operations/outbox/` to the domain and/or the server-wide webhook, with up to three attempts; a server event without a domain (`disk_low`, queued by the metrics timer through `ops_server_event`) has only the server target and no `domain_id`/`sysuser` ([OPERATIONS.md](OPERATIONS.md)) |
+| `server-notifications` | `{action: "status" \| "save" \| "test", options?}` | the administrator's server-wide webhook: `status` `{options, last}` (secret blanked, `has_notification_secret`), `save` validates like the domain webhook (its events may also include the server event `disk_low`, which domain webhooks reject) and stores `/etc/runway/operations/server.json`, `test` sends one attempt as `nobody` (PHP calls it for administrators only) |
 | `_health [now]` (internal) | — | run by `runway-health.service` every 10 s (`runway-health.timer`): the health watch below; `now` checks every watched application at once, without the interval and the start grace (tests, by hand) |
+| `_metrics` (internal) | — | run by `runway-metrics.service` every minute (`runway-metrics.timer`): records the server and application samples ([helper/README.md](../helper/README.md), "Resource monitoring"), then the optional events computed from them: `app_crashed`, `memory_high`, `cpu_high` (per application, `/var/lib/runway/operations/<id>/crash.json` and `alerts.json`) and the server-wide webhook's `disk_low` (`/var/lib/runway/operations/server-alerts.json`) ([OPERATIONS.md](OPERATIONS.md)) |
 
 Memory of an application unit (`app-status` `service` and `slots`, `apps-list`):
 
@@ -404,6 +422,96 @@ Under a 1 GiB limit such an application kept swapping and answered 4 to 13 times
 of staying within 75 % of the limit. Java 21 finds the limits either way. Units without memory or
 CPU limit and systemd before 254 keep the files of 1.0.0. The line takes effect when the service
 restarts next; `install` re-renders the units without restarting them.
+
+Scheduled tasks (`schedules.py`, per application, none by default): up to 10 tasks `{id, name,
+command, schedule, timeout, enabled}` in the root-only `/etc/runway/schedules/<id>.json`. `id` (1-99)
+is assigned by the helper and kept across saves (the panel sends it back); a new task never gets the
+id of a task of the previous configuration, so it inherits neither units nor run records.
+- Validation (`save` and the panel's `check`): name 1-60 characters without control characters;
+  command the rules of the start command (`v_command`, one line, at most 1000 characters); timeout
+  10-21600 s; the calendar expression at most 128 characters of `[A-Za-z0-9*:,./~+_ -]` (no `%`
+  specifiers, quotes, backslashes or line breaks reach a unit file; no leading `-`), then
+  `systemd-analyze calendar --iterations=2 -- <expression>` with `TZ=UTC` (an argument list, 15 s
+  timeout): refused when systemd cannot parse it, when it never elapses, or when its first two
+  elapses are less than 60 s apart (code `schedule_too_frequent`). systemd 242 or newer is needed
+  (`--iterations`).
+- Units: per task `runway-task-<id>-<n>.service` (`Type=oneshot`, `ExecStart=<helper copy>
+  _schedule <id> <n>`, `TimeoutStartSec` = timeout + 120, `Nice=10`, best-effort I/O, the
+  application's build limits as for the deploy unit: `TasksMax`, `MemoryMax`, `CPUQuota`) and, while
+  enabled, `runway-task-<id>-<n>.timer` (`OnCalendar=<expression>`, `AccuracySec=1s`,
+  `Persistent=false`, `WantedBy=timers.target`). A disabled task keeps its service for "Run now". A
+  oneshot service never runs twice at the same time: a timer elapse or a "Run now" during a run
+  starts the next run after it; processes a command leaves behind end with the service (its
+  cgroup is stopped when the run ends). `save` renders them, stops and deletes the units of removed tasks
+  and the timers of disabled ones, reloads systemd and enables + restarts new, changed or inactive
+  timers. `write_units()` re-renders the services with every re-render of the application (limits,
+  isolation); `install`/`reapply-all` also syncs the timers (re-enables one that was disabled by
+  hand) and removes the task units and configuration of applications without a state.
+  `remove_app` (`app-remove`, uninstall) stops and deletes the units, the configuration and
+  `/var/lib/runway/schedules/<id>/`; `uninstall`'s sweep (`RE_APP_UNIT_FILE`) includes them.
+- A run (`_schedule <id> <n>`, nonblocking lock `schedule-<id>-<n>`): re-reads the configuration and
+  the application state (nothing happens when the task or the application is gone); it is skipped
+  and recorded with `skipped` `disabled`, `suspended`, `stopped` (also tampered) or `deployment`
+  (a deploy unit is active, like `app-task` refuses). Otherwise it runs exactly like `app-task`
+  (`task_command()`): `/bin/bash -c <command>` as the subscription user with the application's
+  environment, toolchain PATH, `HOME` and isolation when enabled (`build=True`), in the execution
+  directory of the live instance (`ops_execution_state(live_view(state))`: the active release of
+  the live zero-downtime slot), with the task timeout (the process group is killed after it).
+  The run record `/var/lib/runway/schedules/<id>/<n>.json` (root 0600) holds `trigger` (`timer` or
+  `manual` with the panel user as `actor`), `started_at`, `finished_at`, `duration_seconds`,
+  `exit_code` (-1 for a timeout or a command that could not start, whose message is `error`),
+  `timed_out`, `truncated`, `skipped` and `ok`; `<n>.log` holds the last 64 KiB of the output with
+  the stored environment values (at least four characters) replaced by `[REDACTED]`. A failed run
+  (exit code other than 0, timeout, start failure) sends `schedule_failed` through `ops_event`
+  (`{task, exit_code, timed_out, duration_seconds}`; audit history and webhooks, notifications at
+  most once every ten minutes per domain); skipped and successful runs send nothing.
+
+Additional processes (`processes.py`, per application, none by default): `workers` of `app-apply`,
+at most 5 (`PROCESS_MAX`) `{name, command, enabled}` validated by `validate_app` (`v_processes`: name
+`[a-z][a-z0-9-]{0,29}`, unique; command `v_command` without line breaks, at most 1000 characters, not
+empty; `enabled` a boolean, default true), stored in the application's state (`workers`; a state
+without the key has none), also for workers (listen `none`).
+- Units: per enabled process `runway-app-<id>-proc-<name>.service` with the environment file
+  `/etc/runway/env/<id>-proc-<name>.env` (root 0600). The environment file is rendered like the
+  application's (`render_env_file`) from the live instance's view (`process_view`: `live_view`, so
+  the listen variables and the release of the live zero-downtime slot) with the process's command as
+  `RUNWAY_START_CMD` and `RUNWAY_PROCESS=<name>` (no `RUNWAY_SLOT`; like `RUNWAY_SLOT` it is not
+  reserved and replaces a user variable of that name), so no customer text reaches the unit. The
+  unit has the application unit's `User`, `Group`, `WorkingDirectory` (the live execution
+  directory: active release, live slot), hardening and accounting lines
+  (`unit_hardening_lines`), resource limits (`unit_limit_lines`: each process gets the
+  application's `MemoryMax`, `CPUQuota`, `TasksMax`; limits apply per process) and isolation
+  (`ExecStart=<helper> _isolate ...` with the command in the private payload of the environment
+  file, `ProtectKernelTunables=no`), `Environment=RUNWAY_PROCESS=<name>`, `Restart=always`,
+  `RestartSec=3`, the start limit of the application unit, `SyslogIdentifier=runway-app-<id>-proc-<name>`,
+  `UMask=0027` and, from systemd 249, `SocketBindDeny=any` (no listener, no socket, no root
+  Exec line). The units and environment files of applications without processes do not change
+  (byte for byte, tested).
+- Rendering: `write_units()` renders the processes with every re-render (`write_process_units`:
+  app-apply, reapply-all/install, `_rerender`, toolchain changes, release staging, isolation) and
+  stops (`disable --now`) and deletes the units and environment files of removed or disabled
+  processes.
+- Lifecycle (`processes_start`, `processes_stop`): the processes run while the application is
+  enabled, not suspended, not stopped and not tampered, and are enabled and disabled with its live
+  unit. Start, Restart and Recover (`app-action`) start or restart them after the application's unit
+  (Recover: `reset-failed` and `start`, running units are left alone); Stop, disabling,
+  suspension and app-apply of a stopped application `disable --now` them; a save restarts them
+  with the application (a save whose build follows only enables them). Deploy jobs (Build &
+  restart, fetch, trigger files, rollbacks) restart them right after the application's unit, also
+  when its listener check fails (`deploy_restart_processes`: the state is read again, a Stop or
+  containment meanwhile wins; a failure is a `WARNING` line of the deploy log and part of the job
+  message, never a failed deployment), and after a failed release the restored code. Zero-downtime:
+  the processes are not switched; after a successful switch (and after a plain restart) the job
+  re-renders them for the new live slot and restarts them in place, a short gap per process; a
+  switch that fails leaves them running. Tamper containment, isolation policy changes (before the
+  new policy, so no unconfined process remains), `app-remove` and uninstall
+  (`RE_APP_UNIT_FILE`, `remove_leftover_app_units`) stop them as well.
+- Status and monitoring: `app-status` and `apps-list` report `processes` (see above;
+  `start_limit_hit` like the application's, which Reconcile recovers with `app-action recover`);
+  `metric_app_units` includes the enabled processes, so the resource history, Project Load, the
+  crash watcher (`app_crashed`) and the resource alerts (each running unit adds its limit) count
+  them; `app-logs` merges their journals. The health watch, the listener checks and the
+  zero-downtime readiness check only look at the application's own unit.
 
 Health watch (opt-in per application, off by default): `health_watch` (forced off without a
 `health_path`, so never for workers), `health_interval` (10-3600 s, default 30) and
@@ -655,9 +763,14 @@ Routes (`extension.config.js`): `overview` (default), `toolchains`, `settings`, 
 - **Toolchains**: card-based visual runtime hub (interactive cards acting as primary navigation with
   version counts and active app counts); selected runtime displays installed list (version, used by,
   remove/update) + install control (select for managed, instructions for detected); build dependencies
-  card; job panel with live log (poll every 2 s while busy).
+  card; job panel with live log (poll every 2 s while busy). The cards are `toolchains/RuntimeCards.js`;
+  the build and isolation dependency panels with their confirmations and the approval of required
+  package updates are `toolchains/DependencyPanels.js`.
 - **Settings**: form (port range, limits, applications per subscription, and "Updates": daily
-  checks, automatic installation, disabled while checks are off).
+  checks, automatic installation, disabled while checks are off). The *Operations defaults* tab is
+  `settings/OpsDefaultsTab.js`, the server-wide webhook in it `settings/ServerWebhookSection.js`;
+  the conversion between `api/settings` and the flat form values (`ops_*`, `srv_*`) is in
+  `lib/settings.js`.
 - **Updater** (overview, administrators): an available release shows an info alert with the
   release notes link and "Update now" (confirmation, then `api/update/install` and the admin job
   panel). `api/update` is reloaded with the overview poll (15 s); a self-update that starts
@@ -689,7 +802,25 @@ Routes (`extension.config.js`): `overview` (default), `toolchains`, `settings`, 
   taken from the *Document root* field as typed. The static paths hint has an example
   (`/assets/app.css` is `assets/app.css` in the document root) and refers to the *Document root*
   field. Paths and file names reach the texts as `isolate()`d placeholders, never inside a
-  translation, so that they keep their direction in Arabic and Hebrew.
+  translation, so that they keep their direction in Arabic and Hebrew. Optional operations:
+  `domain/OperationsPanel.js`, its webhook notifications `domain/NotificationsSection.js`.
+- Scheduled tasks (tab *Scheduled tasks* next to *Optional operations*, configured applications,
+  `domain/SchedulesPanel.js`, pure helpers in `lib/schedules.js`): one form with a section per task
+  (name; schedule select with the presets `*:0/5`, `hourly`, `daily`, `weekly` and *Custom
+  expression*, which shows the expression as a code input, `dir="ltr"`; command as a code input;
+  timeout; enabled), *Add task* up to `limit`, *Save* and *Cancel*. Per saved task: the last run
+  (time, exit code and duration, timed out, could not be started, skipped with its reason, started
+  manually by the `isolate()`d actor), the next run, *Run now* and *View output* (`LogOutput`). Field
+  errors `tasks[<i>][<field>]` of `api/app/schedules` mark the fields (an expression error of a task
+  with a preset marks its select). Polls every 3 s while a task runs, else every 30 s.
+- Additional processes: the collapsible section *Additional processes* of the settings form (also
+  for workers; open while the application has some or a field error names one): a list editor with
+  the name (`dir="ltr"`), the command (code input, `dir="ltr"`), *Enabled* and *Remove process* per
+  entry, *Add process* up to 5 (`lib/workers.js`); the save body always sends `workers`. Field errors
+  `workers[<i>][<field>]` mark the fields, `workers` shows above the list. With zero-downtime
+  deployments on, a note says that the processes restart in place after a switch. The status card
+  has a row *Additional processes* with each process's state (*Disabled* for one that is off), PID,
+  memory and automatic restarts (locale namespace `Domain.workers.*`).
 - Document root: the text field *Document root* in "Advanced", right above *Static paths*, hidden
   for workers (code input, `dir="ltr"`, placeholder `httpdocs`), filled with `domain.documentRoot`.
   Hint: the web server serves the static paths (and in path mode the rest of the site) from this
@@ -806,7 +937,10 @@ does).
 
 - Frontend regressions: `bun run test:frontend` (Bun's test runner, React and jsdom) checks API
   deadlines before headers and during body reads, cleanup, status freshness and recovery, late
-  responses, the status card warning and polling after a timeout; it needs no Plesk server.
+  responses, the status card warning and polling after a timeout, the settings form conversion
+  and the dependency, runtime card and webhook panels; it needs no Plesk server. Component tests
+  mock `@plesk/plesk-ext-sdk` through `tests/frontend/sdk-mock.js` (Bun fixes a mocked module's
+  export names at its first mock, so every file mocks the same names).
 
 - Local: `plesk/plesk` container (`scripts/plesk-dev.sh`), `tests/helper-smoke.sh` (root helper,
   fake domain id 999 with the reconcile pause flag), `tests/api-smoke.sh` (login link → cookies →
@@ -847,7 +981,11 @@ does).
 
 Windows, zero-downtime deploys, multiple processes per app, resource graphs, automatic restart on
 failed health checks, Plesk catalog submission. Zero-downtime deployments followed in 1.1 (§12);
-the opt-in health watch followed in 1.2 (§7 and §8).
+the opt-in health watch followed in 1.2 (§7 and §8); additional processes per application (up to
+five long-running commands next to the web process, each its own service with the application's
+environment and limits, §6 `workers` and §7 *Additional processes*) followed in 1.6. Still not
+adopted: scaling one process to several instances, per-process environment variables or limits,
+and processes that listen.
 
 ## 12. Zero-downtime deployments (1.1)
 
@@ -1109,6 +1247,7 @@ intent record, which the convergence or the boot unit settles from the pointer (
 | Stop | sets `stopped`, stops and disables every app unit (`runway-app-<id>.service`, `-a`, `-b`); the pointer stays (502, as for a stopped 1.0 application) |
 | Recover (Reconcile, start limit hit) | plain start of the live unit; refused while a deployment runs (Reconcile retries 10 minutes later) |
 | Suspend, disable | as in 1.0 for all three app units (stopping the deploy unit first ends a running switch, §12.4) |
+| Additional processes (§7) | not switched: after a successful switch the job re-renders them for the new live slot and restarts them in place (a short gap per process); a failed switch leaves them running |
 | Re-activation | plain start of the live unit |
 
 **Plain restart** (setting off, `restart_plain`, Restart in place, a worker, or nothing running to
@@ -1523,7 +1662,7 @@ stay the same. An API with no static assets can retain Plesk's current root with
 ## 14. Administrator-owned application isolation
 
 `helper/isolation.py` implements one optional execution boundary for all runtime keys, builds,
-workers and slots. No runtime-specific language restrictions are treated as a boundary.
+workers, slots and additional processes. No runtime-specific language restrictions are treated as a boundary.
 `GET api/app/isolation` requires domain access and returns `{options, available, reason, canEdit, detected_sockets}`.
 POST requires domain access, CSRF and administrator rights; PHP forces the authorized domain ID
 and sends `{domain_id, action: "save", options}` to the helper's `isolation` command. Status uses

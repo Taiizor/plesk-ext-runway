@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk nu a modificat rădăcina documentelor: %%details%%',
     'errorTaskCmd' => 'Comanda trebuie să fie pe o singură linie fără caractere de control (max. 1000 de caractere).',
     'errorTaskTimeout' => 'Timpul limită al comenzii trebuie să fie între 5 și 300 de secunde.',
+    'errorScheduleCount' => 'O aplicație poate avea cel mult %%max%% sarcini programate.',
+    'errorScheduleName' => 'Numele trebuie să conțină între 1 și %%max%% caractere, fără caractere de control.',
+    'errorScheduleExpression' => 'Introduceți o expresie de calendar systemd validă, de exemplu hourly sau *-*-* 03:30.',
+    'errorScheduleInterval' => 'Programul nu trebuie să ruleze mai des de o dată pe minut.',
+    'errorScheduleTimeout' => 'Timpul limită trebuie să fie între %%min%% și %%max%% secunde.',
+    'errorWorkersCount' => 'O aplicație poate avea cel mult %%max%% procese suplimentare.',
+    'errorWorkerName' => 'Numele trebuie să înceapă cu o literă mică și să conțină doar litere mici, cifre și cratime (cel mult %%max%% caractere).',
+    'errorWorkerNameDuplicate' => 'Un alt proces are deja acest nume.',
+    'errorWorkerCmd' => 'Introduceți comanda procesului: o singură linie fără caractere de control (max. %%max%% caractere).',
     'errorProxyTimeout' => 'Timpul limită proxy trebuie să fie 0 sau un număr întreg de secunde între %%min%% și %%max%%.',
 
     // Field names used in error messages

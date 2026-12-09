@@ -31,9 +31,47 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
   `serverNotifications` in `api/settings`, `POST api/settings/test-notification`, helper command
   `server-notifications`): the selected events of every application, sent as the unprivileged
   `nobody` account with a write-only signing secret.
+- Resource alerts as webhook events, evaluated by the metrics timer: `memory_high` (memory use at
+  90 % or more of the application's memory limit) and `cpu_high` (CPU use at 95 % or more of its
+  CPU limit), each sent once after five consecutive one-minute samples and re-armed below 80 %, for
+  applications with a limit; `disk_low` for the server-wide webhook only (less than 10 % or 2 GiB
+  free on the filesystem of `/var/www/vhosts`, at most every six hours while low, re-armed above
+  15 % and 3 GiB). Domain webhooks and the per-domain template cannot select `disk_low`.
+- **Scheduled tasks** per application (new domain tab, `api/app/schedules`, helper command
+  `schedules`, internal entry point `_schedule`): up to 10 commands on a systemd calendar
+  expression (presets every 5 minutes, hourly, daily, weekly, or a custom expression checked with
+  `systemd-analyze`, at most once a minute), each a `runway-task-<id>-<n>` timer and oneshot service
+  that runs the command like **Run command** (subscription user, live release or slot, environment,
+  toolchain `PATH`, isolation) with its own timeout (10–21600 s) and never overlaps itself. Runs
+  are skipped while the application is disabled, suspended or stopped or a deployment runs; the tab
+  shows the last run, the next run and the last 64 KiB of output (stored secrets redacted), and has
+  **Run now**. Customers with the Runway permission can edit them. A failed run is the new webhook
+  and audit event `schedule_failed` (`task`, `exit_code`, `timed_out`, `duration_seconds`; webhooks at
+  most every ten minutes per domain). App removal, uninstallation and `reapply-all` remove or
+  re-sync the units.
+- **Additional processes** per application (new **Additional processes** section of the domain
+  settings, config field `workers`, also for workers): up to 5 long-running commands such as a queue
+  worker or a scheduler, each with a name (`[a-z][a-z0-9-]{0,29}`), a command (the rules of the start
+  command) and an **Enabled** switch. Every enabled process is a `runway-app-<id>-proc-<name>`
+  service with the application's user, environment (plus `RUNWAY_PROCESS`), live execution directory
+  (release, zero-downtime slot), hardening, isolation and resource limits (per process), without a
+  listener (`SocketBindDeny=any`). The processes start, stop and restart with the application (Start,
+  Stop, Restart, Recover, Build & restart, trigger files, fetches, rollbacks, saves, disabling,
+  suspension, tamper containment, isolation changes, removal and uninstallation); after a
+  zero-downtime switch they restart in place. `app-status` and `apps-list` report `processes`, the
+  status card lists them, the application log, resource metrics, Project Load and `app_crashed`
+  include them, and Reconcile restarts one that hit the start limit. Recovery backups carry them.
+  Applications without processes keep byte-identical units.
 
 ### Changed
 
+- Development: `scripts/plesk-dev.sh` / `.github/scripts/plesk-e2e.sh start` start the test
+  container with `docker.exe run` in WSL (the Linux CLI maps `/sys/fs/cgroup` to the WSL
+  distribution and systemd exits); `bun run screenshots` uses the `runway-plesk` container and
+  grants the customer's Runway permission only for the capture; `python tests/check_locales.py`
+  counts values identical to en-US outside the English terms of the new `docs/GLOSSARY.md`
+  (`--untranslated` lists them); `python build.py --check` fails when the release dates of
+  `CHANGELOG.md` and `src/CHANGES.md` differ.
 - Webhook notifications are queued and delivered by a transient `runway-notify-<id>` unit instead of
   inside start/stop requests, deployments and the health watch, so a slow endpoint no longer delays
   them. Network errors, timeouts and HTTP 408/425/429/5xx are retried up to three attempts (5 s and

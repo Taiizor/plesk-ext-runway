@@ -3,22 +3,21 @@
 import { createElement, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
-    Alert, Button, Checkbox, Form, FormField, FormFieldCheckbox, FormFieldSelect, FormFieldText, Panel, Paragraph, Section, SelectOption, Status, Text, Translate, useTranslate,
+    Alert, Button, Checkbox, Form, FormFieldCheckbox, FormFieldText, Panel, Paragraph, Section, Text, Translate, useTranslate,
 } from '@plesk/plesk-ext-sdk';
 import { formatBytes, formatTime } from '../lib/format';
 import {
-    NOTIFICATION_EVENTS, NOTIFICATION_FORMATS, applyOperationDefaults, deliveryText, downloadJson, notificationPlaceholder,
-    operationsBody, operationsValues, recoveryBundle,
+    applyOperationDefaults, deliveryText, downloadJson, operationsBody, operationsValues, recoveryBundle,
 } from '../lib/operations';
 import { useApiData, useLatest, usePolling } from '../lib/hooks';
 import ConfirmDialog from '../components/ConfirmDialog';
 import ErrorAlert from '../components/ErrorAlert';
 import LogOutput from '../components/LogOutput';
+import NotificationsSection from './NotificationsSection';
 
-// i18n-keys: Operations.events.deploy_started Operations.events.deploy_succeeded Operations.events.deploy_failed Operations.events.health_restart Operations.events.health_paused Operations.events.health_recovered Operations.events.app_start Operations.events.app_stop Operations.events.app_crashed Operations.events.app_tampered Operations.events.recovery_restored Operations.events.app_task
-// i18n-keys: Operations.formats.generic Operations.formats.slack Operations.formats.discord Operations.formats.telegram Operations.formats.teams Operations.formats.google_chat Operations.formats.ntfy
+// i18n-keys: Operations.events.deploy_started Operations.events.deploy_succeeded Operations.events.deploy_failed Operations.events.health_restart Operations.events.health_paused Operations.events.health_recovered Operations.events.app_start Operations.events.app_stop Operations.events.app_crashed Operations.events.app_tampered Operations.events.recovery_restored Operations.events.memory_high Operations.events.cpu_high Operations.events.disk_low Operations.events.app_task Operations.events.schedule_failed
 // i18n-keys: Operations.checks.source Operations.checks.writable Operations.checks.toolchain Operations.checks.disk Operations.checks.release_size
-// i18n-keys: Operations.title Operations.intro Operations.historyTitle Operations.history Operations.history_limit Operations.historyHint Operations.diagnosticsTitle Operations.diagnostics Operations.preflight Operations.preflightHint Operations.min_free_mb Operations.releasesTitle Operations.releases Operations.releasesHint Operations.sharedHint Operations.shared_paths Operations.pathsHint Operations.exclude_paths Operations.excludeHint Operations.release_limit Operations.retentionHint Operations.release_max_mb Operations.sizeHint Operations.notificationsTitle Operations.notifications Operations.notificationsHint Operations.notification_url Operations.notification_format Operations.telegramUrlHint Operations.notification_secret Operations.secretHint Operations.secretKept Operations.clear_notification_secret Operations.testNotification Operations.testNotificationOk Operations.testNotificationFailed Operations.backupTitle Operations.backup Operations.backupHint Operations.backup_secrets Operations.backupSecretsHint Operations.restore_start Operations.restoreStartHint Operations.runDiagnostics Operations.exportReport Operations.exportBackup Operations.importBackup Operations.importHint Operations.recoveryJson Operations.restoreSecrets Operations.invalidBackup Operations.restored Operations.saved Operations.applyDefaults Operations.applyDefaultsHint Operations.defaultsApplied Operations.clearReleases Operations.clearHint Operations.rollback Operations.rollbackHint Operations.active Operations.empty Operations.viewLog Operations.confirmTitle Operations.confirm Operations.lastNotification Operations.checksPassed Operations.checksFailed Operations.checkedAtDeploy Operations.passed Operations.failed
+// i18n-keys: Operations.title Operations.intro Operations.historyTitle Operations.history Operations.history_limit Operations.historyHint Operations.diagnosticsTitle Operations.diagnostics Operations.preflight Operations.preflightHint Operations.min_free_mb Operations.releasesTitle Operations.releases Operations.releasesHint Operations.sharedHint Operations.shared_paths Operations.pathsHint Operations.exclude_paths Operations.excludeHint Operations.release_limit Operations.retentionHint Operations.release_max_mb Operations.sizeHint Operations.backupTitle Operations.backup Operations.backupHint Operations.backup_secrets Operations.backupSecretsHint Operations.restore_start Operations.restoreStartHint Operations.runDiagnostics Operations.exportReport Operations.exportBackup Operations.importBackup Operations.importHint Operations.recoveryJson Operations.restoreSecrets Operations.invalidBackup Operations.restored Operations.saved Operations.applyDefaults Operations.applyDefaultsHint Operations.defaultsApplied Operations.clearReleases Operations.clearHint Operations.rollback Operations.rollbackHint Operations.active Operations.empty Operations.viewLog Operations.confirmTitle Operations.confirm Operations.lastNotification Operations.checksPassed Operations.checksFailed Operations.checkedAtDeploy Operations.passed Operations.failed
 const tr = key => <Translate content={`Operations.${key}`} />;
 const codeInput = { dir: 'ltr', spellCheck: false, autoCorrect: 'off', autoCapitalize: 'none' };
 const numberInput = { dir: 'ltr', spellCheck: false, inputMode: 'numeric' };
@@ -174,58 +173,15 @@ const OperationsPanel = ({ api, siteId, deploying, stopped, onChanged }) => {
                             </div>
                         )}
                     </Section>
-                    <Section title={tr('notificationsTitle')}>
-                        {toggle('notifications', 'notificationsHint')}
-                        {values.notifications && (
-                            <div>
-                                <FormFieldSelect name="notification_format" label={tr('notification_format')} size="md">
-                                    {NOTIFICATION_FORMATS.map(fmt => (
-                                        <SelectOption key={fmt} value={fmt}>{translate(`Operations.formats.${fmt}`)}</SelectOption>
-                                    ))}
-                                </FormFieldSelect>
-                                {field('notification_url', values.notification_format === 'telegram' ? 'telegramUrlHint' : null, {
-                                    size: 'xl',
-                                    placeholder: notificationPlaceholder(values.notification_format),
-                                })}
-                                <FormField>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                        <Button
-                                            size="small"
-                                            icon="send"
-                                            disabled={blocked || !values.notification_url}
-                                            state={busy === 'test-notification' ? 'loading' : undefined}
-                                            onClick={testNotification}
-                                        >
-                                            <Translate content="Operations.testNotification" />
-                                        </Button>
-                                        {testNotifyResult && (
-                                            <Status intent={testNotifyResult.ok ? 'success' : 'danger'}>
-                                                {testNotifyResult.ok
-                                                    ? translate('Operations.testNotificationOk', { status: String(testNotifyResult.status) })
-                                                    : (testNotifyResult.error
-                                                        ? `${translate('Operations.testNotificationFailed')}: ${testNotifyResult.error}`
-                                                        : translate('Operations.testNotificationFailed'))}
-                                            </Status>
-                                        )}
-                                    </div>
-                                </FormField>
-                                {field('notification_secret', options.has_notification_secret ? 'secretKept' : 'secretHint', {
-                                    size: 'xl', inputProps: { ...codeInput, type: 'password', autoComplete: 'new-password' },
-                                })}
-                                {options.has_notification_secret && toggle('clear_notification_secret')}
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 24px', marginTop: '12px' }}>
-                                    {NOTIFICATION_EVENTS.map(event => (
-                                        <Checkbox
-                                            key={event}
-                                            checked={values.notification_events.includes(event)}
-                                            onChange={checked => setEdited({ ...values, notification_events: checked
-                                                ? [...values.notification_events, event] : values.notification_events.filter(item => item !== event) })}
-                                        >{tr(`events.${event}`)}</Checkbox>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-                    </Section>
+                    <NotificationsSection
+                        values={values}
+                        hasSecret={Boolean(options.has_notification_secret)}
+                        blocked={blocked}
+                        testing={busy === 'test-notification'}
+                        testResult={testNotifyResult}
+                        onTest={testNotification}
+                        onChange={(name, value) => setEdited({ ...values, [name]: value })}
+                    />
                     <Section title={tr('backupTitle')}>
                         {toggle('backup', 'backupHint')}
                         {values.backup && toggle('backup_secrets', 'backupSecretsHint')}

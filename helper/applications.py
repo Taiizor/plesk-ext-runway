@@ -70,6 +70,11 @@ def write_units(state, pw):
             write_slot_units(state, pw, slot)
     write_file_atomic(os.path.join(UNIT_DIR, UNIT_DEPLOY % domain_id), render_deploy_service(state), 0o644)
     write_file_atomic(os.path.join(UNIT_DIR, UNIT_PATH % domain_id), render_deploy_path(state), 0o644)
+    # The services of scheduled tasks carry the build limits: they follow every re-render.
+    schedule_write_units(state)
+    # Additional processes: their units follow every re-render too (limits, isolation, the live
+    # instance's execution directory); those of removed or disabled processes are stopped and go.
+    write_process_units(state, pw)
 
 
 def app_status(domain_id, state=None):
@@ -93,7 +98,9 @@ def app_status(domain_id, state=None):
     others = [slot for slot in ("",) + SLOTS if slot != live] if slots else []
     props = ["LoadState", "ActiveState", "SubState", "MainPID", "ExecMainStartTimestamp",
              "NRestarts", "MemoryCurrent", "ControlGroup", "Result", "UnitFileState", "ActiveEnterTimestamp"]
-    shown = unit_show(units + [app_unit(domain_id, slot) for slot in others], props)
+    # Additional processes (processes.py): their units are read in the same call.
+    proc_units = process_units(state, enabled_only=False) if state else []
+    shown = unit_show(units + [app_unit(domain_id, slot) for slot in others] + proc_units, props)
     app = shown.get(units[0], {})
     memory = unit_memory(app)
     started = app.get("ExecMainStartTimestamp") or None
@@ -150,6 +157,11 @@ def app_status(domain_id, state=None):
         status["switch"] = state.get("switch")
         status["ready_timeout"] = state.get("ready_timeout", ZD_READY_DEFAULT)
         status["drain_seconds"] = state.get("drain_seconds", ZD_DRAIN_DEFAULT)
+        # Additional processes: [] without any.
+        status["processes"] = [{key: item[key] for key in ("name", "enabled", "unit", "active_state", "sub_state", "pid",
+                                                          "memory_bytes", "memory_used_bytes", "memory_cache_bytes",
+                                                          "restarts", "started_iso")}
+                               for item in processes_info(state, shown)]
         if slots:
             status["slots"] = {}
             for slot in ("",) + SLOTS:

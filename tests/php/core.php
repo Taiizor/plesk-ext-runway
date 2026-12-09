@@ -222,4 +222,60 @@ assert_true($taskBadTimeout, 'runTask must reject out-of-range timeouts');
 $ctl = $app->control('restart', true);
 assert_true($ctl['message'] === 'messageAction_restartPlain' && end(Modules_Runway_Helper::$calls)[1]['plain'] === true, 'control plain restart must forward plain flag');
 
+// 6. Additional processes (workers): validation, storage, config() and the helper payload
+$domain = new pm_Domain();
+$app = new Modules_Runway_App($domain);
+assert_true($app->config()['workers'] === [], 'A new application has no additional processes');
+$valid = [
+    ['name' => 'queue', 'command' => ' php artisan queue:work ', 'enabled' => true],
+    ['name' => 'scheduler-2', 'command' => 'php artisan schedule:work', 'enabled' => 'false'],
+    ['name' => 'tick', 'command' => 'while true; do echo tick; sleep 5; done'],
+];
+assert_true($app->update(['enabled' => true, 'startCmd' => './app', 'workers' => $valid], false) === [], 'Valid processes must pass (customers too)');
+$config = $app->config();
+assert_true($config['workers'] === [
+    ['name' => 'queue', 'command' => 'php artisan queue:work', 'enabled' => true],
+    ['name' => 'scheduler-2', 'command' => 'php artisan schedule:work', 'enabled' => false],
+    ['name' => 'tick', 'command' => 'while true; do echo tick; sleep 5; done', 'enabled' => true],
+], 'config() must return the trimmed processes with booleans');
+assert_true($app->payload()['workers'] === $config['workers'], 'The helper payload must carry the processes as workers');
+$app->save();
+$stored = json_decode($domain->getSetting(Modules_Runway_App::SETTING_KEY), true);
+assert_true(count($stored['workers']) === 3, 'Processes must be stored with the configuration');
+$reloaded = new Modules_Runway_App($domain);
+assert_true($reloaded->config()['workers'] === $config['workers'], 'Stored processes must load again');
+$invalid = [
+    'workers[0][name]' => [['name' => 'Queue', 'command' => 'x']],
+    'workers[1][name]' => [['name' => 'a', 'command' => 'x'], ['name' => 'a', 'command' => 'y']],
+    'workers[0][command]' => [['name' => 'a', 'command' => "x\ny"]],
+];
+foreach ($invalid as $field => $workers) {
+    $errors = $app->update(['workers' => $workers], false);
+    assert_true(isset($errors[$field]), "Invalid processes must report $field");
+}
+foreach ([['name' => '1a', 'command' => 'x'], ['name' => str_repeat('a', 31), 'command' => 'x'], ['name' => 'a_b', 'command' => 'x'],
+             ['name' => "a\nb", 'command' => 'x'], ['name' => '', 'command' => 'x'], ['name' => 5, 'command' => 'x']] as $worker) {
+    assert_true(isset($app->update(['workers' => [$worker]], false)['workers[0][name]']), 'Invalid process names must be refused');
+}
+foreach (['', '   ', str_repeat('x', 1001), "a\tb"] as $command) {
+    assert_true(isset($app->update(['workers' => [['name' => 'a', 'command' => $command]]], false)['workers[0][command]']),
+        'Empty, long or multi-line process commands must be refused');
+}
+assert_true(isset($app->update(['workers' => [['name' => 'a', 'command' => 'x', 'enabled' => 'maybe']]], false)['workers[0][enabled]']),
+    'A non-boolean enabled flag must be refused');
+$six = array_map(function ($i) { return ['name' => 'p' . $i, 'command' => 'x']; }, range(1, 6));
+assert_true(isset($app->update(['workers' => $six], false)['workers']), 'At most five processes are allowed');
+assert_true(isset($app->update(['workers' => 'queue'], false)['workers']), 'A non-list value must be refused');
+assert_true(isset($app->update(['workers' => ['a' => ['name' => 'a', 'command' => 'x']]], false)['workers']), 'An object must be refused');
+// The processes count toward the size of the stored configuration (Plesk's varchar(5000)).
+$long = array_map(function ($i) { return ['name' => 'p' . $i, 'command' => str_repeat('x', 1000)]; }, range(1, 5));
+$tooLarge = $app->update(['workers' => $long], false);
+assert_true(isset($tooLarge['workers']) && $tooLarge['workers'][0] === 'errorConfigTooLarge', 'Long processes must report errorConfigTooLarge on workers');
+assert_true($app->config()['workers'] === $config['workers'], 'A refused update must keep the stored processes');
+assert_true($app->update(['workers' => []], false) === [], 'Removing every process must pass');
+$app->save();
+$stored = json_decode($domain->getSetting(Modules_Runway_App::SETTING_KEY), true);
+assert_true(!array_key_exists('workers', $stored), 'An application without processes stores no workers key');
+assert_true($app->payload()['workers'] === [], 'The payload of an application without processes sends an empty list');
+
 echo "PHP core contracts passed.\n";

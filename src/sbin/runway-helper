@@ -647,6 +647,9 @@ def validate_app(payload):
         "zero_downtime": bool(payload.get("zero_downtime")) and listen != "none",
         "ready_timeout": v_int(_or_default(payload.get("ready_timeout"), ZD_READY_DEFAULT), 5, 900, "readiness timeout"),
         "drain_seconds": v_int(_or_default(payload.get("drain_seconds"), ZD_DRAIN_DEFAULT), 0, 300, "drain period"),
+        # Additional processes (processes.py): long-running commands next to the web process, also
+        # for workers.
+        "workers": v_processes(payload.get("workers")),
     }
     if state["port"] and state["port"] < 1024:
         raise HelperError("Port must be 1024 or higher")
@@ -1710,6 +1713,8 @@ def contain_tampering(state, detail):
         systemctl("disable", "--now", *existing_app_units(domain_id), timeout=120)
     else:
         systemctl("disable", "--now", UNIT_APP % domain_id, timeout=120)
+    # The additional processes stop with it (Start runs them again).
+    processes_stop(domain_id)
     for name in names:
         unlink_socket_entry(domain_id, name)
     with FileLock("ports"):
@@ -1795,7 +1800,11 @@ def forced_env(state):
     else:
         port = str(state["port"])
         env.update({"PORT": port, "HOST": "127.0.0.1", "LISTEN_ADDR": "127.0.0.1:" + port})
-    if state.get("_slot"):
+    if state.get("_process"):
+        # An additional process (processes.py): its name; the endpoint variables above are the live
+        # instance's (the process itself cannot bind a TCP port).
+        env["RUNWAY_PROCESS"] = state["_process"]
+    elif state.get("_slot"):
         # Zero-downtime slot (docs/DESIGN.md section 12): its socket or port is in the variables above.
         env["RUNWAY_SLOT"] = state["_slot"]
     return env
@@ -1871,6 +1880,23 @@ def render_app_unit(state, pw):
         ("SyslogIdentifier=runway-app-%d-%s" % (domain_id, slot)) if slot else ("SyslogIdentifier=runway-app-%d" % domain_id),
         # Unix socket mode needs a group-connectable socket (group = web server group).
         "UMask=%s" % ("0007" if state.get("listen") == "unix" else "0027"),
+    ] + unit_hardening_lines(domain_id)
+    if cached_systemd_version() >= 249:
+        # Applications may only bind their own port, so a Runway app can never squat another
+        # app's port (Unix sockets are not affected by these settings).
+        if state.get("listen") == "unix":
+            lines.append("SocketBindDeny=any")
+        else:
+            lines += ["SocketBindAllow=tcp:%d" % int(state["port"]), "SocketBindDeny=any"]
+    lines += unit_limit_lines(state)
+    lines += ["", "[Install]", "WantedBy=multi-user.target", ""]
+    return "\n".join(lines)
+
+
+def unit_hardening_lines(domain_id):
+    """Sandboxing and accounting of the application's services (its unit, zero-downtime slots and
+    additional processes)."""
+    return [
         "LimitNOFILE=65536",
         "NoNewPrivileges=yes",
         "PrivateTmp=yes",
@@ -1893,13 +1919,12 @@ def render_app_unit(state, pw):
         "BlockIOAccounting=yes",
         "IPAccounting=yes",
     ]
-    if cached_systemd_version() >= 249:
-        # Applications may only bind their own port, so a Runway app can never squat another
-        # app's port (Unix sockets are not affected by these settings).
-        if state.get("listen") == "unix":
-            lines.append("SocketBindDeny=any")
-        else:
-            lines += ["SocketBindAllow=tcp:%d" % int(state["port"]), "SocketBindDeny=any"]
+
+
+def unit_limit_lines(state):
+    """Resource limits of one service of the application (each instance and each additional
+    process gets them on its own)."""
+    lines = []
     limits = isolation_limits(state)
     if limits["memory_mb"]:
         lines.append("MemoryMax=%dM" % limits["memory_mb"])
@@ -1913,8 +1938,7 @@ def render_app_unit(state, pw):
         # .NET runtime no longer finds the unit's MemoryMax and CPUQuota and sizes its heap for the
         # whole machine. Without the watch it sees the limits again (docs/DESIGN.md section 7).
         lines.append("MemoryPressureWatch=off")
-    lines += ["", "[Install]", "WantedBy=multi-user.target", ""]
-    return "\n".join(lines)
+    return lines
 
 
 def switch_allowance(state):
@@ -5719,6 +5743,11 @@ def write_units(state, pw):
             write_slot_units(state, pw, slot)
     write_file_atomic(os.path.join(UNIT_DIR, UNIT_DEPLOY % domain_id), render_deploy_service(state), 0o644)
     write_file_atomic(os.path.join(UNIT_DIR, UNIT_PATH % domain_id), render_deploy_path(state), 0o644)
+    # The services of scheduled tasks carry the build limits: they follow every re-render.
+    schedule_write_units(state)
+    # Additional processes: their units follow every re-render too (limits, isolation, the live
+    # instance's execution directory); those of removed or disabled processes are stopped and go.
+    write_process_units(state, pw)
 
 
 def app_status(domain_id, state=None):
@@ -5742,7 +5771,9 @@ def app_status(domain_id, state=None):
     others = [slot for slot in ("",) + SLOTS if slot != live] if slots else []
     props = ["LoadState", "ActiveState", "SubState", "MainPID", "ExecMainStartTimestamp",
              "NRestarts", "MemoryCurrent", "ControlGroup", "Result", "UnitFileState", "ActiveEnterTimestamp"]
-    shown = unit_show(units + [app_unit(domain_id, slot) for slot in others], props)
+    # Additional processes (processes.py): their units are read in the same call.
+    proc_units = process_units(state, enabled_only=False) if state else []
+    shown = unit_show(units + [app_unit(domain_id, slot) for slot in others] + proc_units, props)
     app = shown.get(units[0], {})
     memory = unit_memory(app)
     started = app.get("ExecMainStartTimestamp") or None
@@ -5799,6 +5830,11 @@ def app_status(domain_id, state=None):
         status["switch"] = state.get("switch")
         status["ready_timeout"] = state.get("ready_timeout", ZD_READY_DEFAULT)
         status["drain_seconds"] = state.get("drain_seconds", ZD_DRAIN_DEFAULT)
+        # Additional processes: [] without any.
+        status["processes"] = [{key: item[key] for key in ("name", "enabled", "unit", "active_state", "sub_state", "pid",
+                                                          "memory_bytes", "memory_used_bytes", "memory_cache_bytes",
+                                                          "restarts", "started_iso")}
+                               for item in processes_info(state, shown)]
         if slots:
             status["slots"] = {}
             for slot in ("",) + SLOTS:
@@ -5923,6 +5959,266 @@ def health_check(state, listener, pw=None, timeout=HEALTH_TIMEOUT):
         return health_match_result(expect, data, code, state["health_path"])
     return (("healthy" if 200 <= code < 400 else "unhealthy"), "HTTP %d from %s" % (code, state["health_path"]),
             "http", {"code": code, "path": state["health_path"]})
+
+# Source: helper/processes.py
+# Copyright 2026 Taiizor. Licensed under the MIT License.
+
+# ---------------------------------------------------------------------------
+# Additional processes (per application, docs/DESIGN.md section 7, "Additional processes")
+# ---------------------------------------------------------------------------
+#
+# Next to its web process (or worker), an application may run up to PROCESS_MAX long-running
+# commands such as a queue worker or a scheduler ("workers" of app-apply). Every enabled process
+# is a service runway-app-<id>-proc-<name> with the application's user, environment, execution
+# directory (the live instance's: releases and zero-downtime slots), hardening, isolation and
+# resource limits (each process gets the application's limits), without a listener. The command
+# reaches the unit only through its root-only environment file /etc/runway/env/<id>-proc-<name>.env,
+# like the start command. The processes start, stop and restart together with the application;
+# after a zero-downtime switch they are restarted in place. Units of removed or disabled
+# processes are stopped and deleted by the next re-render (write_units). The health watch and
+# the listener checks only look at the web process.
+
+UNIT_PROCESS = "runway-app-%d-proc-%s.service"
+PROCESS_MAX = 5
+PROCESS_COMMAND_MAX = 1000
+RE_PROCESS_NAME = re.compile(r"[a-z][a-z0-9-]{0,29}")
+RE_PROCESS_UNIT = re.compile(r"runway-app-(\d+)-proc-([a-z][a-z0-9-]{0,29})\.service")
+RE_PROCESS_ENV = re.compile(r"(\d+)-proc-([a-z][a-z0-9-]{0,29})\.env")
+
+
+def v_processes(value):
+    """The additional processes of app-apply: a list of at most PROCESS_MAX {name, command,
+    enabled}. name: a lowercase letter, then lowercase letters, digits and hyphens (at most 30
+    characters), unique; command: the rules of the start command (one line, no control
+    characters, at most PROCESS_COMMAND_MAX characters); enabled: a boolean (default true)."""
+    if value is None or value == "" or value == []:
+        return []
+    if not isinstance(value, list) or len(value) > PROCESS_MAX:
+        raise HelperError("An application can have at most %d additional processes" % PROCESS_MAX)
+    result = []
+    for index, raw in enumerate(value):
+        if not isinstance(raw, dict) or set(raw) - {"name", "command", "enabled"}:
+            raise HelperError("Invalid additional process #%d" % (index + 1))
+        name = raw.get("name")
+        if not isinstance(name, str) or not RE_PROCESS_NAME.fullmatch(name):
+            raise HelperError("Invalid name of additional process #%d: use a lowercase letter, then lowercase letters, "
+                              "digits and hyphens (at most 30 characters)" % (index + 1))
+        if any(item["name"] == name for item in result):
+            raise HelperError("Two additional processes are named %s" % name)
+        command = v_command(raw.get("command"), "command of process %s" % name, False, False)
+        if len(command) > PROCESS_COMMAND_MAX:
+            raise HelperError("The command of process %s is too long" % name)
+        enabled = raw.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise HelperError("Invalid additional process #%d" % (index + 1))
+        result.append({"name": name, "command": command, "enabled": enabled})
+    return result
+
+
+def stored_processes(state):
+    """The additional processes of a (stored, possibly unvalidated) state; [] when it has none or
+    they are not valid."""
+    try:
+        return v_processes(state.get("workers") if isinstance(state, dict) else None)
+    except HelperError:
+        return []
+
+
+def enabled_processes(state):
+    return [proc for proc in stored_processes(state) if proc["enabled"]]
+
+
+def process_unit(domain_id, name):
+    return UNIT_PROCESS % (int(domain_id), name)
+
+
+def process_env_path(domain_id, name):
+    return os.path.join(ENV_DIR, "%d-proc-%s.env" % (int(domain_id), name))
+
+
+def process_units(state, enabled_only=True):
+    """Unit names of the application's (enabled) additional processes."""
+    procs = enabled_processes(state) if enabled_only else stored_processes(state)
+    return [process_unit(state["domain_id"], proc["name"]) for proc in procs]
+
+
+def process_unit_files(domain_id):
+    """Units of additional processes of an application that have a file in UNIT_DIR (also those
+    of removed or disabled processes)."""
+    result = []
+    for name in _listdir(UNIT_DIR):
+        match = RE_PROCESS_UNIT.fullmatch(name)
+        if match and match.group(1) == str(int(domain_id)):
+            result.append(name)
+    return sorted(result)
+
+
+def process_view(state, proc):
+    """The state as an additional process sees it: the live instance (its execution directory,
+    endpoint variables and release), the process's command as start command and its name
+    (RUNWAY_PROCESS, forced_env)."""
+    view = live_view(state)
+    view.update({"_process": proc["name"], "start_cmd": proc["command"]})
+    return view
+
+
+def render_process_unit(view, pw):
+    """The unit of an additional process (a process_view()): the user, group, environment,
+    working directory, hardening, isolation and resource limits of the application unit; no
+    listener (every TCP/UDP bind is denied), no root-privileged Exec line, no customer text."""
+    state = ops_execution_state(view)
+    domain_id = state["domain_id"]
+    name = state["_process"]
+    if not RE_PROCESS_NAME.fullmatch(name):
+        raise HelperError("Invalid additional process name")
+    group = grp.getgrgid(pw.pw_gid).gr_name
+    isolated = isolation_options(domain_id)["enabled"]
+    lines = [
+        "# Managed by the Plesk Runway extension. Manual changes will be overwritten.",
+        "[Unit]",
+        "Description=Runway app #%d process %s (%s, %s)" % (domain_id, name, sanitize_description(state["domain"]), state["runtime"]),
+        "After=network-online.target mariadb.service mysql.service postgresql.service",
+        "Wants=network-online.target",
+        "StartLimitIntervalSec=120",
+        "StartLimitBurst=%d" % APP_START_LIMIT_BURST,
+        "",
+        "[Service]",
+        "Type=simple",
+        "User=%s" % pw.pw_name,
+        "Group=%s" % group,
+        "WorkingDirectory=%s" % state["app_dir"],
+        "EnvironmentFile=%s" % process_env_path(domain_id, name),
+        # The environment file sets it too: an isolated process only gets the environment of its
+        # private payload.
+        "Environment=RUNWAY_PROCESS=%s" % name,
+        # The command comes from the root-only environment file (or the isolation payload in it).
+        ("ExecStart=" + " ".join(isolation_command(state, pw, ["/bin/bash", "-c", state["start_cmd"]])))
+        if isolated else "ExecStart=/bin/bash -c ${RUNWAY_START_CMD}",
+        "Restart=always",
+        "RestartSec=3",
+        "TimeoutStopSec=30",
+        "SyslogIdentifier=runway-app-%d-proc-%s" % (domain_id, name),
+        "UMask=0027",
+    ] + unit_hardening_lines(domain_id)
+    if cached_systemd_version() >= 249:
+        # No listener: a process can bind neither the application's port nor any other.
+        lines.append("SocketBindDeny=any")
+    lines += unit_limit_lines(state)
+    lines += ["", "[Install]", "WantedBy=multi-user.target", ""]
+    return "\n".join(lines)
+
+
+def write_process_units(state, pw):
+    """Renders the unit and environment file of every enabled additional process (for the live
+    instance) and stops and deletes the units and environment files of removed or disabled
+    processes. Returns True when a file changed (the caller reloads systemd; this function
+    reloads it itself after removing units)."""
+    domain_id = state["domain_id"]
+    wanted = []
+    changed = False
+    for proc in enabled_processes(state):
+        view = process_view(state, proc)
+        unit = process_unit(domain_id, proc["name"])
+        wanted.append(unit)
+        changed = write_unit_file(process_env_path(domain_id, proc["name"]), render_env_file(view, pw), 0o600) or changed
+        changed = write_unit_file(os.path.join(UNIT_DIR, unit), render_process_unit(view, pw)) or changed
+    stale = [unit for unit in process_unit_files(domain_id) if unit not in wanted]
+    if stale:
+        systemctl("disable", "--now", *stale, timeout=120)
+        for unit in stale:
+            remove_quietly(os.path.join(UNIT_DIR, unit))
+        systemctl("daemon-reload")
+        systemctl("reset-failed", *stale)
+        changed = True
+    remove_process_env_files(domain_id, keep=[proc["name"] for proc in enabled_processes(state)])
+    return changed
+
+
+def remove_process_env_files(domain_id, keep=()):
+    for name in _listdir(ENV_DIR):
+        match = RE_PROCESS_ENV.fullmatch(name)
+        if match and match.group(1) == str(int(domain_id)) and match.group(2) not in keep:
+            remove_quietly(os.path.join(ENV_DIR, name))
+
+
+def processes_stop(domain_id, disable=True, check=False):
+    """Stops (and disables) every additional process of an application: Stop, disabling,
+    suspension, tamper containment, isolation changes. Returns the units."""
+    units = process_unit_files(domain_id)
+    if units:
+        args = ["disable", "--now"] if disable else ["stop"]
+        systemctl(*(args + units), check=check, timeout=120)
+    return units
+
+
+def processes_start(state, pw, restart=False, start=True):
+    """Brings the enabled additional processes of an application up together with its web
+    process: renders their units for the live instance, then enables and starts them (restart:
+    restarts the running ones; start=False: only enables them, a deployment starts them).
+    Nothing starts while the application is disabled, suspended, stopped or tampered. Returns the
+    units that were started or restarted."""
+    domain_id = state["domain_id"]
+    if write_process_units(state, pw):
+        systemctl("daemon-reload")
+    units = process_units(state)
+    if not units or not state.get("enabled") or state.get("suspended") or state.get("stopped") or state.get("tampered"):
+        return []
+    systemctl("enable", *units, check=True)
+    if not start:
+        return []
+    # What prepare_start does for the web process that an isolated process needs as well: the
+    # private isolation directories and, in unix mode, the socket directory that the sandbox mounts.
+    if isolation_options(domain_id)["enabled"]:
+        isolation_prepare(live_view(state), pw)
+        if state.get("listen") == "unix":
+            ensure_socket_dir(domain_id, pw)
+    systemctl("reset-failed", *units)
+    systemctl("restart" if restart else "start", "--no-block", *units, check=True)
+    return units
+
+
+def deploy_restart_processes(domain_id, log):
+    """Deploy job, after the web process was restarted (or the traffic switched): restarts the
+    additional processes so they run the new version too. The state is read again: a Stop, a
+    containment or a suspension during the restart wins. Never fails the deployment: returns a
+    warning for the job message, or None."""
+    try:
+        state, pw = load_app_state(domain_id)
+        units = processes_start(state, pw, restart=True)
+    except DeployTerminated:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the new version of the web process serves
+        log.line("WARNING: the additional processes could not be restarted: %s" % exc)
+        return "the additional processes could not be restarted: %s" % exc
+    if units:
+        log.line("Restarted the additional processes: %s" % ", ".join(
+            RE_PROCESS_UNIT.fullmatch(unit).group(2) for unit in units))
+    return None
+
+
+def processes_info(state, shown, units=None):
+    """[{name, enabled, unit, active_state, sub_state, pid, memory_bytes, memory_used_bytes,
+    memory_cache_bytes, restarts, started_iso, start_limit_hit}] of the configured processes from
+    unit_show() properties (app-status, apps-list)."""
+    result = []
+    for proc in stored_processes(state):
+        unit = process_unit(state["domain_id"], proc["name"])
+        info = shown.get(unit) or {}
+        memory = unit_memory(info)
+        restarts = int(info.get("NRestarts")) if (info.get("NRestarts") or "").isdigit() else 0
+        pid = info.get("MainPID") or ""
+        result.append({
+            "name": proc["name"], "enabled": proc["enabled"], "unit": unit,
+            "active_state": info.get("ActiveState"), "sub_state": info.get("SubState"),
+            "pid": int(pid) if pid.isdigit() else 0,
+            "memory_bytes": memory["memory_bytes"], "memory_used_bytes": memory["memory_used_bytes"],
+            "memory_cache_bytes": memory["memory_cache_bytes"],
+            "restarts": restarts,
+            "started_iso": systemd_time_iso(info.get("ExecMainStartTimestamp")),
+            "start_limit_hit": proc["enabled"] and info.get("ActiveState") == "failed"
+            and (info.get("Result") == "start-limit-hit" or restarts >= APP_START_LIMIT_BURST),
+        })
+    return result
 
 # Source: helper/health.py
 # Copyright 2026 Taiizor. Licensed under the MIT License.
@@ -6483,10 +6779,11 @@ def sync_metrics_units(enabled=True):
 
 
 def metric_app_units(domain_id, state):
-    """Include both deployment slots while they consume resources."""
+    """Include both deployment slots while they consume resources, and the enabled additional
+    processes."""
     if state.get("slot") in SLOTS or state.get("zero_downtime"):
-        return all_app_units(domain_id)
-    return [app_unit(domain_id)]
+        return all_app_units(domain_id) + process_units(dict(state, domain_id=domain_id))
+    return [app_unit(domain_id)] + process_units(dict(state, domain_id=domain_id))
 
 
 def collect_metric_samples():
@@ -6501,14 +6798,24 @@ def collect_metric_samples():
         errors = []
         for state in states:
             domain_id = int(state["domain_id"])
+            sample = None
             try:
-                samples.append(_record_app_metric_sample(domain_id, state, shown))
+                sample = _record_app_metric_sample(domain_id, state, shown)
+                samples.append(sample)
             except Exception as exc:  # noqa: BLE001 - a broken app must not stop other samples
                 errors.append("#%d: %s" % (domain_id, exc))
             try:
                 ops_watch_crash(state, shown)
             except Exception:  # noqa: BLE001 - optional crash notifications never affect metrics
                 pass
+            try:
+                ops_watch_resources(state, shown, sample)
+            except Exception:  # noqa: BLE001 - optional resource alerts never affect metrics
+                pass
+        try:
+            ops_watch_disk()
+        except Exception:  # noqa: BLE001 - optional disk alerts never affect metrics
+            pass
         db = _open_metrics_db()
         try:
             with db:
@@ -7219,17 +7526,22 @@ def _classic_app_apply(state, pw, restart, start, resume):
         if state["stopped"]:
             # Stopped by the user (or contained by Runway): enabled for builds, but not running.
             systemctl("disable", "--now", app_unit, timeout=120)
+            processes_stop(domain_id)
         else:
             systemctl("enable", app_unit, check=True)
             if start and (restart or not unit_is_active(app_unit)):
                 prepare_start(state, pw)
                 systemctl("reset-failed", app_unit)
                 systemctl("restart", "--no-block", app_unit)
+            # The additional processes follow the web process (start=False: the deploy job that
+            # builds first restarts them).
+            processes_start(state, pw, restart=restart, start=start)
     else:
         # Stop triggers first, then any running build (its cgroup is killed), then the app.
         systemctl("disable", "--now", path_unit)
         systemctl("stop", UNIT_DEPLOY % domain_id, timeout=150)
         systemctl("disable", "--now", app_unit)
+        processes_stop(domain_id)
     return {"port": state["port"], "state": state, "switchable": False, "job": None}
 
 
@@ -7310,6 +7622,7 @@ def _zd_app_apply(state, pw, restart, start, resume, actor="system"):
         if state["stopped"]:
             # Stopped by the user (or contained by Runway): enabled for builds, but not running.
             systemctl("disable", "--now", *existing_app_units(domain_id), timeout=120)
+            processes_stop(domain_id)
         else:
             if others:
                 systemctl("disable", "--now", *others, timeout=120)
@@ -7317,10 +7630,16 @@ def _zd_app_apply(state, pw, restart, start, resume, actor="system"):
             running = unit_is_active(live_unit)
             if start and restart and running and not state["restart_plain"] and zd_switchable(state) and zd_target(state) is not None:
                 job = start_deploy_job(domain_id, "restart", False, actor=actor)["job"]
+                # The switch job restarts the additional processes once the new version serves.
+                processes_start(state, pw, start=False)
             elif start and (restart or not running):
                 state = zd_plain_restart(state, pw)[0]
+                processes_start(state, pw, restart=restart)
+            else:
+                processes_start(state, pw, start=start)
     else:
         systemctl("disable", "--now", *existing_app_units(domain_id), timeout=120)
+        processes_stop(domain_id)
     return {"port": state["port"], "state": state, "switchable": zd_switchable(state), "job": job}
 
 
@@ -7332,8 +7651,9 @@ def cmd_app_remove(payload):
 
 def remove_app(domain_id, force=False):
     """Stops and deletes everything of an application: its units (the 1.0 unit and both
-    zero-downtime slots), environment files, state, tmpfiles entry, socket directory, root link,
-    web server include files and job files (the ports are free with the state file). The removal
+    zero-downtime slots, scheduled tasks), environment files, state, tmpfiles entry, socket
+    directory, root link, web server include files, job files and the scheduled tasks' configuration
+    and run records (the ports are free with the state file). The removal
     waits up to LOCK_TIMEOUT for the deploy lock (its holders are short once the deploy unit is
     stopped); force (uninstall) removes everything also when another operation keeps it longer."""
     units = [UNIT_PATH % domain_id, UNIT_DEPLOY % domain_id] + [
@@ -7341,6 +7661,10 @@ def remove_app(domain_id, force=False):
         if unit == UNIT_APP % domain_id or os.path.exists(os.path.join(UNIT_DIR, unit))]
     units += [unit for unit in (UNIT_PUBLIC_FILES_TIMER % domain_id, UNIT_PUBLIC_FILES % domain_id)
               if os.path.exists(os.path.join(UNIT_DIR, unit))]
+    # Scheduled tasks: their timers and services (a running task is stopped).
+    units += schedule_unit_files(domain_id)
+    # Additional processes.
+    units += process_unit_files(domain_id)
     # First the transient timers (runway-rerender-<id>, runway-redeploy-<id>): none of them may
     # write the units again or start a deployment while the units stop.
     systemctl("stop", UNIT_RERENDER_TIMER % domain_id, UNIT_RERENDER % domain_id,
@@ -7352,7 +7676,8 @@ def remove_app(domain_id, force=False):
                           code="operation_in_progress")
     try:
         # A writer may have completed while removal waited; drain any newly created slots too.
-        units = list(dict.fromkeys(units + existing_app_units(domain_id)))
+        units = list(dict.fromkeys(units + existing_app_units(domain_id) + schedule_unit_files(domain_id)
+                                   + process_unit_files(domain_id)))
         systemctl("disable", "--now", *units, timeout=120)
         _remove_app_files(domain_id, units)
     finally:
@@ -7364,6 +7689,7 @@ def _remove_app_files(domain_id, units):
         remove_quietly(os.path.join(UNIT_DIR, unit))
     for slot in ("",) + SLOTS:
         remove_quietly(env_file_path(domain_id, slot))
+    remove_process_env_files(domain_id)
     remove_quietly(app_state_path(domain_id))
     remove_quietly(app_triggers_path(domain_id))
     remove_quietly(tmpfiles_path(domain_id))
@@ -7375,6 +7701,7 @@ def _remove_app_files(domain_id, units):
     remove_quietly(health_watch_path(domain_id))
     remove_quietly(rerender_marker_path(domain_id))
     ops_remove_metadata(domain_id)
+    schedule_remove_metadata(domain_id)
     # Isolation is an administrator policy: customer removal/recreation and recovery must keep it.
     systemctl("daemon-reload")
     systemctl("reset-failed", *units)
@@ -7445,9 +7772,11 @@ def _classic_app_action(state, pw, action, payload):
         systemctl("enable", unit, check=True)
         systemctl("reset-failed", unit)
         systemctl("restart" if action == "restart" else "start", "--no-block", unit, check=True)
+        processes_start(state, pw, restart=action == "restart")
     elif action == "stop":
         update_state_flags(domain_id, stopped=True)
         systemctl("disable", "--now", unit, check=True, timeout=120)
+        processes_stop(domain_id, check=True)
     else:
         raise HelperError("Invalid action")
     ops_event(state, "app_stop" if action == "stop" else "app_start", {"action": action, "actor": ops_actor(payload.get("actor"))})
@@ -7463,6 +7792,7 @@ def _zd_app_action(state, pw, action, plain, actor="system"):
     if action == "stop":
         update_state_flags(domain_id, stopped=True)
         systemctl("disable", "--now", *existing_app_units(domain_id), check=True, timeout=120)
+        processes_stop(domain_id, check=True)
         return {"action": action}
     if action not in ("start", "restart", "recover"):
         raise HelperError("Invalid action")
@@ -7486,15 +7816,20 @@ def _zd_app_action(state, pw, action, plain, actor="system"):
             update_state_flags(domain_id, **CLEARED_FLAGS)
             state.update(CLEARED_FLAGS)
         if not plain and not state["restart_plain"] and zd_switchable(state) and zd_target(state) is not None:
-            return {"action": action, "job": start_deploy_job(domain_id, "restart", False, actor=actor)["job"]}
-        zd_plain_restart(state, pw)
+            # The switch job restarts the additional processes once the new version serves.
+            job = start_deploy_job(domain_id, "restart", False, actor=actor)["job"]
+            processes_start(state, pw, start=False)
+            return {"action": action, "job": job}
+        state = zd_plain_restart(state, pw)[0]
+        processes_start(state, pw, restart=True)
         return {"action": action}
     if action != "recover" and (state["stopped"] or state["tampered"]):
         update_state_flags(domain_id, **CLEARED_FLAGS)
         state.update(CLEARED_FLAGS)
     if not state["zero_downtime"] and state["slot"]:
         # Turned off and nothing runs: the 1.0 unit starts instead of the slot.
-        zd_plain_restart(state, pw)
+        state = zd_plain_restart(state, pw)[0]
+        processes_start(state, pw, restart=action == "restart")
         return {"action": action}
     if pointer_wanted(state) and write_pointer(state, pw, state["slot"]):
         web_unit = web_traffic_server()[0]
@@ -7505,6 +7840,7 @@ def _zd_app_action(state, pw, action, plain, actor="system"):
     systemctl("enable", live_unit, check=True)
     systemctl("reset-failed", live_unit)
     systemctl("restart" if action == "restart" else "start", "--no-block", live_unit, check=True)
+    processes_start(state, pw, restart=action == "restart")
     return {"action": action}
 
 
@@ -7604,7 +7940,25 @@ def _redact_task_secrets(text, env_dict):
     return text
 
 
-def _run_bounded_task(command, env, timeout, cwd, pw):
+def _task_output_append(chunks, data, cap, keep_tail):
+    """Adds output to the bounded buffer: the first `cap` bytes, or with keep_tail the last ones.
+    True when bytes were dropped."""
+    if keep_tail:
+        chunks.extend(data)
+        if len(chunks) > cap:
+            del chunks[:len(chunks) - cap]
+            return True
+        return False
+    if len(chunks) >= cap:
+        return bool(data)
+    room = cap - len(chunks)
+    chunks.extend(data[:room])
+    return len(data) > room
+
+
+def _run_bounded_task(command, env, timeout, cwd, pw, cap=TASK_OUTPUT_CAP, keep_tail=False):
+    """Runs a task as the user with a deadline; keeps the first `cap` bytes of its output (the
+    last ones with keep_tail: scheduled tasks)."""
     started = time.time()
     try:
         proc = subprocess.Popen(
@@ -7638,13 +7992,7 @@ def _run_bounded_task(command, env, timeout, cwd, pw):
                     continue
                 if not data:
                     break
-                if len(chunks) < TASK_OUTPUT_CAP:
-                    room = TASK_OUTPUT_CAP - len(chunks)
-                    chunks.extend(data[:room])
-                    if len(data) > room:
-                        truncated = True
-                else:
-                    truncated = True
+                truncated = _task_output_append(chunks, data, cap, keep_tail) or truncated
             elif proc.poll() is not None:
                 while True:
                     try:
@@ -7653,13 +8001,7 @@ def _run_bounded_task(command, env, timeout, cwd, pw):
                         tail = b""
                     if not tail:
                         break
-                    if len(chunks) < TASK_OUTPUT_CAP:
-                        room = TASK_OUTPUT_CAP - len(chunks)
-                        chunks.extend(tail[:room])
-                        if len(tail) > room:
-                            truncated = True
-                    else:
-                        truncated = True
+                    truncated = _task_output_append(chunks, tail, cap, keep_tail) or truncated
                 break
         if timed_out:
             try:
@@ -7693,6 +8035,32 @@ def _run_bounded_task(command, env, timeout, cwd, pw):
     return exit_code, text, timed_out, truncated, duration
 
 
+def task_command(state, pw, exec_state, command):
+    """argv and environment of a bounded task (app-task, scheduled tasks): bash with the
+    application's environment and toolchain PATH as the subscription user in `exec_state`'s
+    execution directory, inside the isolation sandbox while the policy is on."""
+    if exec_state.get("toolchain") and not toolchain_installed(exec_state["runtime"], exec_state["toolchain"]):
+        raise HelperError("The configured toolchain is not installed")
+    if not call_as_user(pw, os.path.isdir, exec_state["app_dir"]):
+        raise HelperError("Application root %s does not exist or is not accessible" % exec_state["app_dir"])
+    env = merged_env(exec_state, pw)
+    env.update({
+        "HOME": isolation_environment_home(exec_state, pw),
+        "USER": pw.pw_name,
+        "LOGNAME": pw.pw_name,
+        "LANG": "C.UTF-8",
+        "SHELL": "/bin/bash",
+        "TMPDIR": "/tmp",
+    })
+    argv = ["/bin/bash", "-c", command]
+    if isolation_options(state["domain_id"])["enabled"]:
+        ensure_helper_copy()
+        isolation_prepare(exec_state, pw)
+        env = isolation_outer_environment(env, argv)
+        argv = isolation_command(exec_state, pw, argv, build=True)
+    return argv, env
+
+
 def cmd_app_task(payload):
     payload = payload or {}
     domain_id = v_domain_id(payload.get("domain_id"))
@@ -7707,26 +8075,8 @@ def cmd_app_task(payload):
     if unit_is_active(UNIT_DEPLOY % domain_id):
         raise HelperError("A deployment is already running for this application", code="deployment_running")
     exec_state = ops_execution_state(state)
-    if exec_state.get("toolchain") and not toolchain_installed(exec_state["runtime"], exec_state["toolchain"]):
-        raise HelperError("The configured toolchain is not installed")
-    if not call_as_user(pw, os.path.isdir, exec_state["app_dir"]):
-        raise HelperError("Application root %s does not exist or is not accessible" % exec_state["app_dir"])
-    env = merged_env(exec_state, pw)
-    env.update({
-        "HOME": isolation_environment_home(exec_state, pw),
-        "USER": pw.pw_name,
-        "LOGNAME": pw.pw_name,
-        "LANG": "C.UTF-8",
-        "SHELL": "/bin/bash",
-        "TMPDIR": "/tmp",
-    })
     stored_env = dict(state.get("env") or {})
-    argv = ["/bin/bash", "-c", command_str]
-    if isolation_options(domain_id)["enabled"]:
-        ensure_helper_copy()
-        isolation_prepare(exec_state, pw)
-        env = isolation_outer_environment(env, argv)
-        argv = isolation_command(exec_state, pw, argv, build=True)
+    argv, env = task_command(state, pw, exec_state, command_str)
     exit_code, raw_output, timed_out, truncated, duration = _run_bounded_task(
         argv, env, timeout, exec_state["app_dir"], pw
     )
@@ -8148,7 +8498,10 @@ def cmd_app_logs(payload):
     # Newest first, so the byte budget keeps the most recent entries; reversed afterwards. Both
     # zero-downtime slots write their own journal identifier (runway-app-<id>-a/-b): merged by time.
     cmd = ["journalctl"]
-    for unit in all_app_units(domain_id):
+    # The additional processes (processes.py) write under runway-app-<id>-proc-<name>.
+    stored = read_json(app_state_path(domain_id), {})
+    stored = dict(stored, domain_id=domain_id) if isinstance(stored, dict) else {"domain_id": domain_id}
+    for unit in all_app_units(domain_id) + process_units(stored, enabled_only=False):
         cmd += ["-u", unit]
     fetch_lines = 10000 if full else lines
     text = capped_output(cmd + ["-n", str(fetch_lines), "-r", "--no-pager", "-o", "short-iso", "--no-hostname"])
@@ -8288,8 +8641,10 @@ def cmd_apps_list(payload):
         units.append(app_unit(int(state["domain_id"]), live))
     extra = [app_unit(int(s["domain_id"]), slot) for s in states if zd_has_slots(helper_fields(s)) or s.get("zero_downtime")
              for slot in ("",) + SLOTS]
+    # Additional processes (processes.py): read in the same call.
+    extra += [unit for s in states for unit in process_units(s, enabled_only=False)]
     shown = unit_show(list(dict.fromkeys(units + extra)),
-                      ["ActiveState", "SubState", "MemoryCurrent", "ControlGroup", "Result", "NRestarts"])
+                      ["ActiveState", "SubState", "MemoryCurrent", "ControlGroup", "Result", "NRestarts", "MainPID"])
     apps = []
     for state, unit in zip(states, units):
         info = shown.get(unit, {})
@@ -8306,6 +8661,15 @@ def cmd_apps_list(payload):
                         total[key] = (total[key] or 0) + value
             if total["memory_bytes"] is not None:
                 memory = total
+        processes = processes_info(state, shown)
+        if any(item["memory_bytes"] is not None for item in processes):
+            # The additional processes belong to the application's memory (each has its own limits).
+            total = dict(memory)
+            for item in processes:
+                for key in ("memory_bytes", "memory_used_bytes", "memory_cache_bytes"):
+                    if item[key] is not None:
+                        total[key] = (total[key] or 0) + item[key]
+            memory = total
         live_port = state.get("port")
         if slots and state.get("listen") == "tcp":
             view = dict(state, **fields)
@@ -8347,6 +8711,9 @@ def cmd_apps_list(payload):
             "memory_bytes": memory["memory_bytes"],
             "memory_used_bytes": memory["memory_used_bytes"],
             "memory_cache_bytes": memory["memory_cache_bytes"],
+            # Additional processes ([] without any); Reconcile recovers one that hit the start limit.
+            "processes": [{key: item[key] for key in ("name", "enabled", "active_state", "sub_state", "pid", "memory_bytes",
+                                                     "restarts", "start_limit_hit")} for item in processes],
         })
     return {"apps": apps, "reconcile_paused": reconcile_paused()}
 
@@ -8539,6 +8906,11 @@ def cmd_reapply_all(_payload):
             try:
                 state, pw = load_app_state(state["domain_id"])
                 state, pw = reapply_app_locked(state, pw)
+                # Scheduled tasks: timers of enabled tasks enabled and active, others removed.
+                try:
+                    schedule_sync_units(state)
+                except Exception as exc:  # noqa: BLE001 - the application itself was re-rendered
+                    errors.append("#%s: scheduled tasks: %s" % (domain_id, exc))
             finally:
                 lock.release()
             if state["listen"] == "unix":
@@ -8549,6 +8921,12 @@ def cmd_reapply_all(_payload):
             errors.append("#%s: %s" % (domain_id, exc))
             if isinstance(domain_id, int):
                 _strip_app_units(domain_id, errors)
+    try:
+        orphans = schedule_remove_orphans()
+        if orphans:
+            errors.append("removed the scheduled tasks of removed applications: %s" % ", ".join("#%d" % item for item in orphans))
+    except Exception as exc:  # noqa: BLE001 - reapply-all reports per item
+        errors.append("scheduled tasks: %s" % exc)
     systemctl("daemon-reload")
     sync_health_units()
     sync_metrics_units()
@@ -8602,12 +8980,14 @@ def cmd_uninstall(payload):
     return {"removed_apps": removed, "errors": errors}
 
 
-RE_APP_UNIT_FILE = re.compile(r"^runway-(?:app-\d+(?:-[ab])?\.service|deploy-\d+\.(?:service|path)|public-files-\d+\.(?:service|timer))$")
+RE_APP_UNIT_FILE = re.compile(r"^runway-(?:app-\d+(?:-[ab])?\.service|deploy-\d+\.(?:service|path)|public-files-\d+\.(?:service|timer)"
+                              r"|task-\d+-\d+\.(?:service|timer)|app-\d+-proc-[a-z][a-z0-9-]{0,29}\.service)$")
 
 
 def remove_leftover_app_units():
     """Uninstall: stops and deletes every per-application unit file of Runway that is still in
-    UNIT_DIR, and the pending re-renders. Returns the names of the removed files."""
+    UNIT_DIR (scheduled tasks and additional processes included), and the pending re-renders.
+    Returns the names of the removed files."""
     names = sorted(name for name in _listdir(UNIT_DIR) if RE_APP_UNIT_FILE.match(name))
     systemctl("stop", "runway-rerender-*.timer", "runway-rerender-*.service",
               "runway-redeploy-*.timer", "runway-redeploy-*.service", "runway-notify-*.service", timeout=60)
@@ -8971,7 +9351,14 @@ def _deploy_once(domain_id, job):
             # then, zd_restart() retires the slots first).
             ok, message = zd_restart(fresh, pw, job, log, release_context=release_context)
             return
-        ok, message = restart_and_check(fresh, pw, unit, log)
+        try:
+            ok, message = restart_and_check(fresh, pw, unit, log)
+        finally:
+            # The additional processes run the new version too, also when the web process fails
+            # its listener check (a Stop or containment meanwhile keeps them stopped).
+            warning = deploy_restart_processes(domain_id, log)
+        if warning:
+            message = "%s; %s" % (message, warning) if message else warning[:1].upper() + warning[1:]
     except Exception as exc:  # noqa: BLE001
         message = str(exc)
         log.line("ERROR: %s" % exc)
@@ -8988,6 +9375,8 @@ def _deploy_once(domain_id, job):
                 if not release_context["switch"] and restored["enabled"] and not restored["stopped"] and not restored["suspended"]:
                     prepare_start(live_view(restored), restored_pw)
                     systemctl("restart", app_unit(domain_id, restored.get("slot") or ""), timeout=120)
+                    # The additional processes go back to the restored code as well.
+                    processes_start(restored, restored_pw, restart=True)
         except Exception as exc:
             log.line("WARNING: release cleanup/recovery could not finish: %s" % exc)
             if not ok:
@@ -9586,8 +9975,10 @@ def cmd_isolation(payload):
                 if state.get("listen") == "unix":
                     ensure_socket_dir(domain_id, pw)
                 isolation_probe(state, pw, options)
-            # Stop every old slot before changing policy: no old unconfined process may remain.
+            # Stop every old slot before changing policy: no old unconfined process may remain
+            # (the additional processes included; the deployment below starts them again).
             systemctl("stop", *existing_app_units(domain_id), check=True, timeout=120)
+            processes_stop(domain_id, disable=False, check=True)
             try:
                 ensure_dir(ISOLATION_CONFIG_DIR, 0o700)
                 write_json(isolation_config_path(domain_id), options)
@@ -9600,6 +9991,7 @@ def cmd_isolation(payload):
             except Exception:
                 update_state_flags(domain_id, stopped=True)
                 systemctl("stop", *existing_app_units(domain_id), timeout=120)
+                processes_stop(domain_id)
                 raise
         finally:
             lock.release()
@@ -10681,7 +11073,14 @@ def zd_restart(state, pw, job, log, release_context=None):
             state, unit = zd_plain_restart(state, pw, block=True)
         else:
             state, unit = zd_plain_restart(state, pw, block=True, release_staged=True)
-        return restart_and_check(live_view(state), pw, unit, log, restarted=True)
+        try:
+            ok, message = restart_and_check(live_view(state), pw, unit, log, restarted=True)
+        finally:
+            # The additional processes run the new version too.
+            warning = deploy_restart_processes(domain_id, log)
+        if warning:
+            message = "%s; %s" % (message, warning) if message else warning[:1].upper() + warning[1:]
+        return ok, message
     return zd_switch(state, pw, job, log, live, target)
 
 
@@ -11009,10 +11408,15 @@ def zd_switch(state, pw, job, log, live, target):
             log.line(message + ".")
             log.line("WARNING: stopping %s failed (%s); the next check retries it." % (slot_label(live), exc))
             zd_journal(state, "%s; stopping %s failed (%s), the next check retries it." % (message, slot_label(live), exc), 4)
-            return True, "%s; stopping %s failed, the next check retries it" % (message, slot_label(live))
+            warning = deploy_restart_processes(domain_id, log)
+            return True, "%s; stopping %s failed, the next check retries it%s" % (
+                message, slot_label(live), "; " + warning if warning else "")
         log.line(message + ".")
         zd_journal(state, message.lower()[:1] + message[1:] + " (zero-downtime deployment).")
-        return True, None
+        # The additional processes are not switched: they restart in place to run the new version
+        # (a short gap per process), in the new live instance's execution directory.
+        warning = deploy_restart_processes(domain_id, log)
+        return True, ("%s; %s" % (message, warning)) if warning else None
     except DeployTerminated:
         if started and stop_new_on_error:
             zd_stop_new(unit_new)
@@ -11086,7 +11490,10 @@ OPS_CONFIG_DIR = CONF_DIR + "/operations"
 OPS_DATA_DIR = STATE_DIR + "/operations"
 OPS_LOG_BYTES = 256 * 1024
 OPS_EVENTS = ("deploy_started", "deploy_succeeded", "deploy_failed", "health_restart", "health_paused",
-              "health_recovered", "app_start", "app_stop", "app_crashed", "app_tampered", "recovery_restored")
+              "health_recovered", "app_start", "app_stop", "app_crashed", "app_tampered", "recovery_restored",
+              "memory_high", "cpu_high", "schedule_failed")
+# Events without a domain: selectable for the server-wide webhook only (ops_server_event).
+OPS_SERVER_EVENTS = ("disk_low",)
 OPS_NOTIFICATION_FORMATS = ("generic", "slack", "discord", "telegram", "teams", "google_chat", "ntfy")
 
 
@@ -11136,7 +11543,9 @@ def ops_paths(value, name):
     return result
 
 
-def ops_validate(values, previous=None):
+def ops_validate(values, previous=None, events=OPS_EVENTS):
+    """Validated options; events lists the selectable notification events (a domain's webhook:
+    OPS_EVENTS, the server-wide webhook: OPS_EVENTS + OPS_SERVER_EVENTS)."""
     if not isinstance(values, dict):
         raise HelperError("Invalid operations settings")
     result = ops_defaults()
@@ -11199,10 +11608,10 @@ def ops_validate(values, previous=None):
             raise HelperError("The notification signing secret must contain 16 to 256 characters")
         result["notification_secret"] = secret
     if "notification_events" in values:
-        events = values["notification_events"]
-        if not isinstance(events, list) or any(event not in OPS_EVENTS for event in events):
+        if not isinstance(values["notification_events"], list) \
+                or any(not isinstance(event, str) or event not in events for event in values["notification_events"]):
             raise HelperError("Invalid notification event selection")
-        result["notification_events"] = list(dict.fromkeys(events))
+        result["notification_events"] = list(dict.fromkeys(values["notification_events"]))
     return result
 
 
@@ -11832,7 +12241,7 @@ OPS_NOTIFY_MAX_RETRY_AFTER = 120
 OPS_NOTIFY_RETRY_STATUS = (408, 425, 429, 500, 502, 503, 504)
 # A repeated event of these kinds is sent at most once per OPS_NOTIFY_THROTTLE seconds.
 OPS_NOTIFY_THROTTLE = 600
-OPS_NOTIFY_THROTTLED = ("health_paused", "app_crashed:restarted")
+OPS_NOTIFY_THROTTLED = ("health_paused", "app_crashed:restarted", "schedule_failed")
 OPS_NOTIFY_OUTBOX_MAX_AGE = 3600
 # Server-wide notifications run as this unprivileged account: the administrator's endpoint and
 # secret never reach a customer's process, and no request is sent as root.
@@ -11860,18 +12269,25 @@ OPS_EVENT_TITLES = {
     "app_tampered": "Application stopped: its socket path was tampered with",
     "recovery_restored": "Recovery settings restored",
     "app_task": "One-off command executed",
+    "memory_high": "Memory use is close to the limit",
+    "cpu_high": "CPU use is at the limit",
+    "disk_low": "Server disk space is low",
+    "schedule_failed": "Scheduled task failed",
 }
 OPS_EVENT_SEVERITY = {
     "deploy_failed": "danger", "rollback_failed": "danger", "health_paused": "danger", "app_crashed": "danger",
-    "app_failed": "danger", "app_tampered": "danger", "health_restart": "warning",
-    "deploy_succeeded": "success", "rollback_succeeded": "success", "health_recovered": "success",
-    "app_start": "success", "app_restart": "success",
+    "app_failed": "danger", "app_tampered": "danger", "disk_low": "danger", "schedule_failed": "danger", "health_restart": "warning",
+    "memory_high": "warning", "cpu_high": "warning", "deploy_succeeded": "success", "rollback_succeeded": "success",
+    "health_recovered": "success", "app_start": "success", "app_restart": "success",
 }
 OPS_DETAIL_LABELS = {
     "message": "Message", "deployment": "Deployment", "mode": "Mode", "actor": "By",
     "duration_seconds": "Duration", "restarts_last_hour": "Restarts in the last hour", "restarts": "Restarts",
     "result": "Result", "state": "State", "action": "Action", "reason": "Reason", "exit_code": "Exit code",
-    "timed_out": "Timed out", "environment_restored": "Environment restored",
+    "timed_out": "Timed out", "environment_restored": "Environment restored", "used_mb": "Memory used",
+    "limit_mb": "Memory limit", "percent": "Share of the limit", "cpu_percent": "CPU use",
+    "limit_percent": "CPU limit", "path": "Filesystem", "free_mb": "Free space", "total_mb": "Size",
+    "free_percent": "Free", "task": "Task",
 }
 _OPS_SEVERITY_COLORS = {"danger": 0xEF4444, "warning": 0xF59E0B, "success": 0x10B981, "info": 0x3B82F6}
 _OPS_SEVERITY_TEAMS = {"danger": "Attention", "warning": "Warning", "success": "Good", "info": "Accent"}
@@ -11912,6 +12328,10 @@ def _ops_detail_lines(detail):
             text = "yes" if value else "no"
         elif key == "duration_seconds" and isinstance(value, (int, float)):
             text = "%s s" % round(value, 1)
+        elif str(key).endswith("_mb") and isinstance(value, (int, float)):
+            text = "%s MiB" % value
+        elif str(key).endswith("percent") and isinstance(value, (int, float)):
+            text = "%s %%" % value
         elif isinstance(value, (dict, list)):
             text = json.dumps(value, ensure_ascii=False, sort_keys=True)
         else:
@@ -12148,15 +12568,20 @@ def _ops_start_delivery(event_id):
 
 
 def ops_queue_notification(state, data, targets):
-    """Root: stores the event for its delivery unit; without one, a single inline attempt."""
+    """Root: stores the event for its delivery unit; without one, a single inline attempt. A server
+    event (state None) has no domain and no subscription user: it can only go to the server target."""
+    if state is None and list(targets) != ["server"]:
+        raise HelperError("A server event can only be sent to the server-wide webhook")
     directory = ops_outbox_dir()
     ensure_dir(OPS_DATA_DIR, 0o700)
     ensure_dir(directory, 0o700)
     _ops_prune_outbox(directory)
     event_id = ops_valid_release(data["id"])
-    write_json(os.path.join(directory, event_id + ".json"), {
-        "id": event_id, "domain_id": state["domain_id"], "sysuser": state["sysuser"],
-        "event": dict(data, server=ops_server_name()), "targets": list(targets), "queued_epoch": time.time()})
+    job = {"id": event_id, "event": dict(data, server=ops_server_name()), "targets": list(targets),
+           "queued_epoch": time.time()}
+    if state is not None:
+        job.update(domain_id=state["domain_id"], sysuser=state["sysuser"])
+    write_json(os.path.join(directory, event_id + ".json"), job)
     if not _ops_start_delivery(event_id):
         ops_deliver(event_id, retries=False)
 
@@ -12257,6 +12682,143 @@ def ops_watch_crash(state, shown):
         write_json(path, current)
 
 
+# --- resource alerts (metrics timer) --------------------------------------------------------------
+
+# memory_high / cpu_high: sent once when an application with a limit stays at or above its threshold
+# (percent of the limit) for OPS_ALERT_SAMPLES consecutive samples (one a minute); a sample below
+# OPS_ALERT_REARM percent re-arms it.
+OPS_ALERT_SAMPLES = 5
+OPS_ALERT_THRESHOLDS = {"memory_high": 90.0, "cpu_high": 95.0}
+OPS_ALERT_REARM = 80.0
+# disk_low (server-wide webhook only): less than 10 % or 2 GiB free on the subscriptions'
+# filesystem; repeated at most every six hours while low, re-armed above 15 % and 3 GiB.
+OPS_DISK_PATH = "/var/www/vhosts"
+OPS_DISK_LOW = (10.0, 2 * 1024 ** 3)
+OPS_DISK_OK = (15.0, 3 * 1024 ** 3)
+OPS_DISK_REPEAT = 6 * 3600
+
+
+def _ops_alert_step(entry, percent, threshold):
+    """(entry, fire) after one sample: counts consecutive samples at or above the threshold, fires
+    once at OPS_ALERT_SAMPLES and stays quiet until a sample below OPS_ALERT_REARM re-arms it."""
+    entry = entry if isinstance(entry, dict) else {}
+    count = entry.get("count") if isinstance(entry.get("count"), int) else 0
+    fired = entry.get("fired") is True
+    if percent >= threshold:
+        count = min(count + 1, OPS_ALERT_SAMPLES)
+        fire = count >= OPS_ALERT_SAMPLES and not fired
+        return {"count": count, "fired": fired or fire}, fire
+    return {"count": 0, "fired": fired and percent >= OPS_ALERT_REARM}, False
+
+
+def ops_watch_resources(state, shown, sample):
+    """Called every minute by the metrics timer with the unit properties it read and the sample it
+    recorded (memory_used_bytes: MemoryCurrent minus reclaimable file cache, cpu_percent: one CPU =
+    100; both summed over the running units): memory_high and cpu_high of an application with an
+    effective MemoryMax / CPUQuota (isolation_limits: the values its unit files get). The limit
+    counts once per running unit (both zero-downtime slots during a switch). Pending counters are
+    kept in ops_dir/alerts.json, which is removed when nothing is pending."""
+    domain_id = int(state["domain_id"])
+    if not isinstance(sample, dict) or not ops_wants_events(domain_id):
+        return
+    path = ops_dir(domain_id) + "/alerts.json"
+    previous = read_json(path, None)
+    previous = previous if isinstance(previous, dict) else {}
+    timestamp = sample.get("timestamp")
+    if isinstance(timestamp, int) and isinstance(previous.get("timestamp"), int) and timestamp <= previous["timestamp"]:
+        return  # a reused measurement (two runs within METRICS_MIN_INTERVAL) counts once
+    running = sum(1 for unit in metric_app_units(domain_id, state)
+                  if (shown.get(unit) or {}).get("ActiveState") == "active")
+    expected_down = state.get("stopped") or not state.get("enabled") or state.get("suspended") or state.get("tampered")
+    current = {}
+    events = []
+    if running and not expected_down:
+        limits = isolation_limits(state)
+        memory_mb = int(limits.get("memory_mb") or 0) * running
+        cpu_limit = int(limits.get("cpu_percent") or 0) * running
+        if memory_mb > 0:
+            used = sample.get("memory_used_bytes") or 0
+            percent = used * 100.0 / (memory_mb * 1048576)
+            current["memory_high"], fire = _ops_alert_step(previous.get("memory_high"), percent,
+                                                           OPS_ALERT_THRESHOLDS["memory_high"])
+            if fire:
+                events.append(("memory_high", {"used_mb": int(round(used / 1048576.0)), "limit_mb": memory_mb,
+                                               "percent": round(percent, 1)}))
+        if cpu_limit > 0:
+            cpu = sample.get("cpu_percent") or 0
+            percent = cpu * 100.0 / cpu_limit
+            current["cpu_high"], fire = _ops_alert_step(previous.get("cpu_high"), percent, OPS_ALERT_THRESHOLDS["cpu_high"])
+            if fire:
+                events.append(("cpu_high", {"cpu_percent": round(cpu, 1), "limit_percent": cpu_limit}))
+    pending = {key: value for key, value in current.items() if value["count"] or value["fired"]}
+    if pending != {key: previous[key] for key in OPS_ALERT_THRESHOLDS if key in previous}:
+        if pending:
+            ensure_dir(ops_dir(domain_id), 0o700)
+            write_json(path, dict(pending, timestamp=timestamp))
+        else:
+            remove_quietly(path)
+    for event, detail in events:
+        ops_event(state, event, detail)
+
+
+def ops_server_event(event, detail=None):
+    """A server event without a domain (OPS_SERVER_EVENTS), queued for the server-wide webhook only
+    and only when it selects the event; no domain history records it. True when it was queued."""
+    try:
+        options = ops_server_options()
+        if event not in OPS_SERVER_EVENTS or not options["notifications"] or not options["notification_url"] \
+                or event not in options["notification_events"]:
+            return False
+        data = {"id": ops_new_id(), "event": event, "time": now_iso(), "domain": "", "detail": detail or {}}
+        ops_queue_notification(None, data, ["server"])
+        return True
+    except Exception:  # noqa: BLE001 - optional notifications never affect the metrics timer
+        return False
+
+
+def ops_disk_usage():
+    """(path, bytes available to unprivileged users, size) of the filesystem of the subscriptions."""
+    path = OPS_DISK_PATH if os.path.isdir(OPS_DISK_PATH) else STATE_DIR
+    stat = os.statvfs(path)
+    return path, stat.f_bavail * stat.f_frsize, stat.f_blocks * stat.f_frsize
+
+
+def ops_watch_disk():
+    """Called every minute by the metrics timer: disk_low for the server-wide webhook (nothing is
+    read or written unless it selects the event). State: OPS_DATA_DIR/server-alerts.json."""
+    options = ops_server_options()
+    if not options["notifications"] or not options["notification_url"] \
+            or "disk_low" not in options["notification_events"]:
+        return
+    try:
+        path, free, total = ops_disk_usage()
+    except OSError:
+        return
+    if total <= 0:
+        return
+    percent = free * 100.0 / total
+    state_path = OPS_DATA_DIR + "/server-alerts.json"
+    stored = read_json(state_path, None)
+    stored = stored if isinstance(stored, dict) else {}
+    entry = stored.get("disk_low") if isinstance(stored.get("disk_low"), dict) else None
+    if percent < OPS_DISK_LOW[0] or free < OPS_DISK_LOW[1]:
+        now = time.time()
+        last = entry.get("sent_epoch") if entry is not None else None
+        if isinstance(last, (int, float)) and 0 <= now - last < OPS_DISK_REPEAT:
+            return
+        detail = {"path": path, "free_mb": free // 1048576, "total_mb": total // 1048576,
+                  "free_percent": round(percent, 1)}
+        if ops_server_event("disk_low", detail):
+            ensure_dir(OPS_DATA_DIR, 0o700)
+            write_json(state_path, dict(stored, disk_low={"sent_epoch": now, "free_percent": round(percent, 1)}))
+    elif entry is not None and percent > OPS_DISK_OK[0] and free > OPS_DISK_OK[1]:
+        stored.pop("disk_low")
+        if stored:
+            write_json(state_path, stored)
+        else:
+            remove_quietly(state_path)
+
+
 # --- server-wide notifications (administrator) ----------------------------------------------------
 
 def ops_server_config_path():
@@ -12282,7 +12844,8 @@ def ops_server_validate(values, previous=None):
     unknown = set(values) - set(OPS_SERVER_KEYS) - {"clear_notification_secret"}
     if unknown:
         raise HelperError("Unknown notification setting: %s" % sorted(unknown)[0])
-    validated = ops_validate(values, dict(ops_defaults(), **(previous or ops_server_defaults())))
+    validated = ops_validate(values, dict(ops_defaults(), **(previous or ops_server_defaults())),
+                             events=OPS_EVENTS + OPS_SERVER_EVENTS)
     return {key: validated[key] for key in OPS_SERVER_KEYS}
 
 
@@ -12375,6 +12938,526 @@ def ops_import(state, pw, bundle, restore_secrets=False):
     ops_event(state, "recovery_restored", {"environment_restored": environment is not None})
     return {"restored": True, "environment_restored": environment is not None}
 
+# Source: helper/schedules.py
+# Copyright 2026 Taiizor. Licensed under the MIT License.
+
+# ---------------------------------------------------------------------------
+# Scheduled tasks (per application, docs/DESIGN.md section 7, "Scheduled tasks")
+# ---------------------------------------------------------------------------
+#
+# Up to SCHEDULE_MAX commands per application run on a systemd calendar expression. Each task has
+# a oneshot service runway-task-<id>-<n>.service (runs "_schedule <id> <n>": a run never overlaps
+# the previous one) and, while it is enabled, a timer runway-task-<id>-<n>.timer. The service
+# executes the command like app-task: as the subscription user, in the live execution directory,
+# with the application's environment, toolchain PATH and isolation. The configuration is
+# root-only (/etc/runway/schedules/<id>.json); the last run record and the redacted tail of its
+# output live in /var/lib/runway/schedules/<id>/<n>.json and <n>.log.
+
+SCHEDULES_CONFIG_DIR = CONF_DIR + "/schedules"
+SCHEDULES_STATE_DIR = STATE_DIR + "/schedules"
+UNIT_TASK = "runway-task-%d-%d.service"
+UNIT_TASK_TIMER = "runway-task-%d-%d.timer"
+RE_TASK_UNIT = re.compile(r"^runway-task-(\d+)-(\d+)\.(?:service|timer)$")
+SCHEDULE_MAX = 10
+SCHEDULE_ID_MAX = 99
+SCHEDULE_NAME_MAX = 60
+SCHEDULE_COMMAND_MAX = 1000
+SCHEDULE_EXPRESSION_MAX = 128
+SCHEDULE_TIMEOUT_DEFAULT = 600
+SCHEDULE_TIMEOUT_MIN = 10
+SCHEDULE_TIMEOUT_MAX = 21600
+# Shortest interval between the first two elapses of a calendar expression.
+SCHEDULE_MIN_INTERVAL = 60
+# Output kept per task: the last SCHEDULE_OUTPUT_CAP bytes after redaction (a little more is read,
+# so a secret cut at the start of the tail is still recognised).
+SCHEDULE_OUTPUT_CAP = 64 * 1024
+SCHEDULE_OUTPUT_MARGIN = 8 * 1024
+# Allowance of the service beyond the task timeout (TimeoutStartSec only catches a hung helper).
+SCHEDULE_UNIT_EXTRA = 120
+# A "Run now" request older than this is ignored (the start of its run failed).
+SCHEDULE_REQUEST_MAX_AGE = 600
+# Calendar expressions: letters (weekdays, keywords, time zones), digits and the separators of
+# systemd.time(7); never "%" (unit specifiers), "\\", quotes or control characters.
+RE_SCHEDULE_EXPRESSION = re.compile(r"^[A-Za-z0-9*:,./~+_ -]+$")
+RE_SCHEDULE_ELAPSE = re.compile(r"^\s*(?:Next elapse|Iter(?:\.|ation) #\d+):\s+(?:\w{3} )?(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC\s*$")
+SCHEDULE_SKIP_REASONS = ("disabled", "suspended", "stopped", "deployment")
+
+
+def schedule_config_path(domain_id):
+    return "%s/%d.json" % (SCHEDULES_CONFIG_DIR, v_domain_id(domain_id))
+
+
+def schedule_state_dir(domain_id):
+    return "%s/%d" % (SCHEDULES_STATE_DIR, v_domain_id(domain_id))
+
+
+def schedule_units(domain_id, task_id):
+    return UNIT_TASK % (domain_id, task_id), UNIT_TASK_TIMER % (domain_id, task_id)
+
+
+def schedule_unit_files(domain_id):
+    """Names of the task units of an application that have a file in UNIT_DIR."""
+    return sorted(name for name in _listdir(UNIT_DIR)
+                  if RE_TASK_UNIT.match(name) and RE_TASK_UNIT.match(name).group(1) == str(domain_id))
+
+
+def schedule_name(value):
+    if not isinstance(value, str):
+        raise HelperError("Invalid task name", code="schedule_name")
+    value = value.strip()
+    if not 1 <= len(value) <= SCHEDULE_NAME_MAX or RE_CTRL_UNICODE.search(value):
+        raise HelperError("The task name must contain 1 to %d characters without control characters" % SCHEDULE_NAME_MAX,
+                          code="schedule_name")
+    return value
+
+
+def schedule_command(value):
+    """The rules of the start command (and app-task): one line, no control characters."""
+    command = v_command(value, "command", allow_empty=False, allow_newlines=False)
+    if len(command) > SCHEDULE_COMMAND_MAX:
+        raise HelperError("The command is too long")
+    return command
+
+
+def schedule_timeout(value):
+    if value is None or value == "":
+        return SCHEDULE_TIMEOUT_DEFAULT
+    if isinstance(value, bool) or not isinstance(value, (int, str)) or not re.fullmatch(r"[0-9]{1,6}", str(value).strip()):
+        raise HelperError("Invalid timeout", code="schedule_timeout")
+    return v_int(str(value).strip(), SCHEDULE_TIMEOUT_MIN, SCHEDULE_TIMEOUT_MAX, "timeout")
+
+
+def schedule_expression(value):
+    """A calendar expression in the allowed character set (whitespace collapsed); not yet checked
+    by systemd."""
+    if not isinstance(value, str):
+        raise HelperError("Invalid schedule", code="schedule_invalid")
+    value = " ".join(value.split())
+    if not value or len(value) > SCHEDULE_EXPRESSION_MAX or value.startswith("-") \
+            or not RE_SCHEDULE_EXPRESSION.fullmatch(value):
+        raise HelperError("Invalid schedule: use a systemd calendar expression such as hourly or *-*-* 03:30",
+                          code="schedule_invalid")
+    return value
+
+
+def schedule_check(value):
+    """Validates a calendar expression with systemd-analyze (no shell, bounded) and refuses one
+    whose first two elapses are less than SCHEDULE_MIN_INTERVAL seconds apart. Returns
+    (expression, next elapse as ISO 8601 UTC)."""
+    expression = schedule_expression(value)
+    if cached_systemd_version() < 242:
+        raise HelperError("Scheduled tasks need systemd 242 or newer")
+    proc = run(["systemd-analyze", "calendar", "--iterations=2", "--", expression], timeout=15,
+               env=root_env({"TZ": "UTC"}))
+    if proc.returncode != 0:
+        raise HelperError("Invalid schedule: %s" % expression, code="schedule_invalid")
+    elapses = []
+    for line in proc.stdout.splitlines():
+        match = RE_SCHEDULE_ELAPSE.match(line)
+        if match:
+            elapses.append(datetime.datetime.strptime("%s %s" % match.groups(), "%Y-%m-%d %H:%M:%S")
+                           .replace(tzinfo=datetime.timezone.utc))
+    if not elapses:
+        raise HelperError("The schedule %s never elapses" % expression, code="schedule_invalid")
+    if len(elapses) > 1 and (elapses[1] - elapses[0]).total_seconds() < SCHEDULE_MIN_INTERVAL:
+        raise HelperError("The schedule %s runs more often than once a minute" % expression,
+                          code="schedule_too_frequent")
+    return expression, elapses[0].isoformat()
+
+
+def _schedule_stored_task(raw):
+    """A task of the root-only configuration, re-validated (None for anything unexpected)."""
+    if not isinstance(raw, dict):
+        return None
+    task_id = raw.get("id")
+    if not isinstance(task_id, int) or isinstance(task_id, bool) or not 1 <= task_id <= SCHEDULE_ID_MAX \
+            or not isinstance(raw.get("enabled"), bool):
+        return None
+    try:
+        return {"id": task_id, "name": schedule_name(raw.get("name")), "command": schedule_command(raw.get("command")),
+                "schedule": schedule_expression(raw.get("schedule")), "timeout": schedule_timeout(raw.get("timeout")),
+                "enabled": raw["enabled"]}
+    except HelperError:
+        return None
+
+
+def schedule_tasks(domain_id):
+    stored = read_json(schedule_config_path(domain_id), {})
+    tasks = stored.get("tasks") if isinstance(stored, dict) else None
+    result = []
+    for raw in (tasks if isinstance(tasks, list) else [])[:SCHEDULE_MAX]:
+        task = _schedule_stored_task(raw)
+        if task is not None and all(task["id"] != other["id"] for other in result):
+            result.append(task)
+    return result
+
+
+def schedule_validate(values, previous):
+    """The tasks of a save: every field validated (the calendar expression by systemd). A task keeps
+    the id of a stored task it names; a new one gets the lowest id that neither another task nor a
+    task of the previous configuration uses (the units and the run record of a removed task are
+    never inherited by a new one within the same save)."""
+    if not isinstance(values, list) or len(values) > SCHEDULE_MAX:
+        raise HelperError("At most %d scheduled tasks are allowed" % SCHEDULE_MAX, code="schedule_count")
+    previous_ids = {task["id"] for task in previous}
+    tasks = []
+    for index, raw in enumerate(values):
+        if not isinstance(raw, dict) or set(raw) - {"id", "name", "command", "schedule", "timeout", "enabled"}:
+            raise HelperError("Invalid scheduled task #%d" % (index + 1))
+        enabled = raw.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise HelperError("Invalid scheduled task #%d" % (index + 1))
+        try:
+            task = {"name": schedule_name(raw.get("name")), "command": schedule_command(raw.get("command")),
+                    "schedule": schedule_check(raw.get("schedule"))[0], "timeout": schedule_timeout(raw.get("timeout")),
+                    "enabled": enabled}
+        except HelperError as exc:
+            raise HelperError("Task #%d: %s" % (index + 1, exc), code=exc.code)
+        task_id = raw.get("id")
+        if isinstance(task_id, int) and not isinstance(task_id, bool) and task_id in previous_ids \
+                and all(task_id != other.get("id") for other in tasks):
+            task["id"] = task_id
+        else:
+            task["id"] = None
+        tasks.append(task)
+    used = {task["id"] for task in tasks if task["id"]} | previous_ids
+    for task in tasks:
+        if not task["id"]:
+            task["id"] = next(number for number in range(1, SCHEDULE_ID_MAX + 1) if number not in used)
+            used.add(task["id"])
+    return [{key: task[key] for key in ("id", "name", "command", "schedule", "timeout", "enabled")} for task in tasks]
+
+
+def render_schedule_service(state, task):
+    domain_id = state["domain_id"]
+    lines = [
+        "# Managed by the Plesk Runway extension. Manual changes will be overwritten.",
+        "[Unit]",
+        "Description=Runway: scheduled task %d of application #%d (%s)" % (task["id"], domain_id, sanitize_description(state["domain"])),
+        "",
+        "[Service]",
+        "Type=oneshot",
+        "ExecStart=%s _schedule %d %d" % (HELPER_COPY, domain_id, task["id"]),
+        "TimeoutStartSec=%d" % (task["timeout"] + SCHEDULE_UNIT_EXTRA),
+        "Nice=10",
+        "IOSchedulingClass=best-effort",
+        "IOSchedulingPriority=7",
+    ]
+    # Tasks run customer code like builds: the build limits of the application apply.
+    return "\n".join(lines + build_limit_lines(state) + [""])
+
+
+def render_schedule_timer(state, task):
+    domain_id = state["domain_id"]
+    return "\n".join([
+        "# Managed by the Plesk Runway extension. Manual changes will be overwritten.",
+        "[Unit]",
+        "Description=Runway: timer of scheduled task %d of application #%d" % (task["id"], domain_id),
+        "",
+        "[Timer]",
+        "OnCalendar=%s" % schedule_expression(task["schedule"]),
+        "AccuracySec=1s",
+        "Persistent=false",
+        "Unit=%s" % (UNIT_TASK % (domain_id, task["id"])),
+        "",
+        "[Install]",
+        "WantedBy=timers.target",
+        "",
+    ])
+
+
+def schedule_write_units(state, tasks=None):
+    """Renders the service of every task and the timer of every enabled task (content only: no
+    daemon-reload, enable or removal). Returns (wanted unit names, names whose file changed).
+    write_units() calls it, so a re-render (app-apply, reapply-all, isolation, deployments) keeps
+    the limits of the task services current."""
+    domain_id = state["domain_id"]
+    tasks = schedule_tasks(domain_id) if tasks is None else tasks
+    wanted, changed = [], []
+    for task in tasks:
+        service, timer = schedule_units(domain_id, task["id"])
+        texts = [(service, render_schedule_service(state, task))]
+        if task["enabled"]:
+            texts.append((timer, render_schedule_timer(state, task)))
+        for name, text in texts:
+            wanted.append(name)
+            if write_unit_file(os.path.join(UNIT_DIR, name), text):
+                changed.append(name)
+    return wanted, changed
+
+
+def schedule_sync_units(state, tasks=None):
+    """Brings the task units of an application in line with its configuration: renders them,
+    stops and deletes the units of removed tasks and the timers of disabled ones, reloads systemd
+    and enables + (re)starts every timer that is new, changed or not active."""
+    domain_id = state["domain_id"]
+    tasks = schedule_tasks(domain_id) if tasks is None else tasks
+    wanted, changed = schedule_write_units(state, tasks)
+    stale = [name for name in schedule_unit_files(domain_id) if name not in wanted]
+    stale_timers = [name for name in stale if name.endswith(".timer")]
+    stale_services = [name for name in stale if name.endswith(".service")]
+    if stale_timers:
+        systemctl("disable", "--now", *stale_timers, timeout=60)
+    if stale_services:
+        systemctl("stop", *stale_services, timeout=120)
+    for name in stale:
+        remove_quietly(os.path.join(UNIT_DIR, name))
+    timers = [schedule_units(domain_id, task["id"])[1] for task in tasks if task["enabled"]]
+    pending = [timer for timer in timers if timer in changed or not unit_enabled(timer) or not unit_is_active(timer)]
+    if changed or stale or pending:
+        systemctl("daemon-reload", check=True)
+    for timer in pending:
+        systemctl("enable", timer, check=True)
+        # A restart re-reads OnCalendar of a timer that was already active.
+        systemctl("restart", timer, check=True)
+    if stale:
+        systemctl("reset-failed", *stale)
+
+
+def schedule_store(domain_id, tasks):
+    if tasks:
+        ensure_dir(SCHEDULES_CONFIG_DIR, 0o700)
+        write_json(schedule_config_path(domain_id), {"tasks": tasks})
+    else:
+        remove_quietly(schedule_config_path(domain_id))
+
+
+def schedule_prune_state(domain_id, tasks):
+    """Removes the run records, outputs and requests of tasks that no longer exist."""
+    path = schedule_state_dir(domain_id)
+    if not tasks:
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path, ignore_errors=True)
+        return
+    keep = {str(task["id"]) for task in tasks}
+    for name in _listdir(path):
+        if name.split(".", 1)[0] not in keep:
+            remove_quietly(os.path.join(path, name))
+
+
+def schedule_remove_metadata(domain_id):
+    """App removal: the root-only configuration and run state (unit files go with the app units)."""
+    remove_quietly(schedule_config_path(domain_id))
+    path = schedule_state_dir(domain_id)
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def schedule_remove_orphans():
+    """reapply-all: the task units and configuration of applications without a state (a failed
+    removal, a state deleted by hand). Returns the domain ids that were cleaned up."""
+    ids = set()
+    for name in _listdir(UNIT_DIR):
+        match = RE_TASK_UNIT.match(name)
+        if match:
+            ids.add(int(match.group(1)))
+    for name in _listdir(SCHEDULES_CONFIG_DIR):
+        if re.match(r"^\d+\.json$", name):
+            ids.add(int(name[:-5]))
+    removed = []
+    for domain_id in sorted(ids):
+        if domain_id < 1 or os.path.exists(app_state_path(domain_id)):
+            continue
+        units = schedule_unit_files(domain_id)
+        if units:
+            systemctl("disable", "--now", *units, timeout=120)
+            for name in units:
+                remove_quietly(os.path.join(UNIT_DIR, name))
+            systemctl("daemon-reload")
+            systemctl("reset-failed", *units)
+        schedule_remove_metadata(domain_id)
+        removed.append(domain_id)
+    return removed
+
+
+def schedule_record(domain_id, task_id):
+    record = read_json("%s/%d.json" % (schedule_state_dir(domain_id), task_id))
+    return record if isinstance(record, dict) else None
+
+
+def schedule_summary(domain_id, tasks=None):
+    tasks = schedule_tasks(domain_id) if tasks is None else tasks
+    services = [schedule_units(domain_id, task["id"])[0] for task in tasks]
+    timers = [schedule_units(domain_id, task["id"])[1] for task in tasks]
+    info = unit_show(services + timers, ["ActiveState", "NextElapseUSecRealtime"]) if tasks else {}
+    return {
+        "schedules": tasks,
+        "runs": [schedule_record(domain_id, task["id"]) for task in tasks],
+        "running": [(info.get(service) or {}).get("ActiveState") in ("activating", "active", "deactivating") for service in services],
+        "next": [systemd_time_iso((info.get(timer) or {}).get("NextElapseUSecRealtime")) if task["enabled"] else None
+                 for task, timer in zip(tasks, timers)],
+        "limit": SCHEDULE_MAX,
+    }
+
+
+def _schedule_task_at(domain_id, payload):
+    """The stored task a run or output request names: its position, and its id when the panel
+    sends it (a list that changed meanwhile must not run another task)."""
+    tasks = schedule_tasks(domain_id)
+    if not tasks:
+        raise HelperError("This application has no scheduled tasks")
+    index = v_int(payload.get("index"), 0, len(tasks) - 1, "index")
+    task = tasks[index]
+    if payload.get("id") is not None and payload.get("id") != task["id"]:
+        raise HelperError("The scheduled tasks were changed meanwhile. Reload the page and try again.")
+    return task
+
+
+def cmd_schedules(payload):
+    payload = payload or {}
+    domain_id = v_domain_id(payload.get("domain_id"))
+    action = payload.get("action", "status")
+    if action == "check":
+        # The panel's pre-check of a save: one result per expression, nothing is stored.
+        values = payload.get("schedules")
+        if not isinstance(values, list) or len(values) > SCHEDULE_MAX:
+            raise HelperError("At most %d scheduled tasks are allowed" % SCHEDULE_MAX, code="schedule_count")
+        results = []
+        for value in values:
+            try:
+                results.append({"ok": True, "next": schedule_check(value)[1]})
+            except HelperError as exc:
+                results.append({"ok": False, "code": exc.code or "schedule_invalid", "error": str(exc)})
+        return {"results": results}
+    state, _pw = load_app_state(domain_id)
+    if action == "status":
+        return schedule_summary(domain_id)
+    if action == "save":
+        lock = deploy_lock(domain_id, "A deployment is running for this application. Wait until it finishes, then save again.")
+        try:
+            state, _pw = load_app_state(domain_id)
+            tasks = schedule_validate(payload.get("schedules"), schedule_tasks(domain_id))
+            schedule_store(domain_id, tasks)
+            schedule_sync_units(state, tasks)
+            schedule_prune_state(domain_id, tasks)
+        finally:
+            lock.release()
+        return schedule_summary(domain_id, tasks)
+    if action == "run":
+        task = _schedule_task_at(domain_id, payload)
+        service = schedule_units(domain_id, task["id"])[0]
+        if not os.path.exists(os.path.join(UNIT_DIR, service)):
+            raise HelperError("The task has no service yet. Save the scheduled tasks again.")
+        if unit_is_active(service):
+            raise HelperError("This task is already running", code="schedule_running")
+        path = schedule_state_dir(domain_id)
+        ensure_dir(SCHEDULES_STATE_DIR, 0o700)
+        ensure_dir(path, 0o700)
+        request = "%s/%d.request" % (path, task["id"])
+        write_json(request, {"actor": ops_actor(payload.get("actor")), "requested_epoch": time.time()})
+        systemctl("reset-failed", service)
+        proc = systemctl("start", "--no-block", service)
+        if proc.returncode != 0:
+            remove_quietly(request)
+            raise HelperError("Could not start the task: %s" % (proc.stderr or proc.stdout).strip()[-500:])
+        return dict(schedule_summary(domain_id), started=task["id"])
+    if action == "output":
+        task = _schedule_task_at(domain_id, payload)
+        try:
+            with open("%s/%d.log" % (schedule_state_dir(domain_id), task["id"]), "rb") as fh:
+                output = fh.read(SCHEDULE_OUTPUT_CAP + SCHEDULE_OUTPUT_MARGIN).decode("utf-8", "replace")
+        except OSError:
+            output = ""
+        return {"id": task["id"], "output": output, "run": schedule_record(domain_id, task["id"])}
+    raise HelperError("Unknown scheduled task action")
+
+
+def schedule_skip_reason(state, domain_id):
+    if not state.get("enabled"):
+        return "disabled"
+    if state.get("suspended"):
+        return "suspended"
+    if state.get("stopped") or state.get("tampered"):
+        return "stopped"
+    if unit_is_active(UNIT_DEPLOY % domain_id):
+        return "deployment"
+    return None
+
+
+def schedule_execute(state, pw, task):
+    """Runs a task like app-task, in the live instance's execution directory (a release, the
+    live zero-downtime slot): (exit code, redacted output tail, timed out, truncated, duration)."""
+    exec_state = ops_execution_state(live_view(state))
+    argv, env = task_command(state, pw, exec_state, task["command"])
+    exit_code, raw, timed_out, truncated, duration = _run_bounded_task(
+        argv, env, task["timeout"], exec_state["app_dir"], pw,
+        cap=SCHEDULE_OUTPUT_CAP + SCHEDULE_OUTPUT_MARGIN, keep_tail=True)
+    output = _redact_task_secrets(raw, dict(state.get("env") or {}))
+    encoded = output.encode("utf-8")
+    if len(encoded) > SCHEDULE_OUTPUT_CAP:
+        output = encoded[-SCHEDULE_OUTPUT_CAP:].decode("utf-8", "ignore")
+        truncated = True
+    return exit_code, output, timed_out, truncated, duration
+
+
+def _schedule_take_request(domain_id, task_id):
+    """The actor of a pending "Run now" request (consumed), or None for a timer run."""
+    path = "%s/%d.request" % (schedule_state_dir(domain_id), task_id)
+    request = read_json(path)
+    remove_quietly(path)
+    if not isinstance(request, dict):
+        return None
+    try:
+        age = time.time() - float(request.get("requested_epoch") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not 0 <= age <= SCHEDULE_REQUEST_MAX_AGE:
+        return None
+    return ops_actor(request.get("actor"))
+
+
+def internal_schedule(domain_id, task_id):
+    """runway-task-<id>-<n>.service: one run of a scheduled task. A run of a disabled, suspended
+    or stopped application (or during a deployment) is recorded as skipped; a failed one (exit
+    code other than 0, timeout, a command that could not start) sends schedule_failed."""
+    lock = FileLock("schedule-%d-%d" % (domain_id, task_id))
+    if not lock.acquire(blocking=False):
+        return
+    try:
+        actor = _schedule_take_request(domain_id, task_id)
+        task = next((item for item in schedule_tasks(domain_id) if item["id"] == task_id), None)
+        if task is None:
+            return
+        try:
+            state, pw = load_app_state(domain_id)
+        except HelperError:
+            return  # removed meanwhile: app removal deletes the units
+        started = time.time()
+        record = {"id": task_id, "name": task["name"], "trigger": "manual" if actor else "timer", "actor": actor,
+                  "started_at": now_iso(), "finished_at": None, "duration_seconds": 0, "exit_code": None,
+                  "timed_out": False, "truncated": False, "skipped": None, "error": None, "ok": False}
+        output = None
+        reason = schedule_skip_reason(state, domain_id)
+        if reason:
+            record.update(skipped=reason, finished_at=now_iso())
+        else:
+            try:
+                exit_code, output, timed_out, truncated, duration = schedule_execute(state, pw, task)
+                record.update(exit_code=exit_code, timed_out=timed_out, truncated=truncated, duration_seconds=duration,
+                              ok=exit_code == 0 and not timed_out)
+            except HelperError as exc:
+                record.update(exit_code=-1, error=_redact_task_secrets(str(exc), dict(state.get("env") or {}))[:1000],
+                              duration_seconds=round(time.time() - started, 2))
+                output = ""
+            record["finished_at"] = now_iso()
+        path = schedule_state_dir(domain_id)
+        ensure_dir(SCHEDULES_STATE_DIR, 0o700)
+        ensure_dir(path, 0o700)
+        if output is not None:
+            write_file_atomic("%s/%d.log" % (path, task_id), output, 0o600)
+        write_json("%s/%d.json" % (path, task_id), record)
+        if record["skipped"]:
+            print("runway: scheduled task %d of #%d skipped (%s)" % (task_id, domain_id, record["skipped"]))
+            return
+        print("runway: scheduled task %d of #%d finished: exit code %s after %s s%s" % (
+            task_id, domain_id, record["exit_code"], record["duration_seconds"], " (timed out)" if record["timed_out"] else ""))
+        if not record["ok"]:
+            ops_event(state, "schedule_failed", {"task": task["name"], "exit_code": record["exit_code"],
+                                                 "timed_out": record["timed_out"],
+                                                 "duration_seconds": record["duration_seconds"]})
+    finally:
+        lock.release()
+
 # Source: helper/entrypoint.py
 # Copyright 2026 Taiizor. Licensed under the MIT License.
 
@@ -12416,6 +13499,7 @@ COMMANDS = {
     "install": cmd_install,
     "uninstall": cmd_uninstall,
     "operations": cmd_operations,
+    "schedules": cmd_schedules,
     "server-notifications": cmd_server_notifications,
     "isolation": cmd_isolation,
     "app-metrics": cmd_app_metrics,
@@ -12498,6 +13582,9 @@ def main(argv):
         return 0
     if command == "_rerender" and len(argv) == 3:
         internal_rerender(v_domain_id(argv[2]))
+        return 0
+    if command == "_schedule" and len(argv) == 4:
+        internal_schedule(v_domain_id(argv[2]), v_int(argv[3], 1, SCHEDULE_ID_MAX, "task"))
         return 0
     if command == "_notify" and len(argv) == 3:
         ops_deliver(argv[2])

@@ -4,9 +4,10 @@ import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { JSDOM } from 'jsdom';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { sdkMock } from './sdk-mock';
 import { formatByteRate } from '../../src/frontend/lib/format';
 
-mock.module('@plesk/plesk-ext-sdk', () => ({
+mock.module('@plesk/plesk-ext-sdk', () => sdkMock({
     useTranslate: () => key => key,
     Grid: ({ children }) => createElement('div', null, children),
     GridCol: ({ children }) => createElement('div', null, children),

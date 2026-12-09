@@ -109,10 +109,11 @@ def sync_metrics_units(enabled=True):
 
 
 def metric_app_units(domain_id, state):
-    """Include both deployment slots while they consume resources."""
+    """Include both deployment slots while they consume resources, and the enabled additional
+    processes."""
     if state.get("slot") in SLOTS or state.get("zero_downtime"):
-        return all_app_units(domain_id)
-    return [app_unit(domain_id)]
+        return all_app_units(domain_id) + process_units(dict(state, domain_id=domain_id))
+    return [app_unit(domain_id)] + process_units(dict(state, domain_id=domain_id))
 
 
 def collect_metric_samples():
@@ -127,14 +128,24 @@ def collect_metric_samples():
         errors = []
         for state in states:
             domain_id = int(state["domain_id"])
+            sample = None
             try:
-                samples.append(_record_app_metric_sample(domain_id, state, shown))
+                sample = _record_app_metric_sample(domain_id, state, shown)
+                samples.append(sample)
             except Exception as exc:  # noqa: BLE001 - a broken app must not stop other samples
                 errors.append("#%d: %s" % (domain_id, exc))
             try:
                 ops_watch_crash(state, shown)
             except Exception:  # noqa: BLE001 - optional crash notifications never affect metrics
                 pass
+            try:
+                ops_watch_resources(state, shown, sample)
+            except Exception:  # noqa: BLE001 - optional resource alerts never affect metrics
+                pass
+        try:
+            ops_watch_disk()
+        except Exception:  # noqa: BLE001 - optional disk alerts never affect metrics
+            pass
         db = _open_metrics_db()
         try:
             with db:

@@ -32,6 +32,14 @@ class Modules_Runway_App
 
     const MAX_STATIC_PATHS = 20;
 
+    /**
+     * Additional processes (docs/DESIGN.md section 6, "workers"): at most this many long-running
+     * commands next to the web process; names as RE_PROCESS_NAME in the helper, commands with the
+     * rules of the start command.
+     */
+    const MAX_WORKERS = 5;
+    const RE_WORKER_NAME = '/^[a-z][a-z0-9-]{0,29}$/D';
+
     /** Zero-downtime deployments (docs/DESIGN.md section 12): defaults and lower limits of the timeouts. */
     const READY_TIMEOUT_DEFAULT = 60;
     const DRAIN_SECONDS_DEFAULT = 10;
@@ -192,6 +200,8 @@ class Modules_Runway_App
             'drainSeconds' => self::DRAIN_SECONDS_DEFAULT,
             'proxyTimeout' => 0,
             'proxyBuffering' => true,
+            // Additional processes: [{name, command, enabled}].
+            'workers' => [],
             // Helper-owned: the web server snippet uses the zero-downtime pointer (app-apply's result).
             'switchable' => false,
         ] + self::adminLimits($domain);
@@ -946,7 +956,26 @@ class Modules_Runway_App
         $config['healthWatchFailures'] = (int)$config['healthWatchFailures'];
         $config['switchable'] = (bool)$config['switchable'];
         $config['staticPaths'] = is_array($config['staticPaths']) ? array_values($config['staticPaths']) : [];
+        $config['workers'] = self::workerList($this->get('workers'));
         return $config;
+    }
+
+    /**
+     * The stored additional processes as a list of {name, command, enabled} (malformed entries
+     * of a hand-edited setting are left out; the helper validates them again).
+     *
+     * @param mixed $value
+     * @return array
+     */
+    private static function workerList($value)
+    {
+        $workers = [];
+        foreach (is_array($value) ? array_values($value) : [] as $item) {
+            if (is_array($item) && isset($item['name'], $item['command']) && is_string($item['name']) && is_string($item['command'])) {
+                $workers[] = ['name' => $item['name'], 'command' => $item['command'], 'enabled' => !isset($item['enabled']) || $item['enabled'] !== false];
+            }
+        }
+        return $workers;
     }
 
     /**
@@ -1196,6 +1225,12 @@ class Modules_Runway_App
         if (!isset($errors['startCmd']) && trim((string)$data['startCmd']) === '' && $data['enabled']) {
             $errors['startCmd'][] = pm_Locale::lmsg('errorStartCmdEmpty');
         }
+
+        // Additional processes: whoever may set the start command may set them (also for workers).
+        // Field errors workers[<i>][name|command|enabled]; workers for the list itself.
+        if ($has('workers')) {
+            $data['workers'] = self::validateWorkers($values['workers'], $errors);
+        }
         // A runtime without builds (prebuilt binary) never runs a build command, also not a hidden
         // one left over from another runtime.
         $runtimeMeta = Modules_Runway_Runtime::get($data['runtime']);
@@ -1256,7 +1291,7 @@ class Modules_Runway_App
             if ($length > self::MAX_CONFIG_CHARS) {
                 $field = 'buildCmd';
                 $longest = -1;
-                foreach (['buildCmd', 'startCmd', 'staticPaths', 'healthPath', 'healthMatch', 'appRoot', 'mountPath'] as $candidate) {
+                foreach (['buildCmd', 'startCmd', 'staticPaths', 'healthPath', 'healthMatch', 'appRoot', 'mountPath', 'workers'] as $candidate) {
                     $size = strlen(json_encode(isset($data[$candidate]) ? $data[$candidate] : ''));
                     if ($has($candidate) && $size > $longest) {
                         $field = $candidate;
@@ -1296,6 +1331,55 @@ class Modules_Runway_App
             }
         }
         return $errors;
+    }
+
+    /**
+     * Validates the additional processes of api/app/save: a list of at most MAX_WORKERS
+     * {name, command, enabled?}. Names are unique, a lowercase letter followed by lowercase letters,
+     * digits and hyphens (at most 30 characters); commands follow the rules of the start command
+     * (one line, no control characters, at most MAX_START_CMD characters, not empty).
+     *
+     * @param mixed $raw
+     * @param array $errors Field errors (workers, workers[<i>][<field>])
+     * @return array The processes as stored
+     */
+    public static function validateWorkers($raw, array &$errors)
+    {
+        if (!is_array($raw) || ($raw !== [] && array_keys($raw) !== range(0, count($raw) - 1))) {
+            $errors['workers'][] = pm_Locale::lmsg('errorInvalidValue');
+            return [];
+        }
+        if (count($raw) > self::MAX_WORKERS) {
+            $errors['workers'][] = pm_Locale::lmsg('errorWorkersCount', ['max' => self::MAX_WORKERS]);
+            return [];
+        }
+        $workers = [];
+        $names = [];
+        foreach ($raw as $index => $item) {
+            $field = 'workers[' . $index . ']';
+            if (!is_array($item)) {
+                $errors[$field . '[name]'][] = pm_Locale::lmsg('errorInvalidValue');
+                continue;
+            }
+            $name = isset($item['name']) && is_string($item['name']) ? trim($item['name']) : '';
+            if (!preg_match(self::RE_WORKER_NAME, $name)) {
+                $errors[$field . '[name]'][] = pm_Locale::lmsg('errorWorkerName', ['max' => 30]);
+            } elseif (isset($names[$name])) {
+                $errors[$field . '[name]'][] = pm_Locale::lmsg('errorWorkerNameDuplicate');
+            }
+            $names[$name] = true;
+            $command = isset($item['command']) && is_scalar($item['command']) && !is_bool($item['command'])
+                ? trim((string)$item['command']) : '';
+            if ($command === '' || strlen($command) > self::MAX_START_CMD || preg_match('/[\x00-\x1f\x7f]/', $command)) {
+                $errors[$field . '[command]'][] = pm_Locale::lmsg('errorWorkerCmd', ['max' => self::MAX_START_CMD]);
+            }
+            $enabled = array_key_exists('enabled', $item) && $item['enabled'] !== null ? self::toBool($item['enabled']) : true;
+            if ($enabled === null) {
+                $errors[$field . '[enabled]'][] = pm_Locale::lmsg('errorInvalidValue');
+            }
+            $workers[] = ['name' => $name, 'command' => $command, 'enabled' => $enabled !== false];
+        }
+        return $workers;
     }
 
     /**
@@ -1487,6 +1571,9 @@ class Modules_Runway_App
                 self::HEALTH_WATCH_INTERVAL_MAX, self::HEALTH_WATCH_INTERVAL_DEFAULT),
             'health_failures' => self::clampSetting($this->data, 'healthWatchFailures', self::HEALTH_WATCH_FAILURES_MIN,
                 self::HEALTH_WATCH_FAILURES_MAX, self::HEALTH_WATCH_FAILURES_DEFAULT),
+            // Additional processes (also for workers): rendered and run by the helper next to the
+            // application's service.
+            'workers' => self::workerList($this->data['workers'] ?? []),
             'build_timeout' => Modules_Runway_Settings::get('buildTimeout'),
             'limits' => [
                 'memory_mb' => $limits['memoryMb'],
@@ -1644,6 +1731,9 @@ class Modules_Runway_App
         }
         if (!isset($stored['proxyBuffering']) || $stored['proxyBuffering'] !== false) {
             unset($stored['proxyBuffering']);
+        }
+        if (empty($stored['workers'])) {
+            unset($stored['workers']);
         }
         $this->domain->setSetting(self::SETTING_KEY, json_encode($stored, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         if ($this->limitsChanged) {

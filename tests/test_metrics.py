@@ -361,6 +361,17 @@ class MetricsTests(unittest.TestCase):
         with self.assertRaisesRegex(self.h.HelperError, "#17"):
             self.h.internal_metrics()
 
+    def test_timer_passes_recorded_samples_to_resource_alerts_and_survives_their_errors(self):
+        with mock.patch.object(self.h, "ops_watch_resources", side_effect=OSError("alerts")) as resources, \
+                mock.patch.object(self.h, "ops_watch_disk", side_effect=OSError("disk")) as disk:
+            self.h.internal_metrics()
+        self.assertEqual([17, 18], [call.args[0]["domain_id"] for call in resources.call_args_list])
+        self.assertIs(self.infos, resources.call_args_list[0].args[1])
+        self.assertEqual([(self.now, 100), (self.now, 200)],
+                         [(call.args[2]["timestamp"], call.args[2]["memory_used_bytes"]) for call in resources.call_args_list])
+        disk.assert_called_once_with()
+        self.assertEqual(2, len(self.rows("app_metrics")))
+
     def test_retention_does_not_depend_on_timestamp_modulo(self):
         self.now -= 15 * 86400
         self.h.collect_metric_samples()

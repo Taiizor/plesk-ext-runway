@@ -49,7 +49,14 @@ def zd_restart(state, pw, job, log, release_context=None):
             state, unit = zd_plain_restart(state, pw, block=True)
         else:
             state, unit = zd_plain_restart(state, pw, block=True, release_staged=True)
-        return restart_and_check(live_view(state), pw, unit, log, restarted=True)
+        try:
+            ok, message = restart_and_check(live_view(state), pw, unit, log, restarted=True)
+        finally:
+            # The additional processes run the new version too.
+            warning = deploy_restart_processes(domain_id, log)
+        if warning:
+            message = "%s; %s" % (message, warning) if message else warning[:1].upper() + warning[1:]
+        return ok, message
     return zd_switch(state, pw, job, log, live, target)
 
 
@@ -377,10 +384,15 @@ def zd_switch(state, pw, job, log, live, target):
             log.line(message + ".")
             log.line("WARNING: stopping %s failed (%s); the next check retries it." % (slot_label(live), exc))
             zd_journal(state, "%s; stopping %s failed (%s), the next check retries it." % (message, slot_label(live), exc), 4)
-            return True, "%s; stopping %s failed, the next check retries it" % (message, slot_label(live))
+            warning = deploy_restart_processes(domain_id, log)
+            return True, "%s; stopping %s failed, the next check retries it%s" % (
+                message, slot_label(live), "; " + warning if warning else "")
         log.line(message + ".")
         zd_journal(state, message.lower()[:1] + message[1:] + " (zero-downtime deployment).")
-        return True, None
+        # The additional processes are not switched: they restart in place to run the new version
+        # (a short gap per process), in the new live instance's execution directory.
+        warning = deploy_restart_processes(domain_id, log)
+        return True, ("%s; %s" % (message, warning)) if warning else None
     except DeployTerminated:
         if started and stop_new_on_error:
             zd_stop_new(unit_new)

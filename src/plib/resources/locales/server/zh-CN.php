@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk 未更改文档根目录：%%details%%',
     'errorTaskCmd' => '命令必须是单行且不能包含控制字符（最多 1000 个字符）。',
     'errorTaskTimeout' => '命令超时时间必须在 5 到 300 秒之间。',
+    'errorScheduleCount' => '每个应用程序最多可以有 %%max%% 个计划任务。',
+    'errorScheduleName' => '名称必须包含 1 到 %%max%% 个字符，且不含控制字符。',
+    'errorScheduleExpression' => '请输入有效的 systemd 日历表达式，例如 hourly 或 *-*-* 03:30。',
+    'errorScheduleInterval' => '计划的运行频率不能超过每分钟一次。',
+    'errorScheduleTimeout' => '超时必须介于 %%min%% 到 %%max%% 秒之间。',
+    'errorWorkersCount' => '每个应用程序最多可以有 %%max%% 个附加进程。',
+    'errorWorkerName' => '名称必须以小写字母开头，且只能包含小写字母、数字和连字符（最多 %%max%% 个字符）。',
+    'errorWorkerNameDuplicate' => '已有其他进程使用此名称。',
+    'errorWorkerCmd' => '请输入进程的命令：不含控制字符的单行（最多 %%max%% 个字符）。',
     'errorProxyTimeout' => '代理超时必须为 0 或 %%min%% 到 %%max%% 之间的整数秒。',
 
     // Field names used in error messages

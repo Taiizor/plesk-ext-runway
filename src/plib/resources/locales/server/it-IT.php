@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk non ha modificato la root del documento: %%details%%',
     'errorTaskCmd' => 'Il comando deve essere su una sola riga senza caratteri di controllo (max 1000 caratteri).',
     'errorTaskTimeout' => 'Il timeout del comando deve essere compreso tra 5 e 300 secondi.',
+    'errorScheduleCount' => 'Un\'applicazione può avere al massimo %%max%% attività pianificate.',
+    'errorScheduleName' => 'Il nome deve contenere da 1 a %%max%% caratteri senza caratteri di controllo.',
+    'errorScheduleExpression' => 'Inserisci un\'espressione di calendario systemd valida, ad esempio hourly o *-*-* 03:30.',
+    'errorScheduleInterval' => 'La pianificazione non deve essere eseguita più di una volta al minuto.',
+    'errorScheduleTimeout' => 'Il timeout deve essere compreso tra %%min%% e %%max%% secondi.',
+    'errorWorkersCount' => 'Un\'applicazione può avere al massimo %%max%% processi aggiuntivi.',
+    'errorWorkerName' => 'Il nome deve iniziare con una lettera minuscola e contenere solo lettere minuscole, cifre e trattini (al massimo %%max%% caratteri).',
+    'errorWorkerNameDuplicate' => 'Un altro processo ha già questo nome.',
+    'errorWorkerCmd' => 'Inserisci il comando del processo: una sola riga senza caratteri di controllo (max. %%max%% caratteri).',
     'errorProxyTimeout' => 'Il timeout del proxy deve essere 0 o un numero intero di secondi tra %%min%% e %%max%%.',
 
     // Field names used in error messages

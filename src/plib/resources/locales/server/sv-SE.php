@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk ändrade inte dokumentroten: %%details%%',
     'errorTaskCmd' => 'Kommandot måste vara på en enda rad utan styrtecken (högst 1000 tecken).',
     'errorTaskTimeout' => 'Tidsgränsen för kommandot måste vara mellan 5 och 300 sekunder.',
+    'errorScheduleCount' => 'En applikation kan ha högst %%max%% schemalagda uppgifter.',
+    'errorScheduleName' => 'Namnet måste innehålla 1 till %%max%% tecken utan kontrolltecken.',
+    'errorScheduleExpression' => 'Ange ett giltigt systemd-kalenderuttryck, till exempel hourly eller *-*-* 03:30.',
+    'errorScheduleInterval' => 'Schemat får inte köras oftare än en gång per minut.',
+    'errorScheduleTimeout' => 'Tidsgränsen måste vara mellan %%min%% och %%max%% sekunder.',
+    'errorWorkersCount' => 'En applikation kan ha högst %%max%% extra processer.',
+    'errorWorkerName' => 'Namnet måste börja med en liten bokstav och får bara innehålla små bokstäver, siffror och bindestreck (högst %%max%% tecken).',
+    'errorWorkerNameDuplicate' => 'En annan process har redan det här namnet.',
+    'errorWorkerCmd' => 'Ange processens kommando: en rad utan kontrolltecken (högst %%max%% tecken).',
     'errorProxyTimeout' => 'Proxy-tidsgränsen måste vara 0 eller ett heltal sekunder mellan %%min%% och %%max%%.',
 
     // Field names used in error messages

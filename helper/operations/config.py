@@ -4,7 +4,10 @@ OPS_CONFIG_DIR = CONF_DIR + "/operations"
 OPS_DATA_DIR = STATE_DIR + "/operations"
 OPS_LOG_BYTES = 256 * 1024
 OPS_EVENTS = ("deploy_started", "deploy_succeeded", "deploy_failed", "health_restart", "health_paused",
-              "health_recovered", "app_start", "app_stop", "app_crashed", "app_tampered", "recovery_restored")
+              "health_recovered", "app_start", "app_stop", "app_crashed", "app_tampered", "recovery_restored",
+              "memory_high", "cpu_high", "schedule_failed")
+# Events without a domain: selectable for the server-wide webhook only (ops_server_event).
+OPS_SERVER_EVENTS = ("disk_low",)
 OPS_NOTIFICATION_FORMATS = ("generic", "slack", "discord", "telegram", "teams", "google_chat", "ntfy")
 
 
@@ -54,7 +57,9 @@ def ops_paths(value, name):
     return result
 
 
-def ops_validate(values, previous=None):
+def ops_validate(values, previous=None, events=OPS_EVENTS):
+    """Validated options; events lists the selectable notification events (a domain's webhook:
+    OPS_EVENTS, the server-wide webhook: OPS_EVENTS + OPS_SERVER_EVENTS)."""
     if not isinstance(values, dict):
         raise HelperError("Invalid operations settings")
     result = ops_defaults()
@@ -117,10 +122,10 @@ def ops_validate(values, previous=None):
             raise HelperError("The notification signing secret must contain 16 to 256 characters")
         result["notification_secret"] = secret
     if "notification_events" in values:
-        events = values["notification_events"]
-        if not isinstance(events, list) or any(event not in OPS_EVENTS for event in events):
+        if not isinstance(values["notification_events"], list) \
+                or any(not isinstance(event, str) or event not in events for event in values["notification_events"]):
             raise HelperError("Invalid notification event selection")
-        result["notification_events"] = list(dict.fromkeys(events))
+        result["notification_events"] = list(dict.fromkeys(values["notification_events"]))
     return result
 
 

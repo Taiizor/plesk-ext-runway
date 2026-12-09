@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'لم يغيّر Plesk جذر المستندات: %%details%%',
     'errorTaskCmd' => 'يجب أن يكون الأمر في سطر واحد دون أحرف تحكم (بحد أقصى 1000 حرف).',
     'errorTaskTimeout' => 'يجب أن تكون مهلة الأمر بين 5 و300 ثانية.',
+    'errorScheduleCount' => 'يمكن أن يكون للتطبيق %%max%% مهام مجدولة على الأكثر.',
+    'errorScheduleName' => 'يجب أن يتكون الاسم من 1 إلى %%max%% حرفًا دون أحرف تحكم.',
+    'errorScheduleExpression' => 'أدخل تعبير تقويم systemd صالحًا، مثل hourly أو *-*-* 03:30.',
+    'errorScheduleInterval' => 'يجب ألا يعمل الجدول الزمني أكثر من مرة واحدة في الدقيقة.',
+    'errorScheduleTimeout' => 'يجب أن تكون المهلة بين %%min%% و %%max%% ثانية.',
+    'errorWorkersCount' => 'يمكن أن يكون للتطبيق %%max%% عمليات إضافية على الأكثر.',
+    'errorWorkerName' => 'يجب أن يبدأ الاسم بحرف لاتيني صغير وأن يحتوي فقط على أحرف لاتينية صغيرة وأرقام وشرطات (%%max%% حرفًا على الأكثر).',
+    'errorWorkerNameDuplicate' => 'تستخدم عملية أخرى هذا الاسم بالفعل.',
+    'errorWorkerCmd' => 'أدخل أمر العملية: سطر واحد دون أحرف تحكم (%%max%% حرفًا على الأكثر).',
     'errorProxyTimeout' => 'يجب أن تكون مهلة الوكيل 0 أو عدداً صحيحاً من الثواني بين %%min%% و%%max%%.',
 
     // Field names used in error messages

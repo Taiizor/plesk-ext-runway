@@ -11,6 +11,9 @@ import Mono from '../components/Mono';
 import EnvEditor from './EnvEditor';
 import { documentRootChange, normalDocumentRoot } from '../lib/documentRoot';
 import { helperText, isObject, isolate, runtimeDefaults, runtimeName, unixSupported } from '../lib/format';
+import {
+    MAX_WORKERS, changeWorkerField, isWorkerField, newWorker, workerErrors, workerValues, workersBody,
+} from '../lib/workers';
 
 const ADVANCED = ['buildCmd', 'startCmd', 'env', 'mountPath', 'changeDocumentRoot', 'documentRoot', 'staticPaths', 'healthPath', 'healthMatch', 'healthWatch',
     'healthWatchInterval', 'healthWatchFailures', 'proxyTimeout', 'proxyBuffering', 'autoDeploy', 'memoryMb', 'cpuPercent', 'tasks',
@@ -53,6 +56,8 @@ const codeInput = { style: monospace, spellCheck: false, autoCorrect: 'off', aut
 const pathInput = { spellCheck: false, autoCorrect: 'off', autoCapitalize: 'none', dir: 'ltr' };
 const numberInput = { inputMode: 'numeric', spellCheck: false, dir: 'ltr' };
 const noticeStyle = { display: 'inline-block', marginInlineStart: '12px', verticalAlign: 'middle' };
+// One additional process of the list editor.
+const workerStyle = { borderTop: '1px solid rgba(128, 128, 128, 0.3)', paddingTop: '12px', marginBottom: '16px' };
 // How long the confirmation or warning next to "Use the default commands" stays visible.
 const NOTICE_MS = 5000;
 
@@ -133,6 +138,8 @@ export const formValues = data => {
         readyTimeout: text(capped(config.readyTimeout, 60, caps.ready)),
         drainSeconds: text(capped(config.drainSeconds, 10, caps.drain)),
         env: typeof data.env === 'string' ? data.env : '',
+        // Additional processes: [{name, command, enabled}].
+        workers: workerValues(config.workers),
         memoryMb: text(limits.memoryMb || 0),
         cpuPercent: text(limits.cpuPercent || 0),
         tasks: text(limits.tasks || 0),
@@ -159,6 +166,8 @@ const requestBody = (values, data, isAdmin, supportsBuild, openedRoot) => {
         buildCmd: supportsBuild ? values.buildCmd : '',
         startCmd: values.startCmd,
         autoDeploy: Boolean(values.autoDeploy),
+        // Additional processes (also for workers).
+        workers: workersBody(values.workers),
     };
     // Zero-downtime deployments: not for workers; the timeouts only while the setting is on (a
     // lowered cap must not block saving an application that does not use them).
@@ -225,6 +234,8 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
     });
     const [values, setValues] = useState(opened);
     const [advanced, setAdvanced] = useState(false);
+    // The "Additional processes" section is open while the application has some.
+    const [processesOpen, setProcessesOpen] = useState(() => opened.workers.length > 0);
     const [pingBusy, setPingBusy] = useState(false);
     const [pingResult, setPingResult] = useState(null);
     const [selectedPreset, setSelectedPreset] = useState('');
@@ -265,6 +276,15 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
     // Default commands of the chosen runtime, listen mode and toolchain (null: none known).
     const commandDefaults = runtimeDefaults(defaults, values.runtime, values.listen, values.toolchain);
     const fieldErrors = error && error.fieldErrors ? error.fieldErrors : null;
+    // Errors of the additional processes: per field in the nested shape of the Form, the list's own below its title.
+    const processErrors = workerErrors(fieldErrors);
+    const errors = formErrors(error);
+    Object.keys(errors).forEach(key => {
+        if (key === 'workers' || isWorkerField(key)) {
+            delete errors[key];
+        }
+    });
+    Object.assign(errors, processErrors.form);
     // The domain's document root (Plesk's setting): editable when this user may change the hosting
     // settings of the domain. The typed value replaces the current one in the warnings below only
     // while the save would send it (requestBody: not for workers, with the permission, changed).
@@ -305,6 +325,9 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
         if (fieldErrors && Object.keys(fieldErrors).some(key => ADVANCED.indexOf(key) !== -1)) {
             setAdvanced(true);
         }
+        if (fieldErrors && Object.keys(fieldErrors).some(key => key === 'workers' || isWorkerField(key))) {
+            setProcessesOpen(true);
+        }
     }, [error]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // The confirmation or warning of "Use the default commands" disappears after a while (a new
@@ -327,7 +350,8 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
         .concat(values.mode === 'path' ? ['mountPath'] : [])
         .concat(isAdmin ? LIMITS : []);
     const otherErrors = fieldErrors
-        ? Object.keys(fieldErrors).filter(key => visible.indexOf(key) === -1).map(key => [].concat(fieldErrors[key]).join(' '))
+        ? Object.keys(fieldErrors).filter(key => visible.indexOf(key) === -1 && key !== 'workers' && !isWorkerField(key))
+            .map(key => [].concat(fieldErrors[key]).join(' '))
         : [];
 
     // A configured application whose only change is the document root gets the body {documentRoot}:
@@ -348,6 +372,10 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
     };
 
     const onFieldChange = (name, value) => {
+        if (isWorkerField(name)) {
+            setValues(prev => ({ ...prev, workers: changeWorkerField(prev.workers, name, value) }));
+            return;
+        }
         const defaultsChange = DEFAULTS_INPUTS.indexOf(name) !== -1;
         // The notice of "Use the default commands" was about the defaults before this change.
         if (defaultsChange) {
@@ -436,6 +464,9 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
         setDefaultsNotice({ applied: true });
     };
 
+    const addWorker = () => setValues(prev => ({ ...prev, workers: [...prev.workers, newWorker()] }));
+    const removeWorker = index => setValues(prev => ({ ...prev, workers: prev.workers.filter((_item, position) => position !== index) }));
+
     const toolchainOptions = installed.map(item => ({ id: String(item.id), label: item.label || String(item.id) }));
     if (values.toolchain && !toolchainOptions.some(item => item.id === values.toolchain)) {
         toolchainOptions.push({ id: values.toolchain, label: values.toolchain, missing: true });
@@ -459,7 +490,7 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
             )}
             <Form
                 values={values}
-                errors={formErrors(error)}
+                errors={errors}
                 state={saving ? 'submit' : undefined}
                 onFieldChange={onFieldChange}
                 onSubmit={onSubmit}
@@ -873,6 +904,69 @@ const SettingsForm = ({ data, runtimes, isAdmin = false, saving = false, error =
                             inputProps={numberInput}
                         />
                     )}
+                </Section>
+
+                <Section
+                    title={<Translate content="Domain.workers.title" />}
+                    collapsible
+                    collapsed={!processesOpen}
+                    onToggle={collapsed => setProcessesOpen(!collapsed)}
+                >
+                    <div style={{ marginBottom: '12px' }}>
+                        <Text intent="muted"><Translate content="Domain.workers.hint" /></Text>
+                        {values.zeroDowntime && !worker && values.workers.length ? (
+                            <div style={{ marginTop: '4px' }}>
+                                <Text intent="muted"><Translate content="Domain.workers.zeroDowntimeHint" /></Text>
+                            </div>
+                        ) : null}
+                    </div>
+                    {processErrors.list.length ? (
+                        <Alert intent="danger">{processErrors.list.map(message => <div key={message}>{message}</div>)}</Alert>
+                    ) : null}
+                    {!values.workers.length && (
+                        <div style={{ marginBottom: '12px' }}><Text intent="muted"><Translate content="Domain.workers.empty" /></Text></div>
+                    )}
+                    {values.workers.map((item, index) => (
+                        <div key={index} style={workerStyle}>
+                            <div style={{ marginBottom: '8px' }}>
+                                <Text bold>
+                                    {item.name.trim()
+                                        ? <Mono>{item.name.trim()}</Mono>
+                                        : <Translate content="Domain.workers.process" params={{ number: String(index + 1) }} />}
+                                </Text>
+                            </div>
+                            <FormFieldText
+                                name={`workers[${index}][name]`}
+                                label={<Translate content="Domain.workers.name" />}
+                                description={<Translate content="Domain.workers.nameHint" />}
+                                placeholder="queue"
+                                size="md"
+                                required
+                                inputProps={pathInput}
+                            />
+                            <FormFieldText
+                                name={`workers[${index}][command]`}
+                                label={<Translate content="Domain.workers.command" />}
+                                description={<Translate content="Domain.workers.commandHint" params={{ example: isolate('php artisan queue:work') }} />}
+                                placeholder="php artisan queue:work"
+                                size="fill"
+                                required
+                                inputProps={codeInput}
+                            />
+                            <FormFieldCheckbox name={`workers[${index}][enabled]`} label={<Translate content="Domain.workers.enabled" />} />
+                            <Button ghost intent="danger" size="small" icon="recycle" onClick={() => removeWorker(index)}>
+                                <Translate content="Domain.workers.remove" />
+                            </Button>
+                        </div>
+                    ))}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <Button icon="plus" disabled={values.workers.length >= MAX_WORKERS} onClick={addWorker}>
+                            <Translate content="Domain.workers.add" />
+                        </Button>
+                        {values.workers.length >= MAX_WORKERS && (
+                            <Text intent="muted" fontSize="sm"><Translate content="Domain.workers.limit" params={{ max: String(MAX_WORKERS) }} /></Text>
+                        )}
+                    </div>
                 </Section>
             </Form>
         </Panel>

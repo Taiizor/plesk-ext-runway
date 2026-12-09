@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk đã không thay đổi thư mục gốc tài liệu: %%details%%',
     'errorTaskCmd' => 'Lệnh phải nằm trên một dòng không có ký tự điều khiển (tối đa 1000 ký tự).',
     'errorTaskTimeout' => 'Thời gian chờ của lệnh phải từ 5 đến 300 giây.',
+    'errorScheduleCount' => 'Một ứng dụng có thể có tối đa %%max%% tác vụ đã lên lịch.',
+    'errorScheduleName' => 'Tên phải có từ 1 đến %%max%% ký tự và không chứa ký tự điều khiển.',
+    'errorScheduleExpression' => 'Nhập một biểu thức lịch systemd hợp lệ, ví dụ hourly hoặc *-*-* 03:30.',
+    'errorScheduleInterval' => 'Lịch không được chạy nhiều hơn một lần mỗi phút.',
+    'errorScheduleTimeout' => 'Thời gian chờ phải nằm trong khoảng %%min%% đến %%max%% giây.',
+    'errorWorkersCount' => 'Một ứng dụng có thể có tối đa %%max%% tiến trình bổ sung.',
+    'errorWorkerName' => 'Tên phải bắt đầu bằng chữ thường và chỉ chứa chữ thường, chữ số và dấu gạch ngang (tối đa %%max%% ký tự).',
+    'errorWorkerNameDuplicate' => 'Một tiến trình khác đã dùng tên này.',
+    'errorWorkerCmd' => 'Nhập lệnh của tiến trình: một dòng không có ký tự điều khiển (tối đa %%max%% ký tự).',
     'errorProxyTimeout' => 'Thời gian chờ proxy phải là 0 hoặc số nguyên giây từ %%min%% đến %%max%%.',
 
     // Field names used in error messages

@@ -330,7 +330,14 @@ def _deploy_once(domain_id, job):
             # then, zd_restart() retires the slots first).
             ok, message = zd_restart(fresh, pw, job, log, release_context=release_context)
             return
-        ok, message = restart_and_check(fresh, pw, unit, log)
+        try:
+            ok, message = restart_and_check(fresh, pw, unit, log)
+        finally:
+            # The additional processes run the new version too, also when the web process fails
+            # its listener check (a Stop or containment meanwhile keeps them stopped).
+            warning = deploy_restart_processes(domain_id, log)
+        if warning:
+            message = "%s; %s" % (message, warning) if message else warning[:1].upper() + warning[1:]
     except Exception as exc:  # noqa: BLE001
         message = str(exc)
         log.line("ERROR: %s" % exc)
@@ -347,6 +354,8 @@ def _deploy_once(domain_id, job):
                 if not release_context["switch"] and restored["enabled"] and not restored["stopped"] and not restored["suspended"]:
                     prepare_start(live_view(restored), restored_pw)
                     systemctl("restart", app_unit(domain_id, restored.get("slot") or ""), timeout=120)
+                    # The additional processes go back to the restored code as well.
+                    processes_start(restored, restored_pw, restart=True)
         except Exception as exc:
             log.line("WARNING: release cleanup/recovery could not finish: %s" % exc)
             if not ok:

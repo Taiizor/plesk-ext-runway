@@ -164,17 +164,22 @@ def _classic_app_apply(state, pw, restart, start, resume):
         if state["stopped"]:
             # Stopped by the user (or contained by Runway): enabled for builds, but not running.
             systemctl("disable", "--now", app_unit, timeout=120)
+            processes_stop(domain_id)
         else:
             systemctl("enable", app_unit, check=True)
             if start and (restart or not unit_is_active(app_unit)):
                 prepare_start(state, pw)
                 systemctl("reset-failed", app_unit)
                 systemctl("restart", "--no-block", app_unit)
+            # The additional processes follow the web process (start=False: the deploy job that
+            # builds first restarts them).
+            processes_start(state, pw, restart=restart, start=start)
     else:
         # Stop triggers first, then any running build (its cgroup is killed), then the app.
         systemctl("disable", "--now", path_unit)
         systemctl("stop", UNIT_DEPLOY % domain_id, timeout=150)
         systemctl("disable", "--now", app_unit)
+        processes_stop(domain_id)
     return {"port": state["port"], "state": state, "switchable": False, "job": None}
 
 
@@ -255,6 +260,7 @@ def _zd_app_apply(state, pw, restart, start, resume, actor="system"):
         if state["stopped"]:
             # Stopped by the user (or contained by Runway): enabled for builds, but not running.
             systemctl("disable", "--now", *existing_app_units(domain_id), timeout=120)
+            processes_stop(domain_id)
         else:
             if others:
                 systemctl("disable", "--now", *others, timeout=120)
@@ -262,10 +268,16 @@ def _zd_app_apply(state, pw, restart, start, resume, actor="system"):
             running = unit_is_active(live_unit)
             if start and restart and running and not state["restart_plain"] and zd_switchable(state) and zd_target(state) is not None:
                 job = start_deploy_job(domain_id, "restart", False, actor=actor)["job"]
+                # The switch job restarts the additional processes once the new version serves.
+                processes_start(state, pw, start=False)
             elif start and (restart or not running):
                 state = zd_plain_restart(state, pw)[0]
+                processes_start(state, pw, restart=restart)
+            else:
+                processes_start(state, pw, start=start)
     else:
         systemctl("disable", "--now", *existing_app_units(domain_id), timeout=120)
+        processes_stop(domain_id)
     return {"port": state["port"], "state": state, "switchable": zd_switchable(state), "job": job}
 
 
@@ -277,8 +289,9 @@ def cmd_app_remove(payload):
 
 def remove_app(domain_id, force=False):
     """Stops and deletes everything of an application: its units (the 1.0 unit and both
-    zero-downtime slots), environment files, state, tmpfiles entry, socket directory, root link,
-    web server include files and job files (the ports are free with the state file). The removal
+    zero-downtime slots, scheduled tasks), environment files, state, tmpfiles entry, socket
+    directory, root link, web server include files, job files and the scheduled tasks' configuration
+    and run records (the ports are free with the state file). The removal
     waits up to LOCK_TIMEOUT for the deploy lock (its holders are short once the deploy unit is
     stopped); force (uninstall) removes everything also when another operation keeps it longer."""
     units = [UNIT_PATH % domain_id, UNIT_DEPLOY % domain_id] + [
@@ -286,6 +299,10 @@ def remove_app(domain_id, force=False):
         if unit == UNIT_APP % domain_id or os.path.exists(os.path.join(UNIT_DIR, unit))]
     units += [unit for unit in (UNIT_PUBLIC_FILES_TIMER % domain_id, UNIT_PUBLIC_FILES % domain_id)
               if os.path.exists(os.path.join(UNIT_DIR, unit))]
+    # Scheduled tasks: their timers and services (a running task is stopped).
+    units += schedule_unit_files(domain_id)
+    # Additional processes.
+    units += process_unit_files(domain_id)
     # First the transient timers (runway-rerender-<id>, runway-redeploy-<id>): none of them may
     # write the units again or start a deployment while the units stop.
     systemctl("stop", UNIT_RERENDER_TIMER % domain_id, UNIT_RERENDER % domain_id,
@@ -297,7 +314,8 @@ def remove_app(domain_id, force=False):
                           code="operation_in_progress")
     try:
         # A writer may have completed while removal waited; drain any newly created slots too.
-        units = list(dict.fromkeys(units + existing_app_units(domain_id)))
+        units = list(dict.fromkeys(units + existing_app_units(domain_id) + schedule_unit_files(domain_id)
+                                   + process_unit_files(domain_id)))
         systemctl("disable", "--now", *units, timeout=120)
         _remove_app_files(domain_id, units)
     finally:
@@ -309,6 +327,7 @@ def _remove_app_files(domain_id, units):
         remove_quietly(os.path.join(UNIT_DIR, unit))
     for slot in ("",) + SLOTS:
         remove_quietly(env_file_path(domain_id, slot))
+    remove_process_env_files(domain_id)
     remove_quietly(app_state_path(domain_id))
     remove_quietly(app_triggers_path(domain_id))
     remove_quietly(tmpfiles_path(domain_id))
@@ -320,6 +339,7 @@ def _remove_app_files(domain_id, units):
     remove_quietly(health_watch_path(domain_id))
     remove_quietly(rerender_marker_path(domain_id))
     ops_remove_metadata(domain_id)
+    schedule_remove_metadata(domain_id)
     # Isolation is an administrator policy: customer removal/recreation and recovery must keep it.
     systemctl("daemon-reload")
     systemctl("reset-failed", *units)
@@ -390,9 +410,11 @@ def _classic_app_action(state, pw, action, payload):
         systemctl("enable", unit, check=True)
         systemctl("reset-failed", unit)
         systemctl("restart" if action == "restart" else "start", "--no-block", unit, check=True)
+        processes_start(state, pw, restart=action == "restart")
     elif action == "stop":
         update_state_flags(domain_id, stopped=True)
         systemctl("disable", "--now", unit, check=True, timeout=120)
+        processes_stop(domain_id, check=True)
     else:
         raise HelperError("Invalid action")
     ops_event(state, "app_stop" if action == "stop" else "app_start", {"action": action, "actor": ops_actor(payload.get("actor"))})
@@ -408,6 +430,7 @@ def _zd_app_action(state, pw, action, plain, actor="system"):
     if action == "stop":
         update_state_flags(domain_id, stopped=True)
         systemctl("disable", "--now", *existing_app_units(domain_id), check=True, timeout=120)
+        processes_stop(domain_id, check=True)
         return {"action": action}
     if action not in ("start", "restart", "recover"):
         raise HelperError("Invalid action")
@@ -431,15 +454,20 @@ def _zd_app_action(state, pw, action, plain, actor="system"):
             update_state_flags(domain_id, **CLEARED_FLAGS)
             state.update(CLEARED_FLAGS)
         if not plain and not state["restart_plain"] and zd_switchable(state) and zd_target(state) is not None:
-            return {"action": action, "job": start_deploy_job(domain_id, "restart", False, actor=actor)["job"]}
-        zd_plain_restart(state, pw)
+            # The switch job restarts the additional processes once the new version serves.
+            job = start_deploy_job(domain_id, "restart", False, actor=actor)["job"]
+            processes_start(state, pw, start=False)
+            return {"action": action, "job": job}
+        state = zd_plain_restart(state, pw)[0]
+        processes_start(state, pw, restart=True)
         return {"action": action}
     if action != "recover" and (state["stopped"] or state["tampered"]):
         update_state_flags(domain_id, **CLEARED_FLAGS)
         state.update(CLEARED_FLAGS)
     if not state["zero_downtime"] and state["slot"]:
         # Turned off and nothing runs: the 1.0 unit starts instead of the slot.
-        zd_plain_restart(state, pw)
+        state = zd_plain_restart(state, pw)[0]
+        processes_start(state, pw, restart=action == "restart")
         return {"action": action}
     if pointer_wanted(state) and write_pointer(state, pw, state["slot"]):
         web_unit = web_traffic_server()[0]
@@ -450,6 +478,7 @@ def _zd_app_action(state, pw, action, plain, actor="system"):
     systemctl("enable", live_unit, check=True)
     systemctl("reset-failed", live_unit)
     systemctl("restart" if action == "restart" else "start", "--no-block", live_unit, check=True)
+    processes_start(state, pw, restart=action == "restart")
     return {"action": action}
 
 
@@ -549,7 +578,25 @@ def _redact_task_secrets(text, env_dict):
     return text
 
 
-def _run_bounded_task(command, env, timeout, cwd, pw):
+def _task_output_append(chunks, data, cap, keep_tail):
+    """Adds output to the bounded buffer: the first `cap` bytes, or with keep_tail the last ones.
+    True when bytes were dropped."""
+    if keep_tail:
+        chunks.extend(data)
+        if len(chunks) > cap:
+            del chunks[:len(chunks) - cap]
+            return True
+        return False
+    if len(chunks) >= cap:
+        return bool(data)
+    room = cap - len(chunks)
+    chunks.extend(data[:room])
+    return len(data) > room
+
+
+def _run_bounded_task(command, env, timeout, cwd, pw, cap=TASK_OUTPUT_CAP, keep_tail=False):
+    """Runs a task as the user with a deadline; keeps the first `cap` bytes of its output (the
+    last ones with keep_tail: scheduled tasks)."""
     started = time.time()
     try:
         proc = subprocess.Popen(
@@ -583,13 +630,7 @@ def _run_bounded_task(command, env, timeout, cwd, pw):
                     continue
                 if not data:
                     break
-                if len(chunks) < TASK_OUTPUT_CAP:
-                    room = TASK_OUTPUT_CAP - len(chunks)
-                    chunks.extend(data[:room])
-                    if len(data) > room:
-                        truncated = True
-                else:
-                    truncated = True
+                truncated = _task_output_append(chunks, data, cap, keep_tail) or truncated
             elif proc.poll() is not None:
                 while True:
                     try:
@@ -598,13 +639,7 @@ def _run_bounded_task(command, env, timeout, cwd, pw):
                         tail = b""
                     if not tail:
                         break
-                    if len(chunks) < TASK_OUTPUT_CAP:
-                        room = TASK_OUTPUT_CAP - len(chunks)
-                        chunks.extend(tail[:room])
-                        if len(tail) > room:
-                            truncated = True
-                    else:
-                        truncated = True
+                    truncated = _task_output_append(chunks, tail, cap, keep_tail) or truncated
                 break
         if timed_out:
             try:
@@ -638,6 +673,32 @@ def _run_bounded_task(command, env, timeout, cwd, pw):
     return exit_code, text, timed_out, truncated, duration
 
 
+def task_command(state, pw, exec_state, command):
+    """argv and environment of a bounded task (app-task, scheduled tasks): bash with the
+    application's environment and toolchain PATH as the subscription user in `exec_state`'s
+    execution directory, inside the isolation sandbox while the policy is on."""
+    if exec_state.get("toolchain") and not toolchain_installed(exec_state["runtime"], exec_state["toolchain"]):
+        raise HelperError("The configured toolchain is not installed")
+    if not call_as_user(pw, os.path.isdir, exec_state["app_dir"]):
+        raise HelperError("Application root %s does not exist or is not accessible" % exec_state["app_dir"])
+    env = merged_env(exec_state, pw)
+    env.update({
+        "HOME": isolation_environment_home(exec_state, pw),
+        "USER": pw.pw_name,
+        "LOGNAME": pw.pw_name,
+        "LANG": "C.UTF-8",
+        "SHELL": "/bin/bash",
+        "TMPDIR": "/tmp",
+    })
+    argv = ["/bin/bash", "-c", command]
+    if isolation_options(state["domain_id"])["enabled"]:
+        ensure_helper_copy()
+        isolation_prepare(exec_state, pw)
+        env = isolation_outer_environment(env, argv)
+        argv = isolation_command(exec_state, pw, argv, build=True)
+    return argv, env
+
+
 def cmd_app_task(payload):
     payload = payload or {}
     domain_id = v_domain_id(payload.get("domain_id"))
@@ -652,26 +713,8 @@ def cmd_app_task(payload):
     if unit_is_active(UNIT_DEPLOY % domain_id):
         raise HelperError("A deployment is already running for this application", code="deployment_running")
     exec_state = ops_execution_state(state)
-    if exec_state.get("toolchain") and not toolchain_installed(exec_state["runtime"], exec_state["toolchain"]):
-        raise HelperError("The configured toolchain is not installed")
-    if not call_as_user(pw, os.path.isdir, exec_state["app_dir"]):
-        raise HelperError("Application root %s does not exist or is not accessible" % exec_state["app_dir"])
-    env = merged_env(exec_state, pw)
-    env.update({
-        "HOME": isolation_environment_home(exec_state, pw),
-        "USER": pw.pw_name,
-        "LOGNAME": pw.pw_name,
-        "LANG": "C.UTF-8",
-        "SHELL": "/bin/bash",
-        "TMPDIR": "/tmp",
-    })
     stored_env = dict(state.get("env") or {})
-    argv = ["/bin/bash", "-c", command_str]
-    if isolation_options(domain_id)["enabled"]:
-        ensure_helper_copy()
-        isolation_prepare(exec_state, pw)
-        env = isolation_outer_environment(env, argv)
-        argv = isolation_command(exec_state, pw, argv, build=True)
+    argv, env = task_command(state, pw, exec_state, command_str)
     exit_code, raw_output, timed_out, truncated, duration = _run_bounded_task(
         argv, env, timeout, exec_state["app_dir"], pw
     )

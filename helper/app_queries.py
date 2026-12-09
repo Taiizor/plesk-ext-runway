@@ -127,7 +127,10 @@ def cmd_app_logs(payload):
     # Newest first, so the byte budget keeps the most recent entries; reversed afterwards. Both
     # zero-downtime slots write their own journal identifier (runway-app-<id>-a/-b): merged by time.
     cmd = ["journalctl"]
-    for unit in all_app_units(domain_id):
+    # The additional processes (processes.py) write under runway-app-<id>-proc-<name>.
+    stored = read_json(app_state_path(domain_id), {})
+    stored = dict(stored, domain_id=domain_id) if isinstance(stored, dict) else {"domain_id": domain_id}
+    for unit in all_app_units(domain_id) + process_units(stored, enabled_only=False):
         cmd += ["-u", unit]
     fetch_lines = 10000 if full else lines
     text = capped_output(cmd + ["-n", str(fetch_lines), "-r", "--no-pager", "-o", "short-iso", "--no-hostname"])
@@ -267,8 +270,10 @@ def cmd_apps_list(payload):
         units.append(app_unit(int(state["domain_id"]), live))
     extra = [app_unit(int(s["domain_id"]), slot) for s in states if zd_has_slots(helper_fields(s)) or s.get("zero_downtime")
              for slot in ("",) + SLOTS]
+    # Additional processes (processes.py): read in the same call.
+    extra += [unit for s in states for unit in process_units(s, enabled_only=False)]
     shown = unit_show(list(dict.fromkeys(units + extra)),
-                      ["ActiveState", "SubState", "MemoryCurrent", "ControlGroup", "Result", "NRestarts"])
+                      ["ActiveState", "SubState", "MemoryCurrent", "ControlGroup", "Result", "NRestarts", "MainPID"])
     apps = []
     for state, unit in zip(states, units):
         info = shown.get(unit, {})
@@ -285,6 +290,15 @@ def cmd_apps_list(payload):
                         total[key] = (total[key] or 0) + value
             if total["memory_bytes"] is not None:
                 memory = total
+        processes = processes_info(state, shown)
+        if any(item["memory_bytes"] is not None for item in processes):
+            # The additional processes belong to the application's memory (each has its own limits).
+            total = dict(memory)
+            for item in processes:
+                for key in ("memory_bytes", "memory_used_bytes", "memory_cache_bytes"):
+                    if item[key] is not None:
+                        total[key] = (total[key] or 0) + item[key]
+            memory = total
         live_port = state.get("port")
         if slots and state.get("listen") == "tcp":
             view = dict(state, **fields)
@@ -326,6 +340,9 @@ def cmd_apps_list(payload):
             "memory_bytes": memory["memory_bytes"],
             "memory_used_bytes": memory["memory_used_bytes"],
             "memory_cache_bytes": memory["memory_cache_bytes"],
+            # Additional processes ([] without any); Reconcile recovers one that hit the start limit.
+            "processes": [{key: item[key] for key in ("name", "enabled", "active_state", "sub_state", "pid", "memory_bytes",
+                                                     "restarts", "start_limit_hit")} for item in processes],
         })
     return {"apps": apps, "reconcile_paused": reconcile_paused()}
 

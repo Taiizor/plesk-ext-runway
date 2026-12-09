@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk no ha canviat l\'arrel de documents: %%details%%',
     'errorTaskCmd' => 'L\'ordre ha de ser d\'una sola línia sense caràcters de control (màx. 1000 caràcters).',
     'errorTaskTimeout' => 'El temps d\'espera de l\'ordre ha d\'estar entre 5 i 300 segons.',
+    'errorScheduleCount' => 'Una aplicació pot tenir com a màxim %%max%% tasques programades.',
+    'errorScheduleName' => 'El nom ha de tenir entre 1 i %%max%% caràcters sense caràcters de control.',
+    'errorScheduleExpression' => 'Introduïu una expressió de calendari de systemd vàlida, per exemple hourly o *-*-* 03:30.',
+    'errorScheduleInterval' => 'La programació no s\'ha d\'executar més d\'un cop per minut.',
+    'errorScheduleTimeout' => 'El temps d\'espera ha de ser d\'entre %%min%% i %%max%% segons.',
+    'errorWorkersCount' => 'Una aplicació pot tenir com a màxim %%max%% processos addicionals.',
+    'errorWorkerName' => 'El nom ha de començar per una lletra minúscula i contenir només lletres minúscules, xifres i guionets (com a màxim %%max%% caràcters).',
+    'errorWorkerNameDuplicate' => 'Un altre procés ja té aquest nom.',
+    'errorWorkerCmd' => 'Introduïu l\'ordre del procés: una sola línia sense caràcters de control (màx. %%max%% caràcters).',
     'errorProxyTimeout' => 'El temps d\'espera del servidor intermediari ha de ser 0 o un enter en segons entre %%min%% i %%max%%.',
 
     // Field names used in error messages

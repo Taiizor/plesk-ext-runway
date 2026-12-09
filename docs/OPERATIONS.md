@@ -11,7 +11,7 @@ History retains completed build, fetch, restart and rollback attempts: actor, tr
 runtime/toolchain, timestamps, duration, outcome and selected release. The actor comes from the
 authenticated panel session or `cli`, not a browser-supplied field. The webhook events below
 (deployment starts, start/stop requests, health-watch restarts/pauses/recoveries, crashes, socket
-tampering, recovery imports) also produce bounded audit events.
+tampering, recovery imports, failed scheduled tasks) also produce bounded audit events.
 
 Keep 1–200 deployment records (default 20). Each retains the last 256 KiB / 2,000 lines of deploy
 log; the viewer returns at most 1,000 lines. Audit events retain at most five times that record
@@ -121,9 +121,22 @@ Set a public HTTPS endpoint, choose a **Payload format** and events, and enable 
 | `deploy_started`, `deploy_succeeded`, `deploy_failed` | A build, fetch, restart or rollback starts and ends (`detail.mode` names it; chat formats title rollbacks as "Rollback …") |
 | `health_restart`, `health_paused`, `health_recovered` | The health watch restarted the application, paused its restarts, and the first healthy check after either of them |
 | `app_start`, `app_stop` | Start/restart and stop requests |
-| `app_crashed` | The metrics timer (every minute) saw systemd restart the application after it exited (`NRestarts` grew; `detail.state` `restarted`), or give up after the start limit (`failed`); `detail.result` is systemd's `Result`, such as `exit-code`, `signal` or `oom-kill`. Stopped, disabled and suspended applications never report it |
+| `app_crashed` | The metrics timer (every minute) saw systemd restart the application after it exited (`NRestarts` grew; `detail.state` `restarted`), or give up after the start limit (`failed`); `detail.result` is systemd's `Result`, such as `exit-code`, `signal` or `oom-kill`. The units of enabled additional processes count as part of the application. Stopped, disabled and suspended applications never report it |
 | `app_tampered` | A unix-socket application was stopped because its socket path was tampered with |
 | `recovery_restored` | Recovery settings were imported |
+| `memory_high` | The metrics timer measured the application's memory use (without reclaimable file cache, the figure of the Metrics tab) at 90 % or more of its memory limit in five consecutive samples (one a minute); `detail`: `used_mb`, `limit_mb` (MiB), `percent`. Sent once; it is sent again only after a sample below 80 % |
+| `cpu_high` | The same for CPU: the measured CPU use at 95 % or more of the CPU limit in five consecutive samples, re-armed below 80 %; `detail`: `cpu_percent`, `limit_percent` (100 = one core) |
+| `schedule_failed` | A [scheduled task](../README.md#scheduled-tasks) ended with an exit code other than 0, timed out or could not be started (`exit_code` -1 for the last two); `detail`: `task` (its name), `exit_code`, `timed_out`, `duration_seconds`. Skipped runs (application disabled, suspended or stopped, deployment running) send nothing |
+| `disk_low` | Server-wide webhook only (see below): free space on the filesystem of the subscriptions is low |
+
+Resource alerts (`memory_high`, `cpu_high`) only watch applications with an effective limit: the
+`MemoryMax`/`CPUQuota` their units get from their own limits, the server defaults, service-plan
+caps or the isolation defaults (1 GiB, one core). The limit counts once per running unit, so both
+versions of a zero-downtime switch together have twice the limit. Stopped, disabled and suspended
+applications never alert, and their counters start over. The counters live in the root-only
+`/var/lib/runway/operations/<id>/alerts.json` only while a sample is above a threshold or a sent
+alert waits to be re-armed; while the domain has neither history nor a webhook and the server-wide
+webhook is off, nothing is evaluated or written.
 
 The `generic` format posts `schema` (1), `id`, `event`, `title`, `severity` (`danger`,
 `warning`, `success` or `info`), UTC `time`, `domain`, `server` (the host name) and the
@@ -147,7 +160,9 @@ the event goes to a root-only outbox (`/var/lib/runway/operations/outbox/`) and 
 network errors, timeouts and HTTP 408, 425, 429, 500, 502, 503 and 504; a `Retry-After` header in
 seconds extends a wait up to 120 seconds. Other answers (such as 401 or 404), redirects and
 invalid settings are not retried. Without systemd one attempt is made inline. Repeated
-`health_paused` and restarted-`app_crashed` events are sent at most once every ten minutes. Outbox
+`health_paused`, restarted-`app_crashed` and `schedule_failed` events are sent at most once every
+ten minutes (`schedule_failed` per domain, whichever task failed; the audit history keeps every
+failure). Outbox
 entries older than an hour are dropped. Errors never fail application control or deployments.
 
 Sending runs as the subscription user. All resolved addresses must be public; connections use
@@ -162,7 +177,13 @@ URL/format/secret values.
 Administrators can add one more webhook under **Settings > Operations defaults > Server-wide
 webhook**. It receives the selected events of every application on the server, next to each
 domain's own webhook, with the same formats, retries and signing (default events:
-`deploy_failed`, `health_paused`, `app_crashed`, `app_tampered`). Its options and secret are stored
+`deploy_failed`, `health_paused`, `app_crashed`, `app_tampered`). Only this webhook can select
+`disk_low`, the server event without a domain (`domain` is empty): the metrics timer sends it when
+the filesystem of `/var/www/vhosts` (of `/var/lib/runway` without it) has less than 10 % or less
+than 2 GiB available to unprivileged users (`detail`: `path`, `free_mb`, `total_mb`,
+`free_percent`), at most once every six hours while it stays low, and again at once after the space
+was above 15 % and 3 GiB; its state is `/var/lib/runway/operations/server-alerts.json`. Domain
+webhooks and the per-domain template (`opsDefaults`) reject it. Its options and secret are stored
 by the helper in `/etc/runway/operations/server.json` (root-only; the secret is write-only) and its
 last attempt in `/var/lib/runway/operations/server-notification.json`. Requests are sent as the
 unprivileged `nobody` account, never as root or as a customer, so customers cannot see the
@@ -183,8 +204,8 @@ configuration-only backup cannot recover application files.
 
 Environment variables/webhook credentials are omitted by default. Include them only with the
 explicit secrets checkbox. Recovery JSON then contains plaintext secrets; restrict access and
-use encrypted backup storage. Build/start commands are always included and may also contain
-secrets. Recovery JSON is bounded to 512 KiB; reduce or omit oversized environments.
+use encrypted backup storage. Build/start commands and the commands of additional processes
+(`workers`, part of the application settings) are always included and may also contain secrets. Recovery JSON is bounded to 512 KiB; reduce or omit oversized environments.
 
 For manual restore, stop the app and wait for deployments to finish. Import JSON; the separate
 restore-secrets checkbox defaults off. Restore application/shared content separately, review
@@ -236,8 +257,9 @@ the same names, plus an internal `validate-import` action. Recovery bundles neve
 public endpoint with a destination domain/user identity.
 
 Root-only options: `/etc/runway/operations/<id>.json`; records/notification/release metadata:
-`/var/lib/runway/operations/<id>/` (`notification.json` holds the last delivery, `throttle.json` and
-`crash.json` the notification throttle and crash baseline); queued notifications:
+`/var/lib/runway/operations/<id>/` (`notification.json` holds the last delivery, `throttle.json`,
+`crash.json` and `alerts.json` the notification throttle, crash baseline and pending resource
+alerts; `server-alerts.json` in `/var/lib/runway/operations/` the `disk_low` state); queued notifications:
 `/var/lib/runway/operations/outbox/`. User code lives in subscription release directories; copying,
 linking and removal use the subscription identity. The deployed helper stays one standalone
 executable, assembled from `helper/operations/` and the other manifest sections.
@@ -247,7 +269,9 @@ executable, assembled from `helper/operations/` and the other manifest sections.
 `tests/test_operations.py` covers disabled defaults, bounded/shared copies, symlink/descriptor
 guards, classic and slot failures, stopped deployments, rollback compatibility, history
 redaction/retention, secret opt-ins, webhook payload formats, signing, queueing, retries,
-throttling, crash detection, the server-wide webhook and error isolation without live services.
+throttling, crash detection, the server-wide webhook and error isolation without live services;
+`tests/test_schedules.py` covers scheduled tasks (expression checks, units, runs, `schedule_failed`,
+removal).
 `tests/php/operations.php` covers plan enforcement, native recovery/backup and the server-wide
 webhook settings using Plesk fixtures.
 `tests/frontend/operations.test.js` covers document-root opt-in, settings conversion, loading

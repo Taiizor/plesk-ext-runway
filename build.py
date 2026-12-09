@@ -191,6 +191,32 @@ def find_placeholders():
     return found
 
 
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
+          "October", "November", "December")
+
+
+def changelog_dates(version):
+    """(CHANGELOG.md date, src/CHANGES.md date) of a version as YYYY-MM-DD, None when not found.
+    CHANGELOG.md: '## [X.Y.Z] - YYYY-MM-DD'; src/CHANGES.md: '# X.Y.Z-R (D Month YYYY)'."""
+    dates = []
+    for path, pattern in ((os.path.join(ROOT, "CHANGELOG.md"), r"^##\s*\[v?%s\]\s*-\s*(\d{4}-\d{2}-\d{2})"),
+                          (os.path.join(SRC, "CHANGES.md"), r"^#{1,3}\s*v?%s(?:-\d+)?\s*\((\d{1,2}) (\w+) (\d{4})\)")):
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                match = re.search(pattern % re.escape(version), fh.read(), re.MULTILINE)
+        except OSError:
+            match = None
+        if match is None:
+            dates.append(None)
+        elif match.lastindex == 1:
+            dates.append(match.group(1))
+        elif match.group(2) in MONTHS:
+            dates.append("%s-%02d-%02d" % (match.group(3), MONTHS.index(match.group(2)) + 1, int(match.group(1))))
+        else:
+            dates.append("invalid month %r" % match.group(2))
+    return tuple(dates)
+
+
 def changelog_has(path, version, heading):
     """True when the Markdown file has a heading (regex, %s = escaped version) for the version."""
     if not os.path.isfile(path):
@@ -224,6 +250,11 @@ def check_tree(meta, require_generated=True):
         errors.append("src/CHANGES.md has no '# %s' entry (shown in the Plesk extension catalog)" % meta["version"])
     if not changelog_has(os.path.join(ROOT, "CHANGELOG.md"), meta["version"], r"^##\s*\[v?%s\]"):
         errors.append("CHANGELOG.md has no '## [%s]' entry" % meta["version"])
+    # Both changelogs are written by hand: the release date of the version must agree.
+    long_date, catalog_date = changelog_dates(meta["version"])
+    if long_date and catalog_date and long_date != catalog_date:
+        errors.append("the %s release dates differ: CHANGELOG.md %s, src/CHANGES.md %s (update both on release day)"
+                      % (meta["version"], long_date, catalog_date))
     # One version everywhere: the helper reports VERSION to the panel and in its User-Agent.
     try:
         with open(os.path.join(ROOT, "package.json"), encoding="utf-8") as fh:

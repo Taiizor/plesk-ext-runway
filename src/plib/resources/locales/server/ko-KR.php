@@ -87,6 +87,15 @@ return [
     'errorDocumentRootChange' => 'Plesk가 문서 루트를 변경하지 않았습니다: %%details%%',
     'errorTaskCmd' => '명령은 제어 문자 없이 한 줄이어야 합니다(최대 1000자).',
     'errorTaskTimeout' => '명령 제한 시간은 5~300초 사이여야 합니다.',
+    'errorScheduleCount' => '애플리케이션당 예약된 작업은 최대 %%max%%개입니다.',
+    'errorScheduleName' => '이름은 제어 문자 없이 1~%%max%%자여야 합니다.',
+    'errorScheduleExpression' => '올바른 systemd 달력 표현식을 입력하세요(예: hourly 또는 *-*-* 03:30).',
+    'errorScheduleInterval' => '일정은 1분에 한 번보다 자주 실행될 수 없습니다.',
+    'errorScheduleTimeout' => '시간 제한은 %%min%%~%%max%%초 사이여야 합니다.',
+    'errorWorkersCount' => '애플리케이션당 추가 프로세스는 최대 %%max%%개입니다.',
+    'errorWorkerName' => '이름은 소문자로 시작해야 하며 소문자, 숫자, 하이픈만 포함할 수 있습니다(최대 %%max%%자).',
+    'errorWorkerNameDuplicate' => '다른 프로세스가 이미 이 이름을 사용하고 있습니다.',
+    'errorWorkerCmd' => '프로세스의 명령을 입력하세요: 제어 문자가 없는 한 줄(최대 %%max%%자).',
     'errorProxyTimeout' => '프록시 제한 시간은 0 또는 %%min%%~%%max%% 사이의 정수(초)여야 합니다.',
 
     // Field names used in error messages

@@ -132,9 +132,11 @@ class Modules_Runway_Reconcile
                     $summary['reapplied'][] = $id;
                     Modules_Runway_Log::info('Re-applied the application of ' . $domain->getName() . ' after a domain change');
                 } elseif (!$suspended && $model->isEnabled() && !empty($app['enabled']) && empty($app['stopped'])
-                    && !empty($app['start_limit_hit'])) {
+                    && (!empty($app['start_limit_hit']) || self::processLimitHit($app))) {
                     // e.g. its database was not up yet after a reboot: systemd gave up after 10 starts
-                    // in 120 s. Try again (never for applications the user stopped).
+                    // in 120 s. Try again (never for applications the user stopped). An additional
+                    // process that gave up is started again the same way (recover starts what is not
+                    // running and leaves the running units alone).
                     Modules_Runway_Helper::call('app-action', ['domain_id' => $id, 'action' => 'recover']);
                     $summary['recovered'][] = $id;
                     Modules_Runway_Log::info('Restarted the application of ' . $domain->getName() . ' after it hit the start limit');
@@ -145,5 +147,21 @@ class Modules_Runway_Reconcile
             }
         }
         return $summary;
+    }
+
+    /**
+     * Whether an enabled additional process of an apps-list entry hit systemd's start limit.
+     *
+     * @param array $app
+     * @return bool
+     */
+    private static function processLimitHit(array $app)
+    {
+        foreach (isset($app['processes']) && is_array($app['processes']) ? $app['processes'] : [] as $process) {
+            if (is_array($process) && !empty($process['enabled']) && !empty($process['start_limit_hit'])) {
+                return true;
+            }
+        }
+        return false;
     }
 }

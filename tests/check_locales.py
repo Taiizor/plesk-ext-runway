@@ -47,6 +47,16 @@ RE_VALUE = re.compile(r"""^(\s*'[A-Za-z0-9_.-]+'\s*=>\s*)'(?:[^'\\]|\\.)*'(\s*,?
 # Line 3 of a translation names its language (a comment); en-US has "//" there.
 LANGUAGE_LINE = 3
 
+# Keys that stay English in every locale on purpose: product names and technical terms
+# (docs/GLOSSARY.md, "Kept in English"). Other values identical to en-US are counted, and listed
+# with --untranslated: some are correct (a word spelled the same way), others were never translated.
+KEEP_ENGLISH = {
+    "server:buttonAdminTitle", "server:buttonDomainTitle", "app:Overview.title", "app:Domain.title",
+    "app:Overview.serverSystemd", "app:Overview.serverSelinux", "app:Domain.status.pid",
+    "app:Operations.formats.slack", "app:Operations.formats.discord", "app:Operations.formats.telegram",
+    "app:Operations.formats.teams", "app:Operations.formats.google_chat", "app:Operations.formats.ntfy",
+}
+
 
 def parse_file(path, nested):
     """Returns {dotted key: value} of a locale file that returns an array (one entry per line)."""
@@ -175,7 +185,22 @@ def compare(kind, name, keys, reference, required, errors):
             errors.append("%s/%s: placeholder mismatch in %s" % (kind, name, key))
 
 
+def untranslated(data):
+    """(locale, kind:key, value) of values identical to en-US outside KEEP_ENGLISH."""
+    reference = data.get(REFERENCE, {"server": {}, "app": {}})
+    found = []
+    for name, parts in sorted(data.items()):
+        if name == REFERENCE:
+            continue
+        for kind in ("server", "app"):
+            for key, value in parts[kind].items():
+                if value and value == reference[kind].get(key) and "%s:%s" % (kind, key) not in KEEP_ENGLISH:
+                    found.append((name, "%s:%s" % (kind, key), value))
+    return found
+
+
 def main():
+    list_untranslated = "--untranslated" in sys.argv[1:]
     php_required, php_mentioned = php_keys()
     app_required = frontend_keys()
     errors, warnings = [], []
@@ -211,12 +236,19 @@ def main():
                                            os.path.join(LOCALES, part, REFERENCE), code))
     for key in sorted(set(reference["server"]) - php_mentioned):
         warnings.append("server/%s: unused key %s" % (REFERENCE, key))
+    same = untranslated(data)
+    if list_untranslated:
+        for name, key, value in same:
+            print("identical to en-US: %s %s %r" % (name, key, value))
     for line in warnings:
         print("warning: " + line)
     for line in errors:
         print("error: " + line)
     print("%d server keys used by PHP, %d app keys used by the frontend, %d locales, %d warnings, %d errors"
           % (len(php_required), len(app_required), len(data), len(warnings), len(errors)))
+    if same and not list_untranslated:
+        print("%d translated values are identical to en-US outside docs/GLOSSARY.md's English terms "
+              "(review them with --untranslated)" % len(same))
     return 1 if errors else 0
 
 
