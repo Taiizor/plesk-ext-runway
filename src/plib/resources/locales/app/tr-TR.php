@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'Bu bağımlılıklar kurulu sistem paketlerinin daha yeni sürümlerini gerektiriyor. Runway bunları kendiliğinden güncellemez: yalnızca bu güncellemelere izin verin ya da sistemi ayrıca güncelleyip tekrar deneyin.',
         'approveUpgrades' => 'Bu paketleri güncelle ve tekrar dene',
         'confirmApproveUpgrades' => 'Yalnızca listelenen paketler, yapılandırılmış depoların sunduğu sürümlere güncellenir; hiçbir paket kaldırılmaz veya sürümü düşürülmez. Bunları kullanan programlar güncellemeyi yeniden başladıklarında alır.',
-        'cardNone' => 'yok',
+        'cardNone' => 'Yok',
         'cardInstalled' => '%%count%% kurulu',
         'noAppsUsing' => 'Kullanan uygulama yok',
         'activeAppOne' => '1 etkin uygulama',

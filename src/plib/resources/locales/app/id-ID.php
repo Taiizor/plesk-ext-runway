@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'Dependensi ini memerlukan versi yang lebih baru dari paket sistem yang terinstal. Runway tidak pernah memperbaruinya sendiri: izinkan tepat pembaruan ini, atau perbarui sistem secara terpisah lalu coba lagi.',
         'approveUpgrades' => 'Perbarui paket ini dan coba lagi',
         'confirmApproveUpgrades' => 'Hanya paket yang tercantum yang diperbarui, ke versi yang disediakan repositori yang dikonfigurasi; tidak ada yang dihapus atau diturunkan versinya. Program yang menggunakannya menerapkan pembaruan saat dimulai ulang.',
-        'cardNone' => 'tidak ada',
+        'cardNone' => 'Tidak ada',
         'cardInstalled' => '%%count%% terpasang',
         'noAppsUsing' => 'Tidak ada aplikasi yang menggunakan',
         'activeAppOne' => '1 aplikasi aktif',

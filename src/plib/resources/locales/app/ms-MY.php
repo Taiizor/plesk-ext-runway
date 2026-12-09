@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'Kebergantungan ini memerlukan versi lebih baharu bagi pakej sistem yang dipasang. Runway tidak pernah mengemas kininya sendiri: benarkan kemas kini ini sahaja, atau kemas kini sistem secara berasingan dan cuba lagi.',
         'approveUpgrades' => 'Kemas kini pakej ini dan cuba lagi',
         'confirmApproveUpgrades' => 'Hanya pakej yang disenaraikan dikemas kini, kepada versi yang ditawarkan oleh repositori yang dikonfigurasi; tiada apa-apa dibuang atau diturunkan versi. Program yang menggunakannya menerima kemas kini apabila dimulakan semula.',
-        'cardNone' => 'tiada',
+        'cardNone' => 'Tiada',
         'cardInstalled' => '%%count%% dipasang',
         'noAppsUsing' => 'Tiada aplikasi yang menggunakan',
         'activeAppOne' => '1 aplikasi aktif',

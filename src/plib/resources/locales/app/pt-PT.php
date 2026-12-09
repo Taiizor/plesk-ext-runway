@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'Estas dependências exigem versões mais recentes de pacotes de sistema instalados. O Runway nunca os atualiza por iniciativa própria: permita exatamente estas atualizações ou atualize o sistema separadamente e tente novamente.',
         'approveUpgrades' => 'Atualizar estes pacotes e tentar novamente',
         'confirmApproveUpgrades' => 'Apenas os pacotes listados são atualizados, para as versões disponibilizadas pelos repositórios configurados; nada é removido nem revertido para versões anteriores. Os programas que os utilizam aplicam a atualização quando reiniciam.',
-        'cardNone' => 'nenhum',
+        'cardNone' => 'Nenhum',
         'cardInstalled' => '%%count%% instalado(s)',
         'noAppsUsing' => 'Nenhuma aplicação em utilização',
         'activeAppOne' => '1 aplicação ativa',

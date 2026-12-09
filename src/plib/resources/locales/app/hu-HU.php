@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'Ezekhez a függőségekhez a telepített rendszercsomagok újabb verziói szükségesek. A Runway soha nem frissíti őket magától: engedélyezze pontosan ezeket a frissítéseket, vagy frissítse a rendszert külön, majd próbálja újra.',
         'approveUpgrades' => 'A csomagok frissítése és újrapróbálás',
         'confirmApproveUpgrades' => 'Csak a felsorolt csomagok frissülnek, a beállított tárolók által kínált verziókra; semmi sem törlődik vagy kerül régebbi verzióra. Az ezeket használó programok újraindításkor veszik át a frissítést.',
-        'cardNone' => 'nincs',
+        'cardNone' => 'Nincs',
         'cardInstalled' => '%%count%% telepítve',
         'noAppsUsing' => 'Egyetlen alkalmazás sem használja',
         'activeAppOne' => '1 aktív alkalmazás',

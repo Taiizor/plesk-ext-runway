@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'Disse avhengighetene krever nyere versjoner av installerte systempakker. Runway oppdaterer dem aldri på egen hånd: tillat nøyaktig disse oppdateringene, eller oppdater systemet separat og prøv igjen.',
         'approveUpgrades' => 'Oppdater disse pakkene og prøv igjen',
         'confirmApproveUpgrades' => 'Bare pakkene i listen oppdateres, til versjonene som de konfigurerte pakkebrønnene tilbyr; ingenting fjernes eller nedgraderes. Programmer som bruker dem, tar i bruk oppdateringen når de startes på nytt.',
-        'cardNone' => 'ingen',
+        'cardNone' => 'Ingen',
         'cardInstalled' => '%%count%% installert',
         'noAppsUsing' => 'Ingen apper bruker',
         'activeAppOne' => '1 aktiv app',

@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'Kailangan ng mga dependency na ito ng mas bagong bersyon ng mga naka-install na system package. Hindi kailanman ina-update ng Runway ang mga ito nang kusa: payagan ang eksaktong mga update na ito, o i-update ang system nang hiwalay at subukang muli.',
         'approveUpgrades' => 'I-update ang mga package na ito at subukang muli',
         'confirmApproveUpgrades' => 'Ang mga nakalistang package lamang ang ia-update, sa mga bersyong inaalok ng mga naka-configure na repository; walang aalisin o ibababa ang bersyon. Matatanggap ng mga programang gumagamit nito ang update kapag nag-restart ang mga ito.',
-        'cardNone' => 'wala',
+        'cardNone' => 'Wala',
         'cardInstalled' => '%%count%% ang naka-install',
         'noAppsUsing' => 'Walang app na gumagamit',
         'activeAppOne' => '1 aktibong app',

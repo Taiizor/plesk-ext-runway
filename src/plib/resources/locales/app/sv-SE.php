@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'De här beroendena kräver nyare versioner av installerade systempaket. Runway uppdaterar dem aldrig på egen hand: tillåt exakt de här uppdateringarna, eller uppdatera systemet separat och försök igen.',
         'approveUpgrades' => 'Uppdatera de här paketen och försök igen',
         'confirmApproveUpgrades' => 'Endast de listade paketen uppdateras, till de versioner som de konfigurerade paketförråden erbjuder; inget tas bort eller nedgraderas. Program som använder dem tar uppdateringen i bruk när de startas om.',
-        'cardNone' => 'inga',
+        'cardNone' => 'Inga',
         'cardInstalled' => '%%count%% installerade',
         'noAppsUsing' => 'Inga appar använder',
         'activeAppOne' => '1 aktiv app',

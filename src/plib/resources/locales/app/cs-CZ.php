@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'Tyto závislosti vyžadují novější verze nainstalovaných systémových balíčků. Runway je nikdy neaktualizuje sám: povolte přesně tyto aktualizace, nebo systém aktualizujte samostatně a zkuste to znovu.',
         'approveUpgrades' => 'Aktualizovat tyto balíčky a zkusit znovu',
         'confirmApproveUpgrades' => 'Aktualizují se pouze uvedené balíčky, a to na verze z nakonfigurovaných repozitářů; nic se neodebírá ani nevrací na starší verzi. Programy, které je používají, převezmou aktualizaci při příštím restartu.',
-        'cardNone' => 'žádné',
+        'cardNone' => 'Žádné',
         'cardInstalled' => 'Nainstalováno: %%count%%',
         'noAppsUsing' => 'Žádné aplikace nepoužívají',
         'activeAppOne' => '1 aktivní aplikace',

@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'Nämä riippuvuudet tarvitsevat asennettujen järjestelmäpakettien uudempia versioita. Runway ei koskaan päivitä niitä itsestään: salli juuri nämä päivitykset tai päivitä järjestelmä erikseen ja yritä uudelleen.',
         'approveUpgrades' => 'Päivitä nämä paketit ja yritä uudelleen',
         'confirmApproveUpgrades' => 'Vain luetellut paketit päivitetään määritettyjen pakettivarastojen tarjoamiin versioihin; mitään ei poisteta eikä palauteta vanhempaan versioon. Niitä käyttävät ohjelmat ottavat päivityksen käyttöön uudelleenkäynnistyessään.',
-        'cardNone' => 'ei mitään',
+        'cardNone' => 'Ei mitään',
         'cardInstalled' => '%%count%% asennettu',
         'noAppsUsing' => 'Ei sovellusten käytössä',
         'activeAppOne' => '1 aktiivinen sovellus',

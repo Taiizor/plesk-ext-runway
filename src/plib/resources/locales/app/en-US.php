@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'These dependencies need newer versions of installed system packages. Runway never updates them on its own: allow exactly these updates, or update the system separately and retry.',
         'approveUpgrades' => 'Update these packages and retry',
         'confirmApproveUpgrades' => 'Only the listed packages are updated, to the versions offered by the configured repositories; nothing is removed or downgraded. Programs that use them pick up the update when they restart.',
-        'cardNone' => 'none',
+        'cardNone' => 'None',
         'cardInstalled' => '%%count%% installed',
         'noAppsUsing' => 'No apps using',
         'activeAppOne' => '1 active app',

@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'Aquestes dependències necessiten versions més recents de paquets del sistema instal·lats. Runway no els actualitza mai pel seu compte: permeteu exactament aquestes actualitzacions o actualitzeu el sistema per separat i torneu-ho a provar.',
         'approveUpgrades' => 'Actualitza aquests paquets i torna-ho a provar',
         'confirmApproveUpgrades' => 'Només s\'actualitzen els paquets indicats, a les versions que ofereixen els repositoris configurats; no s\'elimina ni es reverteix res. Els programes que els fan servir apliquen l\'actualització quan es reinicien.',
-        'cardNone' => 'cap',
+        'cardNone' => 'Cap',
         'cardInstalled' => '%%count%% instal·lats',
         'noAppsUsing' => 'Cap aplicació en ús',
         'activeAppOne' => '1 aplicació activa',

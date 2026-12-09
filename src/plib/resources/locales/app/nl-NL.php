@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'Deze afhankelijkheden hebben nieuwere versies van geïnstalleerde systeempakketten nodig. Runway werkt ze nooit zelf bij: sta precies deze updates toe, of werk het systeem apart bij en probeer het opnieuw.',
         'approveUpgrades' => 'Deze pakketten bijwerken en opnieuw proberen',
         'confirmApproveUpgrades' => 'Alleen de vermelde pakketten worden bijgewerkt, naar de versies die de geconfigureerde repository\'s aanbieden; er wordt niets verwijderd of gedowngraded. Programma\'s die ze gebruiken, nemen de update over wanneer ze opnieuw starten.',
-        'cardNone' => 'geen',
+        'cardNone' => 'Geen',
         'cardInstalled' => '%%count%% geïnstalleerd',
         'noAppsUsing' => 'Niet in gebruik door apps',
         'activeAppOne' => '1 actieve app',

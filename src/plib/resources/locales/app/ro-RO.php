@@ -327,7 +327,7 @@ return [
         'upgradeRequired' => 'Aceste dependențe necesită versiuni mai noi ale unor pachete de sistem instalate. Runway nu le actualizează niciodată din proprie inițiativă: permiteți exact aceste actualizări sau actualizați sistemul separat și reîncercați.',
         'approveUpgrades' => 'Actualizează aceste pachete și reîncearcă',
         'confirmApproveUpgrades' => 'Sunt actualizate doar pachetele listate, la versiunile oferite de depozitele configurate; nimic nu este eliminat sau retrogradat. Programele care le folosesc preiau actualizarea la următoarea repornire.',
-        'cardNone' => 'niciunul',
+        'cardNone' => 'Niciunul',
         'cardInstalled' => '%%count%% instalate',
         'noAppsUsing' => 'Nicio aplicație nu utilizează',
         'activeAppOne' => '1 aplicație activă',
