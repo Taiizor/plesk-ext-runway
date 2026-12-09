@@ -8,7 +8,7 @@
  * Usage:
  *   bun run screenshots
  *   or:
- *   CONTAINER=grt-plesk PANEL_PORT=18880 bun run screenshots
+ *   CONTAINER=runway-plesk PANEL_PORT=18880 bun run screenshots
  */
 
 import { execFileSync } from 'node:child_process';
@@ -17,7 +17,7 @@ import { resolve } from 'node:path';
 import puppeteer, { type Page, type Browser } from 'puppeteer-core';
 
 const ROOT = resolve(import.meta.dir, '..');
-const CONTAINER = process.env.CONTAINER || 'grt-plesk';
+const CONTAINER = process.env.CONTAINER || 'runway-plesk';
 const PANEL_PORT = process.env.PANEL_PORT || '18880';
 const BASE_URL = `http://localhost:${PANEL_PORT}`;
 

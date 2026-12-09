@@ -147,7 +147,8 @@ README shows `docs/screenshots/admin-overview.png`, `admin-toolchains.png` and
 `admin-domain.png`, and `docs/screenshots/` holds more views (dark theme, customer, drawers).
 `build.py` prints a note when `src/_meta/screenshots/` is empty. To refresh them automatically:
 
-   Run `bun run screenshots` (or `CONTAINER=grt-plesk bun run screenshots`). It uses headless
+   Run `bun run screenshots` (or `CONTAINER=<name> bun run screenshots` for a container other than
+   `runway-plesk`). It uses headless
    Chrome through `puppeteer-core` to capture all views in light and dark themes with dynamic
    viewport height scaling (1440x<dynamic> up to 3000px without inner scroll clipping for documentation,
    1024x768 for the catalog) with trial-license and cookie banners hidden. It covers all tabs,
