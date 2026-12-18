@@ -1,4 +1,4 @@
-# 1.6.0-1 (9 December 2026)
+# 1.6.0-1 (18 December 2026)
 
 * [+] New webhook events: deployment started, application healthy again after a health-watch restart or pause, application crashed (systemd restarted it or gave up, with its result such as oom-kill), socket tampering and recovery settings restored.
 * [+] Microsoft Teams (Workflows), Google Chat and ntfy webhook formats; the generic JSON payload adds schema, title, severity and server, and every request carries an X-Runway-Delivery id.

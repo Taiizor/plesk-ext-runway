@@ -10,7 +10,7 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
 
 ## [Unreleased]
 
-## [1.6.0] - 2026-12-09
+## [1.6.0] - 2026-12-18
 
 ### Added
 
