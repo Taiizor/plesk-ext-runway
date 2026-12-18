@@ -280,6 +280,9 @@ jobs:
           bun install --frozen-lockfile
           docker exec "$CONTAINER" plesk bin subdomain --create fresh -domain gotest.local -www-root /fresh.gotest.local >/dev/null 2>&1 \
             || echo "::notice::fresh.gotest.local could not be created: the wizard part is skipped"
+          # tests/customer-smoke.sh puts the subscription's Runway permission back to its value before
+          # the run, which is off after prepare: the customer's views need it.
+          docker exec "$CONTAINER" plesk bin subscription_settings --update gotest.local -ext_permission_runway_manage_runway_apps true >/dev/null
           SITE_ID=$(docker exec "$CONTAINER" plesk db -Ne "select id from domains where name='gotest.local'" | tr -d '\r\n')
           SITE_ID="$SITE_ID" bun run test:a11y
 

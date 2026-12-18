@@ -443,8 +443,10 @@ export const SURVEY_GUARD = `(() => { const ids = ${JSON.stringify(PANEL_SURVEYS
 
 /**
  * A fresh trial container shows Plesk's own license agreement over every page: a modal that holds
- * the keyboard focus. Nothing is accepted or declined: in this tab only, the dialog and what it lays
- * over the page are hidden and the focus is released. Nothing happens without that dialog. Plesk's
+ * the keyboard focus. Nothing is accepted or declined: in this tab only, the dialog and Plesk's
+ * screen disabler under it leave the document (hidden, they still kept Tab from moving: seen with
+ * the Chrome of Linux in CI), whatever else it lays over the page is hidden, and the focus is
+ * released. The next page load brings the dialog back. Nothing happens without that dialog. Plesk's
  * feedback survey is set aside as well (setAsideSurvey()).
  */
 export const setAsidePanelDialog = async (page: Page): Promise<boolean> => {
@@ -454,7 +456,11 @@ export const setAsidePanelDialog = async (page: Page): Promise<boolean> => {
         if (!box || !/EULA/.test(box.innerText || '')) {
             return false;
         }
-        box.style.display = 'none';
+        if (document.activeElement && box.contains(document.activeElement)) {
+            (document.activeElement as HTMLElement).blur();
+        }
+        box.remove();
+        document.getElementById('screenDisabler')?.remove();
         const runway = document.getElementById('runway');
         for (let round = 0; round < 6; round++) {
             const top = document.elementFromPoint(Math.round(window.innerWidth / 2), Math.round(window.innerHeight / 2)) as HTMLElement | null;
@@ -463,9 +469,8 @@ export const setAsidePanelDialog = async (page: Page): Promise<boolean> => {
             }
             top.style.display = 'none';
         }
-        if (document.activeElement && box.contains(document.activeElement)) {
-            (document.activeElement as HTMLElement).blur();
-        }
+        document.documentElement.classList.remove('modal-open');
+        document.body.classList.remove('modal-open');
         document.body.style.overflow = '';
         return true;
     });
