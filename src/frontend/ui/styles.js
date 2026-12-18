@@ -31,6 +31,11 @@ export const css = `
     white-space: nowrap;
 }
 .rw-page {
+    /* The containing block of the page's absolutely positioned parts (the visually hidden texts):
+       the panel scrolls the page in a content area that is not positioned, and without one here
+       they escape its clipping and make the whole document taller (a second scrollbar and an empty
+       area below the footer). */
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--rw-space-4);

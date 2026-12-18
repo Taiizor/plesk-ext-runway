@@ -264,3 +264,11 @@ test('the stylesheet mirrors: logical properties only, distances from the scale,
     const classes = Array.from(css.matchAll(/\.([a-zA-Z][\w-]*)/g), match => match[1]).filter(name => !/^\d/.test(name));
     expect(classes.filter(name => !name.startsWith('rw-'))).toEqual([]);
 });
+
+test('the page is the containing block of its visually hidden texts: they cannot make the panel\'s document scroll', () => {
+    // Plesk scrolls the page inside .pul-layout__content, which is not positioned: an absolutely
+    // positioned text without a positioned ancestor inside it escapes the clipping and makes the
+    // whole document taller (seen with the summaries of the charts in the console's Overview tab).
+    expect(ruleOf('.rw-visually-hidden')).toMatch(/position:\s*absolute;/);
+    expect(ruleOf('.rw-page')).toMatch(/(^|\s)position:\s*relative;/);
+});
