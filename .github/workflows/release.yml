@@ -140,12 +140,17 @@ jobs:
           if not match or not match.group(1).strip():
               raise SystemExit("CHANGELOG.md has no section '## [%s] - YYYY-MM-DD' with content: "
                                "write it before tagging (docs/RELEASING.md)" % base)
+          # A relative link of the changelog (docs/DESIGN.md) would resolve against the release
+          # page's own address: point it at the file in the released commit.
+          section = re.sub(r"\]\((?!https?://|mailto:|#)(?:\./)?([^)\s]+)\)",
+                           lambda link: "](%s/blob/%s/%s)" % (repo, os.environ["GITHUB_SHA"], link.group(1)),
+                           match.group(1).strip())
           with open("dist/SHA256SUMS", encoding="utf-8") as fh:
               checksums = fh.read().strip()
           with open("generated-notes.md", encoding="utf-8") as fh:
               generated = fh.read().strip()
           parts = [
-              match.group(1).strip(),
+              section,
               "### Install\n\n"
               "As root on the Plesk server, install Runway or update it to the latest release in "
               "one step:\n\n"

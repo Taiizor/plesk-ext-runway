@@ -70,7 +70,9 @@ or a description:
 - **Title**: `Runway X.Y.Z` (or `Runway X.Y.Z-R` for a repackaged release).
 - **Notes**, in this order:
   1. the `## [X.Y.Z] - YYYY-MM-DD` section of `CHANGELOG.md` (the workflow fails when the section
-     is missing or empty, so write it before tagging);
+     is missing or empty, so write it before tagging); its relative links (`docs/DESIGN.md`) are
+     made absolute and point at the files of the released commit, since the release page would
+     resolve them against its own address;
   2. *Install*: the one-line `plesk bin extension --upgrade-url .../releases/latest/download/runway.zip`
      command, the `plesk bin extension --upgrade` command for the downloaded zip, the panel upload
      hint, the built-in updater and the requirements link;
