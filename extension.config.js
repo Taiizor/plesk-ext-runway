@@ -27,12 +27,21 @@ module.exports = {
         ...config,
         // No source maps in the package: they would double its size.
         devtool: isDev ? 'cheap-module-source-map' : false,
+        // The size budget of the bundle. The panel loads one main.js (splitting it per route is
+        // open item R14 of docs/UI-REDESIGN.md); webpack's default of 244 KiB warned on every build
+        // since the redesign (about 910 KiB, 230 KB gzipped). This one warns when it passes 1 MiB.
+        performance: {
+            ...config.performance,
+            hints: 'warning',
+            maxAssetSize: 1024 * 1024,
+            maxEntrypointSize: 1024 * 1024,
+        },
         resolve: {
             ...config.resolve,
             alias: {
                 ...(config.resolve && config.resolve.alias),
                 // The SDK's api helper only needs qs.stringify; the full package (with
-                // object-inspect and side-channel) would put main.js over webpack's size limit.
+                // object-inspect and side-channel) would only add weight to main.js.
                 qs: path.resolve(__dirname, 'src/frontend/lib/qs.js'),
             },
         },
