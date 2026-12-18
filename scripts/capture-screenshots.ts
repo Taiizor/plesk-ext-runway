@@ -1,44 +1,37 @@
 // Copyright 2026 Taiizor. Licensed under the MIT License.
 
 /**
- * Automates capturing clean, comprehensive, production-ready screenshots of Runway in Plesk.
- * Captures both documentation screenshots (docs/screenshots/) and
- * extension catalog screenshots (src/_meta/screenshots/).
+ * Captures the screenshots of Runway in the local Plesk test container (docs/UI-REDESIGN.md section
+ * 12.4): the documentation set (docs/screenshots/) and the catalogue set (src/_meta/screenshots/).
+ * It selects pages, tabs, buttons and runtimes by their data-rw-* attributes (never by English text)
+ * and talks to the test panel only: requests to other hosts are aborted, writes to the API are refused
+ * and Plesk's own feedback survey is set aside unanswered (scripts/ui-browser.ts). Run it on the demo
+ * data (bash scripts/seed-demo.sh): gotest.local with its history, worker.gotest.local (failed) and
+ * fresh.gotest.local (no application: the wizard). Values typed for a shot (a variable, a start
+ * command) are never saved: the API refuses every write, and the page is left without saving.
  *
  * Usage:
  *   bun run screenshots
  *   or:
  *   CONTAINER=runway-plesk PANEL_PORT=18880 bun run screenshots
+ *   SCREENSHOTS_ROOT=.cache/shots bun run screenshots    (the same files below another folder: a trial run)
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
-import puppeteer, { type Page, type Browser } from 'puppeteer-core';
+import { mkdirSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
+import type { Browser, Page } from 'puppeteer-core';
+import { APP_URL, CONTAINER, hideNoise, launch, loginUrl, PanelTab, selectTab, setAsidePanelDialog, setTheme, sleep } from './ui-browser';
 
 const ROOT = resolve(import.meta.dir, '..');
-const CONTAINER = process.env.CONTAINER || 'runway-plesk';
+const OUT_ROOT = process.env.SCREENSHOTS_ROOT ? resolve(ROOT, process.env.SCREENSHOTS_ROOT) : ROOT;
 // The customer views need the subscription's Runway permission ("scripts/plesk-dev.sh prepare"
-// does not grant it); it is granted for the capture and restored afterwards, like customer-smoke.sh.
+// does not grant it, the demo data does); it is granted for the capture and restored afterwards, like customer-smoke.sh.
 const DOMAIN = process.env.DOMAIN || 'gotest.local';
 const PERMISSION = 'ext_permission_runway_manage_runway_apps';
-const PANEL_PORT = process.env.PANEL_PORT || '18880';
-const BASE_URL = `http://localhost:${PANEL_PORT}`;
-
-const CHROME_PATHS = [
-    process.env.PUPPETEER_EXECUTABLE_PATH,
-    'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-].filter(Boolean) as string[];
-
-const executablePath = CHROME_PATHS.find(p => existsSync(p));
-if (!executablePath) {
-    console.error('Chrome executable not found. Set PUPPETEER_EXECUTABLE_PATH.');
-    process.exit(1);
-}
+const SITE_ID = process.env.SITE_ID || '1';
+const DOCS = 'docs/screenshots/';
+const CATALOGUE = 'src/_meta/screenshots/';
 
 const plesk = (...args: string[]): string => execFileSync('docker', ['exec', CONTAINER, 'plesk', 'bin', ...args], { encoding: 'utf-8' });
 
@@ -54,77 +47,41 @@ const customerPermission = (): string | null => {
 };
 
 let restorePermission: string | null = null;
+/** The screenshots written in this run, and the ones that could not be taken. */
+let written = 0;
+const missed: string[] = [];
 
 const setCustomerPermission = (value: string) => {
     plesk('subscription_settings', '--update', DOMAIN, `-${PERMISSION}`, value);
 };
 
-const getLoginUrl = (user = 'admin'): string => {
-    try {
-        const args = ['exec', CONTAINER, 'plesk', 'bin', 'admin', '--get-login-link', '-relative-url'];
-        if (user !== 'admin') {
-            args.push('-user', user);
-        }
-        const rel = execFileSync('docker', args, { encoding: 'utf-8' }).trim();
-        return `${BASE_URL}${rel}`;
-    } catch (err) {
-        throw new Error(`Failed to get login link for ${user} from container ${CONTAINER}: ${err}`);
-    }
-};
-
-const hideTrialAndNoise = async (page: Page) => {
-    await page.evaluate(() => {
-        const styleId = 'runway-shot-cleaner';
-        let style = document.getElementById(styleId);
-        if (!style) {
-            style = document.createElement('style');
-            style.id = styleId;
-            document.head.appendChild(style);
-        }
-        style.textContent = `
-            .pul-layout__header-addon,
-            .license-status,
-            [data-type="license-status"],
-            .license-status-alert,
-            [class*="trial-banner"],
-            .cookie-policy-info,
-            [class*="cookie-policy"],
-            .cookie-banner {
-                display: none !important;
-            }
-        `;
-    });
+/** The panel's banners hidden and its own dialogs (the license agreement, the feedback survey) set aside. */
+const clean = async (page: Page) => {
+    await hideNoise(page);
+    await setAsidePanelDialog(page);
 };
 
 const setDarkMode = async (page: Page, enable: boolean) => {
-    await page.evaluate((enableDark) => {
-        const switcher = document.querySelector('.theme-switcher') as HTMLElement | null;
-        if (!switcher) return;
-        const isDark = switcher.getAttribute('data-type') === 'dark-mode-on' || document.documentElement.classList.contains('dark');
-        if ((enableDark && !isDark) || (!enableDark && isDark)) {
-            switcher.click();
-        }
-    }, enable);
-    await new Promise(r => setTimeout(r, 600));
-    await hideTrialAndNoise(page);
+    await setTheme(page, enable);
+    await clean(page);
 };
 
-const capture = async (
-    page: Page,
-    destRelPath: string,
-    width = 1440,
-    explicitHeight?: number,
-) => {
-    const dest = resolve(ROOT, destRelPath);
+/**
+ * One screenshot of the viewport: `width` wide and `height` high, or (without a height) as high as
+ * the page's content plus room, at least 900 px. `scrollTo`: "top", or the selector of an element
+ * that the shot starts with (a part below the first viewport).
+ */
+const capture = async (page: Page, destRelPath: string, width = 1440, explicitHeight?: number, scrollTo?: string) => {
+    const dest = resolve(OUT_ROOT, destRelPath);
     mkdirSync(resolve(dest, '..'), { recursive: true });
 
-    await hideTrialAndNoise(page);
+    await clean(page);
 
     let height = explicitHeight;
     if (!height) {
-        // Reset viewport to small height first so content shrinks and scrollHeight is strictly measured
+        // A small viewport first, so that the content shrinks and its height is measured.
         await page.setViewport({ width, height: 600, deviceScaleFactor: 1 });
-        await new Promise(r => setTimeout(r, 200));
+        await sleep(200);
 
         const scrollH = await page.evaluate(() => {
             const content = document.querySelector('.pul-layout__content') as HTMLElement | null;
@@ -134,224 +91,239 @@ const capture = async (
     }
 
     await page.setViewport({ width, height, deviceScaleFactor: 1 });
-    await hideTrialAndNoise(page);
-    await new Promise(r => setTimeout(r, 500));
+    if (scrollTo) {
+        await page.evaluate(target => {
+            const element = target === 'top' ? null : document.querySelector(target);
+            if (element) {
+                element.scrollIntoView({ block: 'start' });
+            } else {
+                window.scrollTo(0, 0);
+            }
+        }, scrollTo);
+    }
+    await clean(page);
+    await sleep(500);
 
     await page.screenshot({ path: dest, fullPage: false });
-    console.log(`Saved ${destRelPath} (${width}x${height})`);
+    written++;
+    // The path that was written: below SCREENSHOTS_ROOT for a trial run.
+    console.log(`Saved ${relative(ROOT, dest).replace(/\\/g, '/')} (${width}x${height})`);
 };
 
-const clickTabByText = async (page: Page, text: string): Promise<boolean> => {
-    const found = await page.evaluate((targetText) => {
-        const links = Array.from(document.querySelectorAll('a.pul-tabs__link, [data-runtime-card]')) as HTMLElement[];
-        const match = links.find(a => a.innerText && a.innerText.toLowerCase().includes(targetText.toLowerCase()));
-        if (match) {
-            match.click();
-            return true;
-        }
+/** A shot that needs an element first: when it does not come, the shot is named as missed. */
+const captureWhen = async (page: Page, selector: string, destRelPath: string, width = 1440, height?: number, scrollTo?: string) => {
+    const found = await page.waitForSelector(selector, { visible: true, timeout: 20000 }).then(() => true, () => false);
+    if (!found) {
+        console.log(`  (nothing matches ${selector}: ${destRelPath} not taken)`);
+        missed.push(destRelPath);
         return false;
-    }, text);
+    }
+    await sleep(700);
+    await capture(page, destRelPath, width, height, scrollTo);
+    return true;
+};
+
+/** Opens a tab by its data-rw-tab id (also from the menu or the "more" item of a narrow page). */
+const openTab = async (page: Page, id: string): Promise<boolean> => {
+    const found = await selectTab(page, id);
     if (found) {
-        await new Promise(r => setTimeout(r, 900));
-        await hideTrialAndNoise(page);
+        await sleep(900);
+        await clean(page);
+    } else {
+        console.log(`  (no tab ${id} on this page)`);
     }
     return found;
 };
 
-async function main() {
-    console.log(`Using Chrome: ${executablePath}`);
-    console.log(`Connecting to Plesk on ${BASE_URL} (Container: ${CONTAINER})...`);
+/** Clicks the element of a selector (inside Runway's page unless it starts elsewhere); false when there is none. */
+const click = async (page: Page, selector: string): Promise<boolean> => {
+    const element = await page.waitForSelector(selector, { visible: true, timeout: 15000 }).catch(() => null);
+    if (!element) {
+        console.log(`  (nothing matches ${selector})`);
+        return false;
+    }
+    await element.click();
+    await sleep(900);
+    await clean(page);
+    return true;
+};
 
-    const browser: Browser = await puppeteer.launch({
-        executablePath,
-        headless: true,
-        args: [
-            '--no-sandbox',
-            '--disable-setuid-sandbox',
-            '--disable-dev-shm-usage',
-            '--hide-scrollbars',
-        ],
-    });
+/** Types at the end of a field (a value for a shot: nothing is saved). */
+const typeInto = async (page: Page, selector: string, text: string): Promise<boolean> => {
+    if (!(await click(page, selector))) {
+        return false;
+    }
+    await page.keyboard.press('End');
+    await page.keyboard.type(text);
+    await sleep(600);
+    return true;
+};
+
+/** The site id of a domain of the demo data by its name, from the API (a read), or null. */
+const siteIdOf = (page: Page, name: string): Promise<number | null> => page.evaluate(async domain => {
+    const response = await fetch('/modules/runway/index.php/api/overview', { credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+    const body = await response.json();
+    const row = ((body && body.data && body.data.apps) || []).find((app: { domain: string }) => app.domain === domain);
+    return row ? row.domainId : null;
+}, name);
+
+/** The wizard from the step that shows to `step` ("code", "runtime", "run", "review"), with the defaults of every step. */
+const wizardTo = async (page: Page, step: string): Promise<boolean> => {
+    for (let round = 0; round < 6; round++) {
+        const at = await page.$eval('#runway [data-rw-wizard]', node => node.getAttribute('data-rw-wizard-current')).catch(() => null);
+        if (at === step) {
+            await sleep(600);
+            return true;
+        }
+        if (!(await click(page, '#runway [data-rw-action="wizard-continue"]'))) {
+            return false;
+        }
+        await sleep(800);
+    }
+    return false;
+};
+
+async function main() {
+    console.log(`Connecting to Plesk on ${APP_URL} (container: ${CONTAINER})...`);
+    const browser: Browser = await launch();
 
     try {
-        const page = await browser.newPage();
+        const admin = await PanelTab.open(browser);
+        const page = admin.page;
+        // A page left with a typed value asks before it goes (the browser's own question): leave.
+        page.on('dialog', dialog => dialog.accept().catch(() => null));
 
-        // 1. Log in as administrator
         console.log('\n--- Administrator Session ---');
-        console.log('Logging in as Administrator...');
-        const adminLoginUrl = getLoginUrl('admin');
-        await page.goto(adminLoginUrl, { waitUntil: 'networkidle2' });
+        await admin.login('admin');
 
         // ==========================================
-        // 1. OVERVIEW
+        // 1. THE HOME (/overview)
         // ==========================================
-        console.log('\n[1/4] Capturing Overview views...');
-        await page.goto(`${BASE_URL}/modules/runway/index.php/overview`, { waitUntil: 'networkidle2' });
-        await new Promise(r => setTimeout(r, 1200));
-
+        console.log('\n[1/6] The home...');
+        await admin.open('overview');
         await setDarkMode(page, false);
-        await capture(page, 'docs/screenshots/admin-overview.png', 1440);
-        await capture(page, 'src/_meta/screenshots/3.png', 1024, 768);
-
+        await capture(page, DOCS + 'admin-home.png', 1440);
+        await capture(page, CATALOGUE + '2.png', 1024, 768);
         await setDarkMode(page, true);
-        await capture(page, 'docs/screenshots/admin-overview-dark.png', 1440);
+        await capture(page, DOCS + 'admin-home-dark.png', 1440);
         await setDarkMode(page, false);
+        await capture(page, DOCS + 'admin-home-390.png', 390, 844);
+        const freshId = await siteIdOf(page, 'fresh.' + DOMAIN);
 
         // ==========================================
-        // 2. DOMAIN PAGE (gotest.local / site_id=1)
+        // 2. THE APPLICATION PAGE, SIMPLE MODE
         // ==========================================
-        console.log('\n[2/4] Capturing Domain views (gotest.local)...');
-        await page.goto(`${BASE_URL}/modules/runway/index.php/domain?site_id=1`, { waitUntil: 'networkidle2' });
-        await new Promise(r => setTimeout(r, 1500));
-
-        // Tab 1: Status & Metrics (Comprehensive height covers HeroHeader, 4 metric charts, full Status Panel)
-        await setDarkMode(page, false);
-        await capture(page, 'docs/screenshots/admin-domain.png', 1440);
-        await capture(page, 'src/_meta/screenshots/1.png', 1024, 768);
-
+        console.log('\n[2/6] The application page (simple mode)...');
+        const app = `domain?site_id=${encodeURIComponent(SITE_ID)}`;
+        await admin.open(app + '&view=simple');
+        await capture(page, DOCS + 'admin-app-simple.png', 1440);
+        await capture(page, CATALOGUE + '1.png', 1024, 768);
         await setDarkMode(page, true);
-        await capture(page, 'docs/screenshots/admin-domain-dark.png', 1440);
+        await capture(page, DOCS + 'admin-app-simple-dark.png', 1440);
         await setDarkMode(page, false);
+        await capture(page, DOCS + 'admin-app-simple-390.png', 390, 844);
 
-        // Tab 2: Settings (Expand collapsible Advanced section to show full form, commands, limits, triggers, and visual EnvEditor)
-        console.log('Switching to Settings tab...');
-        await clickTabByText(page, 'Settings');
-        await page.evaluate(() => {
-            const collapsedBtn = document.querySelector('.pul-section--collapsed .pul-section__control-button') as HTMLElement | null;
-            if (collapsedBtn) collapsedBtn.click();
-        });
-        await new Promise(r => setTimeout(r, 800));
-        await capture(page, 'docs/screenshots/admin-domain-advanced.png', 1440);
+        // A failed application: the cause, the last log lines and the next step in the first viewport.
+        await admin.open(`domain?domain=${encodeURIComponent('worker.' + DOMAIN)}&view=simple`);
+        await capture(page, DOCS + 'admin-app-failed.png', 1440, 900);
 
-        // Tab 3: Project & Files
-        console.log('Switching to Project tab...');
-        await clickTabByText(page, 'Project');
-        await capture(page, 'docs/screenshots/admin-domain-project.png', 1440);
+        // The cards' drawers (opened by the address, as a card's button does).
+        await admin.open(app + '&view=simple&card=source');
+        await captureWhen(page, '[data-rw-drawer="source"]', DOCS + 'admin-card-source.png', 1440, 900);
+        await admin.open(app + '&view=simple&card=history');
+        await captureWhen(page, '[data-rw-drawer="history"]', DOCS + 'admin-card-history.png', 1440, 900);
+        await admin.open(app + '&view=simple&card=notifications');
+        await captureWhen(page, '[data-rw-drawer="notifications"]', DOCS + 'admin-card-notifications.png', 1440, 900);
+        // Environment variables with a variable added: the effect line names the restart before the save.
+        await admin.open(app + '&view=simple&card=env');
+        if (await click(page, '[data-rw-drawer="env"] [data-rw-action="add-variable"]')) {
+            await page.keyboard.type('FEATURE_FLAGS');
+            await page.keyboard.press('Enter');
+            await page.keyboard.type('beta');
+            await sleep(600);
+            await captureWhen(page, '[data-rw-drawer="env"] [data-rw-effect]', DOCS + 'admin-card-env.png', 1440, 900);
+        } else {
+            missed.push(DOCS + 'admin-card-env.png');
+        }
+        // "View logs": the log drawer.
+        await admin.open(app + '&view=simple&task=logs');
+        await captureWhen(page, '[data-rw-drawer="task-logs"]', DOCS + 'admin-task-logs.png', 1440, 900);
 
-        // Drawer 1: Create sample app
-        console.log('Opening sample app drawer...');
-        const sampleOpened = await page.evaluate(() => {
-            const btns = Array.from(document.querySelectorAll('button')) as HTMLElement[];
-            const btn = btns.find(b => b.innerText && b.innerText.includes('Create sample app'));
-            if (btn) {
-                btn.click();
-                return true;
+        // ==========================================
+        // 3. THE ADD APPLICATION WIZARD (fresh.<domain>)
+        // ==========================================
+        console.log('\n[3/6] The wizard...');
+        if (freshId !== null) {
+            await admin.open(`domain?site_id=${freshId}&view=simple`, '#runway [data-rw-wizard] [data-rw-wizard-question]');
+            if (await wizardTo(page, 'code')) {
+                await capture(page, DOCS + 'admin-wizard-code.png', 1440, 900);
             }
-            return false;
-        });
-        if (sampleOpened) {
-            await new Promise(r => setTimeout(r, 800));
-            await hideTrialAndNoise(page);
-            await capture(page, 'docs/screenshots/admin-domain-sample.png', 1440, 950);
-            await page.keyboard.press('Escape');
-            await new Promise(r => setTimeout(r, 600));
+            if (await wizardTo(page, 'runtime')) {
+                await capture(page, DOCS + 'admin-wizard-runtime.png', 1440, 900);
+                await capture(page, CATALOGUE + '3.png', 1024, 768);
+            }
+            if (await wizardTo(page, 'review')) {
+                await capture(page, DOCS + 'admin-wizard-review.png', 1440, 900);
+            }
+        } else {
+            console.log('  (no domain without an application: run bash scripts/seed-demo.sh)');
+            missed.push(DOCS + 'admin-wizard-*.png', CATALOGUE + '3.png');
         }
 
-        // Drawer 2: Fetch binary from URL
-        console.log('Opening fetch binary drawer...');
-        const fetchOpened = await page.evaluate(() => {
-            const btns = Array.from(document.querySelectorAll('button')) as HTMLElement[];
-            const btn = btns.find(b => b.innerText && b.innerText.includes('Fetch binary from URL'));
-            if (btn) {
-                btn.click();
-                return true;
-            }
-            return false;
-        });
-        if (fetchOpened) {
-            await new Promise(r => setTimeout(r, 800));
-            await hideTrialAndNoise(page);
-            await capture(page, 'docs/screenshots/admin-domain-fetch.png', 1440, 950);
+        // ==========================================
+        // 4. THE ADVANCED CONSOLE
+        // ==========================================
+        console.log('\n[4/6] The Advanced console...');
+        await admin.open(app + '&view=advanced&tab=overview');
+        await capture(page, DOCS + 'admin-app-advanced-overview.png', 1440);
+        if (await openTab(page, 'deployments')) {
+            await captureWhen(page, '#runway [data-rw-console-tab="deployments"]', DOCS + 'admin-app-advanced-deployments.png', 1440);
+        }
+        // "?" of the header: How deployment works, high enough for its last part, "What moved".
+        if (await click(page, '#runway [data-rw-action="help"]')) {
+            await captureWhen(page, '[data-rw-drawer="task-help"] [data-rw-help="moved"]', DOCS + 'admin-app-help.png', 1440, 1080);
             await page.keyboard.press('Escape');
-            await new Promise(r => setTimeout(r, 600));
+            await sleep(600);
+        }
+        // The Settings tab with an unsaved start command: the save bar with the effect of the change.
+        await admin.open(app + '&view=advanced&tab=settings&section=commands');
+        if (await typeInto(page, '#runway [data-rw-section="commands"] [name="startCmd"]', ' --port-from-env')) {
+            await captureWhen(page, '#runway [data-rw-save-bar]', DOCS + 'admin-app-advanced-settings.png', 1440, 960, 'top');
+            await click(page, '#runway [data-rw-save-bar] [data-rw-action="discard"]');
+        } else {
+            missed.push(DOCS + 'admin-app-advanced-settings.png');
         }
 
-        // Tab 4: Optional operations
-        console.log('Switching to Optional operations tab...');
-        await clickTabByText(page, 'operations');
-        await capture(page, 'docs/screenshots/admin-domain-operations.png', 1440);
-
-        // Tab 5: Logs
-        console.log('Switching to Logs tab...');
-        await clickTabByText(page, 'Logs');
-        await capture(page, 'docs/screenshots/admin-domain-logs.png', 1440);
-
-        // Tab 6: Help
-        console.log('Switching to Help tab...');
-        await clickTabByText(page, 'Help');
-        await capture(page, 'docs/screenshots/admin-domain-help.png', 1440);
-
         // ==========================================
-        // 3. TOOLCHAINS
+        // 5. TOOLCHAINS AND THE SERVER PAGE
         // ==========================================
-        console.log('\n[3/4] Capturing Toolchains views...');
-        await page.goto(`${BASE_URL}/modules/runway/index.php/toolchains`, { waitUntil: 'networkidle2' });
-        await new Promise(r => setTimeout(r, 1200));
-
-        // Go Tab
-        await setDarkMode(page, false);
-        await capture(page, 'docs/screenshots/admin-toolchains.png', 1440);
-        await capture(page, 'src/_meta/screenshots/2.png', 1024, 768);
-
+        console.log('\n[5/6] Toolchains and Server...');
+        await admin.open('toolchains?runtime=go');
+        await capture(page, DOCS + 'admin-toolchains.png', 1440);
         await setDarkMode(page, true);
-        await capture(page, 'docs/screenshots/admin-toolchains-dark.png', 1440);
+        await capture(page, DOCS + 'admin-toolchains-dark.png', 1440);
         await setDarkMode(page, false);
+        await admin.open('toolchains?task=install&runtime=rust');
+        await captureWhen(page, '[role="dialog"]', DOCS + 'admin-toolchains-install.png', 1440, 900);
 
-        // PHP Tab (FrankenPHP)
-        console.log('Switching to Toolchains PHP tab...');
-        await clickTabByText(page, 'PHP');
-        await capture(page, 'docs/screenshots/admin-toolchains-php.png', 1440);
-
-        // Ruby Tab
-        console.log('Switching to Toolchains Ruby tab...');
-        await clickTabByText(page, 'Ruby');
-        await capture(page, 'docs/screenshots/admin-toolchains-ruby.png', 1440);
-
-        // .NET Tab
-        console.log('Switching to Toolchains .NET tab...');
-        await clickTabByText(page, '.NET');
-        await capture(page, 'docs/screenshots/admin-toolchains-dotnet.png', 1440);
-
-        // Rust Tab
-        console.log('Switching to Toolchains Rust tab...');
-        await clickTabByText(page, 'Rust');
-        await capture(page, 'docs/screenshots/admin-toolchains-rust.png', 1440);
-
-        // Bun Tab
-        console.log('Switching to Toolchains Bun tab...');
-        await clickTabByText(page, 'Bun');
-        await capture(page, 'docs/screenshots/admin-toolchains-bun.png', 1440);
-
-        // Java Tab
-        console.log('Switching to Toolchains Java tab...');
-        await clickTabByText(page, 'Java');
-        await capture(page, 'docs/screenshots/admin-toolchains-java.png', 1440);
-
-        // Python Tab
-        console.log('Switching to Toolchains Python tab...');
-        await clickTabByText(page, 'Python');
-        await capture(page, 'docs/screenshots/admin-toolchains-python.png', 1440);
-
-        // ==========================================
-        // 4. RUNWAY SETTINGS
-        // ==========================================
-        console.log('\n[4/4] Capturing Settings views...');
-        await page.goto(`${BASE_URL}/modules/runway/index.php/settings`, { waitUntil: 'networkidle2' });
-        await new Promise(r => setTimeout(r, 1000));
-
-        await setDarkMode(page, false);
-        await capture(page, 'docs/screenshots/admin-settings.png', 1440);
-
+        await admin.open('settings');
+        await capture(page, DOCS + 'admin-server.png', 1440);
         await setDarkMode(page, true);
-        await capture(page, 'docs/screenshots/admin-settings-dark.png', 1440);
+        await capture(page, DOCS + 'admin-server-dark.png', 1440);
         await setDarkMode(page, false);
+        await admin.open('settings?card=limits');
+        await captureWhen(page, '[data-rw-drawer="limits"]', DOCS + 'admin-server-limits.png', 1440, 900);
+        // "Edit all policies on one page".
+        await admin.open('settings?view=advanced', '#runway [data-rw-policies-inline]');
+        await captureWhen(page, '#runway [data-rw-policies-inline]', DOCS + 'admin-server-policies.png', 1440, 900, '#runway [data-rw-policies-inline]');
+        await admin.close();
 
         // ==========================================
-        // 5. CUSTOMER VIEWS
+        // 6. THE CUSTOMER
         // ==========================================
         let hasCust1 = false;
         try {
-            getLoginUrl('cust1');
+            loginUrl('cust1');
             hasCust1 = true;
         } catch {
             hasCust1 = false;
@@ -364,41 +336,31 @@ async function main() {
             restorePermission = permissionBefore;
         }
         if (hasCust1) {
-            console.log('\n--- Customer Session (cust1) ---');
-            console.log('Logging in as Customer (cust1)...');
-            const custLoginUrl = getLoginUrl('cust1');
-            await page.goto(custLoginUrl, { waitUntil: 'networkidle2' });
+            console.log('\n[6/6] The customer (cust1)...');
+            const customer = await PanelTab.open(browser);
+            const cpage = customer.page;
+            cpage.on('dialog', dialog => dialog.accept().catch(() => null));
+            await customer.login('cust1');
 
-            // Customer Overview
-            console.log('Capturing Customer Overview...');
-            await page.goto(`${BASE_URL}/modules/runway/index.php/overview`, { waitUntil: 'networkidle2' });
-            await new Promise(r => setTimeout(r, 1000));
-            await capture(page, 'docs/screenshots/customer-overview.png', 1440);
-
-            // Customer Domain Status & Metrics
-            console.log('Capturing Customer Domain Status...');
-            await page.goto(`${BASE_URL}/modules/runway/index.php/domain?site_id=1`, { waitUntil: 'networkidle2' });
-            await new Promise(r => setTimeout(r, 1200));
-            await capture(page, 'docs/screenshots/customer-domain.png', 1440);
-
-            // Customer Domain Settings (Expand Advanced)
-            console.log('Capturing Customer Domain Settings...');
-            await clickTabByText(page, 'Settings');
-            await page.evaluate(() => {
-                const collapsedBtn = document.querySelector('.pul-section--collapsed .pul-section__control-button') as HTMLElement | null;
-                if (collapsedBtn) collapsedBtn.click();
-            });
-            await new Promise(r => setTimeout(r, 800));
-            await capture(page, 'docs/screenshots/customer-domain-advanced.png', 1440);
-
-            // Customer Access Denied (visiting settings directly)
-            console.log('Capturing Customer Access Denied...');
-            await page.goto(`${BASE_URL}/modules/runway/index.php/settings`, { waitUntil: 'networkidle2' });
-            await new Promise(r => setTimeout(r, 800));
-            await capture(page, 'docs/screenshots/customer-domain-denied.png', 1440, 900);
+            await customer.open('overview');
+            await capture(cpage, DOCS + 'customer-home.png', 1440);
+            await customer.open(app + '&view=simple');
+            await capture(cpage, DOCS + 'customer-app-simple.png', 1440);
+            await customer.open(app + '&view=advanced&tab=overview');
+            await capture(cpage, DOCS + 'customer-app-advanced.png', 1440);
+            // The administrators' page, opened directly: "for server administrators" with the way back.
+            await customer.open('settings', '#runway [data-rw-state="denied"]');
+            await capture(cpage, DOCS + 'customer-denied.png', 1440, 900);
+            await customer.close();
+        } else {
+            missed.push(DOCS + 'customer-*.png');
         }
 
-        console.log('\nAll comprehensive screenshots captured successfully!');
+        console.log(`\n${written} screenshots written below ${relative(ROOT, OUT_ROOT).replace(/\\/g, '/') || '.'}`);
+        if (missed.length) {
+            console.log('Not taken: ' + missed.join(', '));
+            process.exitCode = 1;
+        }
     } finally {
         await browser.close();
         if (restorePermission) {

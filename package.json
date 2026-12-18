@@ -13,8 +13,10 @@
     "lint:frontend": "eslint src/frontend tests/frontend",
     "test:frontend": "bun test ./tests/frontend",
     "test:ui": "bun scripts/ui-smoke.ts",
+    "test:a11y": "bun scripts/a11y-gates.ts",
     "assets": "bun scripts/render-assets.ts",
-    "screenshots": "bun scripts/capture-screenshots.ts"
+    "screenshots": "bun scripts/capture-screenshots.ts",
+    "fixtures": "bun scripts/refresh-fixtures.ts"
   },
   "dependencies": {
     "@plesk/plesk-ext-sdk": "^0.9.0"

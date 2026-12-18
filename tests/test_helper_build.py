@@ -164,7 +164,8 @@ class HelperPackagingTests(unittest.TestCase):
                         ignore=shutil.ignore_patterns("frontend", "dist", "__pycache__", "*.pyc"))
         bundle = self.project / "src" / "htdocs" / "dist" / "main.js"
         bundle.parent.mkdir(parents=True, exist_ok=True)
-        bundle.write_text("console.log('packaging fixture');\n", encoding="utf-8")
+        # A bundle carries the router exactly once (build.py router_errors()): the fixture has its marker.
+        bundle.write_text("console.log('packaging fixture: %s');\n" % package_build.ROUTER_MARKER.decode("ascii"), encoding="utf-8")
         (bundle.parent.parent / "index.php").write_text("<?php\n$bundle = '/dist/main.js';\n", encoding="utf-8")
 
     def run_build(self, *args):
@@ -202,6 +203,39 @@ class HelperPackagingTests(unittest.TestCase):
         self.assertEqual(1, result.returncode)
         self.assertIn("helper/runtimes/go.py:", result.stderr)
         self.assertNotIn("src/sbin/runway-helper:", result.stderr)
+
+    def test_a_bundle_without_the_router_or_with_two_copies_fails_the_check(self):
+        bundle = self.project / "src" / "htdocs" / "dist" / "main.js"
+        marker = package_build.ROUTER_MARKER.decode("ascii")
+        result = self.run_build("--check")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        bundle.write_text("console.log('%s'); console.log('%s');\n" % (marker, marker), encoding="utf-8")
+        result = self.run_build("--check")
+        self.assertEqual(1, result.returncode)
+        self.assertIn("contains 2 copies of the router", result.stderr)
+        bundle.write_text("console.log('no router here');\n", encoding="utf-8")
+        result = self.run_build("--check")
+        self.assertEqual(1, result.returncode)
+        self.assertIn("no copy of the router was found", result.stderr)
+        # Without a bundle the source check has nothing to count: a note, not an error.
+        bundle.unlink()
+        result = self.run_build("--check")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("missing src/htdocs/dist/main.js", result.stdout)
+
+
+class RouterCheckTests(unittest.TestCase):
+    def test_exactly_one_copy_of_the_router_passes(self):
+        marker = package_build.ROUTER_MARKER
+        self.assertEqual([], package_build.router_errors(b"a" + marker + b"b"))
+        self.assertEqual(1, len(package_build.router_errors(b"")))
+        self.assertIn("3 copies", package_build.router_errors(marker * 3)[0])
+
+    def test_the_built_bundle_of_the_working_tree_has_one_router(self):
+        bundle = SOURCE_DIR.parent / "src" / "htdocs" / "dist" / "main.js"
+        if not bundle.is_file():
+            self.skipTest("the frontend is not built")
+        self.assertEqual([], package_build.router_errors(bundle.read_bytes()))
 
 
 if __name__ == "__main__":
