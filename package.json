@@ -10,7 +10,7 @@
     "build:helper": "python scripts/build_helper.py",
     "check:helper": "python scripts/build_helper.py --check",
     "dev": "bun ./node_modules/@plesk/plesk-ext-sdk/bin/cli.js dev",
-    "lint:frontend": "eslint src/frontend tests/frontend",
+    "lint:frontend": "eslint src/frontend tests/frontend extension.config.js eslint.config.mjs",
     "test:frontend": "bun test ./tests/frontend",
     "test:ui": "bun scripts/ui-smoke.ts",
     "test:a11y": "bun scripts/a11y-gates.ts",

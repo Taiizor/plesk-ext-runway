@@ -35,6 +35,17 @@ export default [
         ignores: ['src/htdocs/dist/**', 'dist/**', 'node_modules/**'],
     },
     js.configs.recommended,
+    // The SDK's build configuration: CommonJS, run by bun (Node APIs) when the frontend is built.
+    {
+        files: ['extension.config.js'],
+        languageOptions: {
+            ecmaVersion: 2022,
+            sourceType: 'commonjs',
+            globals: {
+                ...globals.node,
+            },
+        },
+    },
     {
         files: ['src/frontend/**/*.js', 'tests/frontend/**/*.js'],
         languageOptions: {
