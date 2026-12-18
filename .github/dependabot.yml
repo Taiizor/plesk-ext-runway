@@ -26,3 +26,9 @@ updates:
     groups:
       frontend:
         patterns: ["*"]
+    ignore:
+      # jsdom after 31.0.1 (31.3.0 checked) calls undici's interceptors.decompress, which Bun's
+      # built-in undici (the one jsdom gets under bun test) does not have: every frontend test that
+      # builds a document fails. Keep 31.0.1 until Bun provides it.
+      - dependency-name: jsdom
+        versions: [">31.0.1"]
