@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Satu aplikasi dapat memiliki paling banyak %%max%% proses tambahan.',
     'errorWorkerName' => 'Nama harus diawali huruf kecil dan hanya berisi huruf kecil, angka, dan tanda hubung (paling banyak %%max%% karakter).',
     'errorWorkerNameDuplicate' => 'Proses lain sudah menggunakan nama ini.',
+    'errorWorkerNameReserved' => 'Nama "%%name%%" dicadangkan untuk aplikasi itu sendiri. Pilih nama lain.',
     'errorWorkerCmd' => 'Masukkan perintah proses: satu baris tanpa karakter kontrol (maks. %%max%% karakter).',
     'errorProxyTimeout' => 'Batas waktu proxy harus 0 atau bilangan bulat detik antara %%min%% dan %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Daftar rilis yang disimpan untuk suatu domain: --releases <domain> [-json]',
     'cli.commands.rollback' => 'Kembalikan domain ke rilis tersimpan dan tunggu hasilnya: --rollback <domain> <rilis> [-no-wait]',
     'cli.commands.task' => 'Jalankan perintah satu kali terbatas di lingkungan aplikasi: --task <domain> -cmd=<perintah> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Tersimpan. Perubahan sudah berlaku.',
+    'messageSavedPendingRestart' => 'Tersimpan. Perubahan berlaku pada mulai ulang berikutnya.',
+    'messageSavedPendingBuild' => 'Tersimpan. Perubahan berlaku pada deployment berikutnya.',
+    'messageSavedStopped' => 'Tersimpan. Aplikasi tidak sedang berjalan. Perubahan diterapkan saat aplikasi dimulai.',
+    'messageSavedBuildingStopped' => 'Tersimpan. Aplikasi sedang di-build dan tetap berhenti.',
+    'errorApplyMode' => 'Mode penerapan perubahan tidak dikenal.',
+    'errorApplyDefer' => 'Perubahan ini tidak dapat ditunda. Simpan dan terapkan sekarang.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Preferensi atau nilai tidak dikenal.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Root aplikasi dan folder di jalurnya tidak boleh berupa tautan simbolik. Masukkan folder yang dituju tautan tersebut.',
 ];

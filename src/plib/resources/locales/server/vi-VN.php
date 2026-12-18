@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Một ứng dụng có thể có tối đa %%max%% tiến trình bổ sung.',
     'errorWorkerName' => 'Tên phải bắt đầu bằng chữ thường và chỉ chứa chữ thường, chữ số và dấu gạch ngang (tối đa %%max%% ký tự).',
     'errorWorkerNameDuplicate' => 'Một tiến trình khác đã dùng tên này.',
+    'errorWorkerNameReserved' => 'Tên "%%name%%" được dành riêng cho chính ứng dụng. Hãy chọn tên khác.',
     'errorWorkerCmd' => 'Nhập lệnh của tiến trình: một dòng không có ký tự điều khiển (tối đa %%max%% ký tự).',
     'errorProxyTimeout' => 'Thời gian chờ proxy phải là 0 hoặc số nguyên giây từ %%min%% đến %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Liệt kê các bản phát hành được giữ lại cho tên miền: --releases <tên-miền> [-json]',
     'cli.commands.rollback' => 'Khôi phục tên miền về một bản phát hành được giữ lại và chờ kết quả: --rollback <tên-miền> <bản-phát-hành> [-no-wait]',
     'cli.commands.task' => 'Chạy một lệnh dùng một lần có giới hạn trong môi trường ứng dụng: --task <tên-miền> -cmd=<lệnh> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Đã lưu. Các thay đổi đã có hiệu lực.',
+    'messageSavedPendingRestart' => 'Đã lưu. Các thay đổi sẽ có hiệu lực ở lần khởi động lại tiếp theo.',
+    'messageSavedPendingBuild' => 'Đã lưu. Các thay đổi sẽ có hiệu lực ở lần triển khai tiếp theo.',
+    'messageSavedStopped' => 'Đã lưu. Ứng dụng hiện không chạy. Các thay đổi sẽ được áp dụng khi ứng dụng khởi động.',
+    'messageSavedBuildingStopped' => 'Đã lưu. Ứng dụng đang được biên dịch và vẫn ở trạng thái dừng.',
+    'errorApplyMode' => 'Chế độ áp dụng thay đổi không xác định.',
+    'errorApplyDefer' => 'Những thay đổi này không thể trì hoãn. Hãy lưu và áp dụng ngay.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Tùy chọn hoặc giá trị không xác định.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Thư mục gốc ứng dụng và các thư mục trên đường dẫn của nó không được là liên kết tượng trưng. Hãy nhập thư mục mà liên kết trỏ tới.',
 ];

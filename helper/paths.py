@@ -25,6 +25,17 @@ def all_app_units(domain_id):
     return [app_unit(domain_id, slot) for slot in ("",) + SLOTS]
 
 
+def trigger_units(domain_id):
+    """The trigger watchers of an application: tmp/deploy.txt, tmp/restart.txt."""
+    return [UNIT_PATH % domain_id, UNIT_PATH_RESTART % domain_id]
+
+
+def trigger_unit_files(domain_id):
+    """The trigger watchers that have a unit file (systemctl disable refuses the whole call when
+    one name has none, e.g. the restart watcher of an application rendered before 1.6.0)."""
+    return [unit for unit in trigger_units(domain_id) if os.path.exists(os.path.join(UNIT_DIR, unit))]
+
+
 def include_paths(domain_id):
     """Root-owned web server include files of a switchable tcp application (nginx, Apache)."""
     return (os.path.join(WEB_DIR, "%d.nginx.conf" % domain_id), os.path.join(WEB_DIR, "%d.apache.conf" % domain_id))

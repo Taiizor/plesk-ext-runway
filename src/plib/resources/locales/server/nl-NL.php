@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Een applicatie kan maximaal %%max%% extra processen hebben.',
     'errorWorkerName' => 'De naam moet met een kleine letter beginnen en mag alleen kleine letters, cijfers en koppeltekens bevatten (maximaal %%max%% tekens).',
     'errorWorkerNameDuplicate' => 'Een ander proces heeft deze naam al.',
+    'errorWorkerNameReserved' => 'De naam "%%name%%" is gereserveerd voor de applicatie zelf. Kies een andere naam.',
     'errorWorkerCmd' => 'Voer de opdracht van het proces in: één regel zonder besturingstekens (max. %%max%% tekens).',
     'errorProxyTimeout' => 'De proxytime-out moet 0 of een geheel aantal seconden tussen %%min%% en %%max%% zijn.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Toon bewaarde releases voor een domein: --releases <domein> [-json]',
     'cli.commands.rollback' => 'Zet een domein terug naar een bewaarde release en wacht op het resultaat: --rollback <domein> <release> [-no-wait]',
     'cli.commands.task' => 'Voer een begrensde eenmalige opdracht uit in de applicatieomgeving: --task <domein> -cmd=<opdracht> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Opgeslagen. De wijzigingen zijn van kracht.',
+    'messageSavedPendingRestart' => 'Opgeslagen. De wijzigingen worden van kracht bij de volgende herstart.',
+    'messageSavedPendingBuild' => 'Opgeslagen. De wijzigingen worden van kracht bij de volgende deployment.',
+    'messageSavedStopped' => 'Opgeslagen. De applicatie is niet actief. De wijzigingen gelden zodra deze start.',
+    'messageSavedBuildingStopped' => 'Opgeslagen. De applicatie wordt gebouwd en blijft gestopt.',
+    'errorApplyMode' => 'Onbekende modus voor het toepassen van de wijzigingen.',
+    'errorApplyDefer' => 'Deze wijzigingen kunnen niet wachten. Sla ze op en pas ze nu toe.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Onbekende voorkeur of waarde.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'De applicatiehoofdmap en de mappen in het pad ervan mogen geen symbolische koppelingen zijn. Voer de map in waarnaar de koppeling verwijst.',
 ];

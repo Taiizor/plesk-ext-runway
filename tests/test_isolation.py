@@ -57,6 +57,8 @@ class IsolationTests(unittest.TestCase):
         self.stack.enter_context(mock.patch.object(self.h, "ensure_socket_dir"))
         self.systemctl = self.stack.enter_context(mock.patch.object(self.h, "systemctl"))
         self.stack.enter_context(mock.patch.object(self.h, "unit_is_active", return_value=False))
+        # systemctl show (app-apply asks it which calls are needed): systemd knows none of the units.
+        self.stack.enter_context(mock.patch.object(self.h, "unit_show", return_value={}))
         self.stack.enter_context(mock.patch.object(self.h, "call_as_user", side_effect=lambda pw, fn, *a, **kw: fn(*a)))
         self.stack.enter_context(mock.patch.object(self.h, "cached_systemd_version", return_value=255))
         if os.environ.get("RUNWAY_ISOLATION_FIXTURES") != "1":
@@ -428,6 +430,43 @@ class IsolationTests(unittest.TestCase):
             self.h.cmd_isolation({"domain_id": 17, "action": "save", "options": {"enabled": True}})
         self.systemctl.assert_not_called()
         self.assertFalse(self.h.isolation_options(17)["enabled"])
+
+    def test_a_refused_save_leaves_no_directory_it_made_and_keeps_what_was_there(self):
+        self.probe.side_effect = self.h.HelperError("kernel refuses user namespaces")
+        (self.app / "storage").mkdir()
+        (self.app / "storage/file").write_text("kept")
+        options = {"enabled": True, "writable_paths": ["storage", "uploads/images"]}
+        with self.assertRaises(self.h.HelperError):
+            self.h.cmd_isolation({"domain_id": 17, "action": "save", "options": options})
+        # The private home and the writable folders it made are gone; nothing that existed is touched.
+        self.assertFalse((self.home / ".runway").exists())
+        self.assertFalse((self.app / "uploads").exists())
+        self.assertEqual("kept", (self.app / "storage/file").read_text())
+        # A private home that existed before (an earlier isolated build filled it) stays.
+        (self.home / ".runway/isolation/17/home").mkdir(parents=True)
+        with self.assertRaises(self.h.HelperError):
+            self.h.cmd_isolation({"domain_id": 17, "action": "save", "options": options})
+        self.assertTrue((self.home / ".runway/isolation/17/home").is_dir())
+        self.assertFalse((self.app / "uploads").exists())
+        # A directory that is no longer empty when the refusal comes is left alone.
+        def fill(*args):
+            (self.app / "uploads/images/new").write_text("x")
+            raise self.h.HelperError("kernel refuses user namespaces")
+        self.probe.side_effect = fill
+        with self.assertRaises(self.h.HelperError):
+            self.h.cmd_isolation({"domain_id": 17, "action": "save", "options": options})
+        self.assertEqual("x", (self.app / "uploads/images/new").read_text())
+        self.assertFalse(self.h.isolation_options(17)["enabled"])
+
+    def test_discarding_never_follows_a_link_and_refuses_paths_that_leave_the_home(self):
+        outside = self.root / "outside"
+        (outside / "victim").mkdir(parents=True)
+        (self.home / "link").symlink_to(outside, target_is_directory=True)
+        self.h.isolation_discard(self.pw, ["link/victim"])
+        self.assertTrue((outside / "victim").is_dir())
+        for bad in (["../outside/victim"], ["/etc"], ["a//b"], [5]):
+            with self.subTest(bad=bad), self.assertRaises(self.h.HelperError):
+                self.h.isolation_discard(self.pw, bad)
 
     def test_policy_changes_stop_old_slots_then_queue_an_isolated_build_and_preserve_stopped_state(self):
         written = []

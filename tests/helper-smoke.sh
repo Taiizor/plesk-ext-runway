@@ -476,18 +476,46 @@ fi
 rm -f "$APP/body-down"
 [ "$(match_apply '' ', "health_watch": false')" = "True" ] && [ ! -e /etc/systemd/system/runway-health.timer ] && [ "$(hw "d['health_code']")" = "http" ] \
     && ok "expected content off: the status line decides again" || bad "content off: $(hw "(d['health_code'], d['health_match'])")"
-# Every app-apply restarts the trigger watcher (runway-deploy-<id>.path): the many saves of this
-# section exceed systemd's start limit (5 within 10 s). Reset it for the trigger tests below.
-systemctl reset-failed runway-deploy-$ID.path 2>/dev/null
-watch_apply '' >/dev/null
-[ "$(systemctl is-active runway-deploy-$ID.path)" = "active" ] || bad "trigger watcher after the expected content tests: $(systemctl is-active runway-deploy-$ID.path)"
+# app-apply restarts a trigger watcher only when its unit file changed or it does not run (H10,
+# docs/UI-REDESIGN.md section 7.10). Until 1.6.0 every save restarted it, and the many saves of
+# this section made systemd give up on it (start limit: 5 starts within 10 s).
+for unit in runway-deploy-$ID.path runway-deploy-$ID-restart.path; do
+    [ "$(systemctl is-active $unit)" = "active" ] && ok "trigger watcher $unit still runs after the saves above" \
+        || bad "trigger watcher $unit after the expected content tests: $(systemctl is-active $unit) ($(systemctl show -p Result --value $unit))"
+done
+# One watcher per trigger file (docs/UI-REDESIGN.md Q16): each unit watches exactly one file.
+[ "$(grep -c '^PathChanged=' /etc/systemd/system/runway-deploy-$ID.path)" = "1" ] \
+    && grep -qx "PathChanged=$APP/tmp/deploy.txt" /etc/systemd/system/runway-deploy-$ID.path \
+    && [ "$(grep -c '^PathChanged=' /etc/systemd/system/runway-deploy-$ID-restart.path)" = "1" ] \
+    && grep -qx "PathChanged=$APP/tmp/restart.txt" /etc/systemd/system/runway-deploy-$ID-restart.path \
+    && grep -qx "Unit=runway-deploy-$ID.service" /etc/systemd/system/runway-deploy-$ID-restart.path \
+    && ok "one watcher per trigger file, both start runway-deploy-$ID.service" \
+    || bad "trigger watchers: $(grep -h '^PathChanged=\|^Unit=' /etc/systemd/system/runway-deploy-$ID*.path | tr '\n' ' ')"
+watchers() { systemctl show -p ActiveEnterTimestampMonotonic --value runway-deploy-$ID.path runway-deploy-$ID-restart.path | tr '\n' ' '; }
+pid0=$(main_pid); w0=$(watchers)
+[ "$(watch_apply ', "health_path": "/state?h10=1"')" = "True" ] || bad "apply of another health check path"
+[ "$(main_pid)" = "$pid0" ] && [ "$(watchers)" = "$w0" ] \
+    && ok "a save that changes no unit file restarts neither the application nor the trigger watchers (H10)" \
+    || bad "save without a unit change: PID $pid0 -> $(main_pid), watchers entered active at $w0 -> $(watchers)"
 
 echo "== trigger files"
-pid1=$(systemctl show -p MainPID --value runway-app-$ID)
-runuser -u "$USER_NAME" -- touch "$APP/tmp/restart.txt"
-sleep 5
-pid2=$(systemctl show -p MainPID --value runway-app-$ID)
-[ "$pid1" != "$pid2" ] && [ "$pid2" != "0" ] && ok "restart trigger" || bad "restart trigger ($pid1 -> $pid2)"
+# Every touch of tmp/restart.txt restarts the application, also while tmp/deploy.txt does not
+# exist: one watcher for both files lost most of these touches (Q16).
+rm -f "$APP/tmp/deploy.txt"
+seen=0
+for _touch in 1 2 3 4 5; do
+    for _ in $(seq 1 60); do case "$(systemctl is-active runway-deploy-$ID.service)" in active|activating|deactivating) sleep 1 ;; *) break ;; esac; done
+    sleep 1
+    pid1=$(main_pid)
+    runuser -u "$USER_NAME" -- touch "$APP/tmp/restart.txt"
+    for _ in $(seq 1 20); do
+        sleep 0.5
+        pid2=$(main_pid)
+        [ "$pid2" != "$pid1" ] && [ "$pid2" != "0" ] && { seen=$((seen + 1)); break; }
+    done
+done
+[ "$seen" = "5" ] && ok "restart trigger: 5 of 5 touches restarted the application (tmp/deploy.txt missing)" \
+    || bad "restart trigger: $seen of 5 touches restarted the application (tmp/deploy.txt missing)"
 
 echo "== additional processes (docs/DESIGN.md section 7, additional processes)"
 PROC=runway-app-$ID-proc-tick
@@ -1467,29 +1495,37 @@ for listen in ("tcp", "unix", "none"):
         normalized = "".join(line for line in lines if line != watch and line not in accounting)
         if lines.count(watch) != int(expected) or any(lines.count(line) != 1 for line in accounting) or normalized != unit_old:
             diffs.append("%s %s render_app_unit" % (listen, limits))
-        for name in ("render_deploy_service", "render_deploy_path"):
-            if getattr(old, name)(s_old) != getattr(new, name)(s_new):
-                diffs.append("%s %s %s" % (listen, limits, name))
+        if old.render_deploy_service(s_old) != new.render_deploy_service(s_new):
+            diffs.append("%s %s render_deploy_service" % (listen, limits))
+        # The trigger watcher is split into one unit per trigger file since 1.6.0 (Q16): together
+        # they watch the files of the 1.0 unit and start the same deploy unit.
+        old_path = old.render_deploy_path(s_old).splitlines()
+        new_paths = [text.splitlines() for _unit, text in new.render_deploy_paths(s_new)]
+        if sorted(line for lines in new_paths for line in lines if line.startswith("PathChanged=")) \
+                != sorted(line for line in old_path if line.startswith("PathChanged=")) \
+                or any([line for line in lines if not line.startswith(("PathChanged=", "Description="))]
+                       != [line for line in old_path if not line.startswith(("PathChanged=", "Description="))] for lines in new_paths):
+            diffs.append("%s %s render_deploy_paths" % (listen, limits))
         # The expected response content of the health check never reaches a unit or env file.
         s_match, _ = new.validate_app(dict(payload, health_match='{"status": "ok"}'))
         if s_match["health_match"] != ("" if listen == "none" else '{"status": "ok"}'):
             diffs.append("%s %s health_match %r" % (listen, limits, s_match["health_match"]))
         if (new.render_env_file(s_match, pw), new.render_app_unit(s_match, pw), new.render_deploy_service(s_match),
-                new.render_deploy_path(s_match)) != (new.render_env_file(s_new, pw), unit_new, new.render_deploy_service(s_new),
-                                                     new.render_deploy_path(s_new)):
+                new.render_deploy_paths(s_match)) != (new.render_env_file(s_new, pw), unit_new, new.render_deploy_service(s_new),
+                                                      new.render_deploy_paths(s_new)):
             diffs.append("%s %s files depend on health_match" % (listen, limits))
         # Nor does the document root (stored for the step that opens its files; workers keep none).
         s_root, _ = new.validate_app(dict(payload, document_root="apps/smoke-zd/wwwroot"))
         if s_root["document_root"] != ("" if listen == "none" else "apps/smoke-zd/wwwroot"):
             diffs.append("%s %s document_root %r" % (listen, limits, s_root["document_root"]))
         if (new.render_env_file(s_root, pw), new.render_app_unit(s_root, pw), new.render_deploy_service(s_root),
-                new.render_deploy_path(s_root)) != (new.render_env_file(s_new, pw), unit_new, new.render_deploy_service(s_new),
-                                                    new.render_deploy_path(s_new)):
+                new.render_deploy_paths(s_root)) != (new.render_env_file(s_new, pw), unit_new, new.render_deploy_service(s_new),
+                                                     new.render_deploy_paths(s_new)):
             diffs.append("%s %s files depend on document_root" % (listen, limits))
 print("same" if not diffs else "different: " + ", ".join(diffs))
 PYEOF
 )
-    [ "$res" = "same" ] && ok "applications without the setting render the files of the 1.0.0 helper byte for byte (with a memory or CPU limit and systemd 254+: plus MemoryPressureWatch=off; plus CPU/Memory/IO/BlockIO/IP accounting; an expected response content and a document root change no file)" || bad "1.0 rendering: $res"
+    [ "$res" = "same" ] && ok "applications without the setting render the files of the 1.0.0 helper byte for byte (with a memory or CPU limit and systemd 254+: plus MemoryPressureWatch=off; plus CPU/Memory/IO/BlockIO/IP accounting; the trigger watcher split into one unit per trigger file; an expected response content and a document root change no file)" || bad "1.0 rendering: $res"
 else
     echo "SKIP  byte-identical 1.0 rendering (no /root/runway-helper-1.0.0; plesk-e2e.sh smoke copies it from git)"
 fi

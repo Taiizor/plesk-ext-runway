@@ -40,7 +40,12 @@ class HelperContractTests(unittest.TestCase):
         metadata = self.helper.cmd_runtimes({})["runtimes"]
         self.assertEqual(list(RUNTIMES), [item["key"] for item in metadata])
         for item in metadata:
-            self.assertTrue({"key", "version_re", "toolchain", "default_listen", "unix_toolchain_re"} <= item.keys())
+            self.assertTrue({"key", "version_re", "toolchain", "default_listen", "unix_toolchain_re", "install_commands"} <= item.keys())
+            # Shown copyable under "How to add" on the Toolchains page: plain strings, never run.
+            self.assertIsInstance(item["install_commands"], list)
+            self.assertTrue(all(isinstance(command, str) and command.strip() for command in item["install_commands"]))
+        ruby = next(item for item in metadata if item["key"] == "ruby")
+        self.assertIn("plesk bin extension --install ruby", ruby["install_commands"])
 
     def test_default_site_marker_uses_the_active_nginx_configuration(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(self.helper, "vhosts_dir", return_value=directory):
@@ -225,6 +230,138 @@ class HelperContractTests(unittest.TestCase):
             self.helper.cmd_app_task({"domain_id": 17, "command": "echo\nbad"})
         with self.assertRaises(self.helper.HelperError):
             self.helper.cmd_app_task({"domain_id": 17, "command": "echo test", "timeout": 2})
+
+    def test_download_job_refuses_a_disabled_application(self):
+        """The order of the wizard's prebuilt binary (docs/UI-REDESIGN.md section 4.6, decided by WP4.1):
+        the download job does not accept a disabled application, so "save disabled, download, enable on
+        success" is not possible; the wizard saves the application enabled (stored and rendered, not
+        started) and downloads then. A disabled application is refused before the deploy lock is taken
+        and before any job is queued."""
+        state, pw = self.state("tcp", enabled=False)
+        state.setdefault("suspended", False)
+        with mock.patch.object(self.helper, "load_app_state", return_value=(state, pw)), \
+                mock.patch.object(self.helper, "fetch_insecure_allowed", return_value=False), \
+                mock.patch.object(self.helper, "deploy_lock") as lock, \
+                mock.patch.object(self.helper, "start_deploy_job") as start:
+            with self.assertRaises(self.helper.HelperError) as refused:
+                self.helper.cmd_app_deploy({"domain_id": 17, "fetch": {"url": "https://example.com/app.tar.gz", "extract": True}})
+        self.assertEqual("The application is disabled", str(refused.exception))
+        lock.assert_not_called()
+        start.assert_not_called()
+
+    def test_app_logs_reads_one_process_or_every_unit(self):
+        """app-logs "process" (docs/DESIGN.md section 7): without it every unit of the application,
+        "web" its own units, a name the unit of that additional process; nothing else reaches
+        journalctl's command line."""
+        helper = self.helper
+        stored = {"domain_id": 17, "workers": [{"name": "queue", "command": "./queue", "enabled": True},
+                                               {"name": "mailer", "command": "./mailer", "enabled": False}]}
+        own = ["runway-app-17.service", "runway-app-17-a.service", "runway-app-17-b.service"]
+        self.assertEqual(own, helper.all_app_units(17))
+        processes = ["runway-app-17-proc-queue.service", "runway-app-17-proc-mailer.service"]
+        for value in (None, ""):
+            self.assertEqual(own + processes, helper.log_units(stored, value))
+        self.assertEqual(own, helper.log_units(stored, "web"))
+        self.assertEqual(processes[:1], helper.log_units(stored, "queue"))
+        # A disabled process keeps its journal: its log can still be read.
+        self.assertEqual(processes[1:], helper.log_units(stored, "mailer"))
+        for value in ("cron", "Queue", "queue.service", "queue -u ssh", "../queue", "-u", "*", 17, ["queue"], True):
+            with self.subTest(process=value), self.assertRaises(helper.HelperError) as refused:
+                helper.log_units(stored, value)
+            self.assertEqual("unknown_process", refused.exception.code)
+        with self.assertRaises(helper.HelperError):
+            helper.log_units({"domain_id": 17}, "queue")
+        # A process that was saved as "web" by an older version cannot hide the application's log.
+        self.assertEqual(own, helper.log_units(dict(stored, workers=[{"name": "web", "command": "./w", "enabled": True}]), "web"))
+
+        commands = []
+
+        def journal(cmd, *args, **kwargs):
+            commands.append(cmd)
+            return "second\nfirst"
+
+        with mock.patch.object(helper, "read_json", return_value=dict(stored)), \
+                mock.patch.object(helper, "capped_output", side_effect=journal):
+            self.assertEqual({"log": "first\nsecond"}, helper.cmd_app_logs({"domain_id": 17, "process": "queue", "lines": 50}))
+            self.assertEqual(["journalctl", "-u", processes[0], "-n", "50", "-r", "--no-pager", "-o", "short-iso", "--no-hostname"],
+                             commands[-1])
+            helper.cmd_app_logs({"domain_id": 17, "process": "web", "full": True})
+            self.assertEqual(["journalctl", "-u", own[0], "-u", own[1], "-u", own[2], "-n", "10000"], commands[-1][:9])
+            helper.cmd_app_logs({"domain_id": 17})
+            self.assertEqual(5, commands[-1].count("-u"))
+            with self.assertRaises(helper.HelperError):
+                helper.cmd_app_logs({"domain_id": 17, "process": "cron"})
+            self.assertEqual(3, len(commands))
+        # The deployment log is one file of the job: "process" does not apply to it.
+        with mock.patch.object(helper, "tail_file", return_value="build log") as tail:
+            self.assertEqual({"log": "build log"}, helper.cmd_app_logs({"domain_id": 17, "kind": "deploy", "process": "nobody"}))
+            tail.assert_called_once()
+
+    def test_app_page_no_links_refuses_a_symbolic_link_before_reading(self):
+        """app-page "no_links" (api/app?app_root=, docs/DESIGN.md section 7): a typed folder that is,
+        or lies below, a symbolic link is refused with code app_root_link and nothing is inspected;
+        a real folder (also one that does not exist yet) is inspected as before."""
+        helper = self.helper
+        with tempfile.TemporaryDirectory() as directory:
+            home = os.path.join(directory, "home")
+            os.makedirs(os.path.join(home, "apps", "real", "src"))
+            os.makedirs(os.path.join(directory, "outside", "etc"))
+            os.symlink(os.path.join(directory, "outside"), os.path.join(home, "out"))
+            os.symlink("apps/real", os.path.join(home, "inside"))
+            os.symlink("src", os.path.join(home, "apps", "real", "current"))
+            with open(os.path.join(home, "apps", "real", "main.go"), "w") as handle:
+                handle.write("package main\n")
+            link = helper._user_link_on_path
+            self.assertIsNone(link(home, home + "/apps/real/src"))
+            self.assertIsNone(link(home, home + "/apps/missing/deeper"))
+            self.assertEqual("out", link(home, home + "/out"))
+            self.assertEqual("out", link(home, home + "/out/etc"))
+            # A link that stays inside the home directory counts as well: the rule is "no link".
+            self.assertEqual("inside", link(home, home + "/inside/src"))
+            self.assertEqual("apps/real/current", link(home, home + "/apps/real/current"))
+            self.assertIsNone(link(home, "/etc"))
+
+            pw = SimpleNamespace(pw_name="runwaytest", pw_uid=10001, pw_gid=10001, pw_dir=home)
+            inspected = []
+
+            def as_user(_pw, func, *args, **kwargs):
+                if func is helper._user_inspect_app_root:
+                    inspected.append(args[0])
+                return func(*args)
+
+            payload = {"domain_id": 17, "sysuser": "runwaytest", "runtime": "go", "no_links": True}
+            with mock.patch.object(helper, "v_sysuser", return_value=pw), \
+                    mock.patch.object(helper, "call_as_user", side_effect=as_user), \
+                    mock.patch.object(helper, "read_json", return_value=None), \
+                    mock.patch.object(helper, "app_status", return_value={}), \
+                    mock.patch.object(helper, "toolchain_list", return_value=[]), \
+                    mock.patch.object(helper, "build_deps_status", return_value={}):
+                for root in ("out", "out/etc", "inside/src", "apps/real/current"):
+                    with self.subTest(app_root=root), self.assertRaises(helper.HelperError) as refused:
+                        helper.cmd_app_page(dict(payload, app_root=root))
+                    self.assertEqual("app_root_link", refused.exception.code)
+                self.assertEqual([], inspected)
+                with self.assertRaises(helper.HelperError):
+                    helper.cmd_app_page(dict(payload, app_root="../outside"))
+                self.assertEqual([], inspected)
+                # The helper reads every path relative to the home directory (the panel refuses an
+                # absolute path outside it before the helper is called).
+                self.assertEqual(home + "/etc", helper.cmd_app_page(dict(payload, app_root="/etc"))["inspect"]["path"])
+                page = helper.cmd_app_page(dict(payload, app_root="apps/real"))
+                self.assertEqual(home + "/apps/real", page["inspect"]["path"])
+                self.assertTrue(page["inspect"]["exists"])
+                self.assertFalse(page["inspect"]["not_dir"])
+                missing = helper.cmd_app_page(dict(payload, app_root="apps/new"))["inspect"]
+                self.assertEqual((False, False), (missing["exists"], missing["not_dir"]))
+                # A file is no folder either, but "not_dir" tells it from a free path (where a
+                # deployment would create the folder).
+                file_root = helper.cmd_app_page(dict(payload, app_root="apps/real/main.go"))["inspect"]
+                self.assertEqual((False, True, []), (file_root["exists"], file_root["not_dir"], file_root["entries"]))
+                # Without the flag (the stored application root) a link is followed as before.
+                page = helper.cmd_app_page(dict(payload, app_root="inside", no_links=False))
+                self.assertTrue(page["inspect"]["exists"])
+                self.assertEqual([home + "/etc", home + "/apps/real", home + "/apps/new", home + "/apps/real/main.go", home + "/inside"],
+                                 inspected)
 
     def test_isolation_detected_sockets_handles_missing_paths(self):
         sockets = self.helper.isolation_detected_sockets()

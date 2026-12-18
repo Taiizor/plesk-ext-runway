@@ -17,6 +17,75 @@ class Modules_Runway_App
 {
     const SETTING_KEY = 'runwayApp';
     const LIMITS_KEY = 'runwayLimits';
+    /**
+     * Saved changes that wait for a restart or a deployment ("Pending changes", docs/DESIGN.md
+     * section 6): {"level": "restart"|"build", "since": <epoch seconds>, "fields": [...]}.
+     */
+    const PENDING_KEY = 'runwayPending';
+    /**
+     * Hash of the server policy block that the last apply sent (limits, build limits and timeout,
+     * the zero-downtime timeouts within the server's caps); policyDrift() compares it.
+     */
+    const APPLIED_KEY = 'runwayApplied';
+
+    /**
+     * What a save does to the running application (docs/DESIGN.md section 6, "Save and apply"):
+     * nothing, in effect at once without touching the process, a restart, or a build and restart.
+     * Ordered: the effect of a save is the highest level among the fields that changed.
+     */
+    const EFFECT_NONE = 'none';
+    const EFFECT_LIVE = 'live';
+    const EFFECT_RESTART = 'restart';
+    const EFFECT_BUILD = 'build';
+    const EFFECT_LEVELS = [self::EFFECT_NONE, self::EFFECT_LIVE, self::EFFECT_RESTART, self::EFFECT_BUILD];
+
+    /**
+     * Every field of a save: the level its change needs, and whether the web server configuration
+     * of the domain must be regenerated for it ("web": the fields WebConfig renders, plus the ones
+     * that move the application or its standby port). "mode" is live between web and path and a
+     * restart when either side is worker (fieldEffect()). The table reaches the frontend through
+     * api/context ("saveModel"), so both sides decide from one source. port and switchable belong
+     * to the helper and are no fields of a save; documentRoot is Plesk's setting (ApiController).
+     */
+    const FIELD_EFFECTS = [
+        'enabled' => ['level' => self::EFFECT_BUILD, 'web' => true],
+        'runtime' => ['level' => self::EFFECT_BUILD, 'web' => false],
+        'toolchain' => ['level' => self::EFFECT_BUILD, 'web' => false],
+        'appRoot' => ['level' => self::EFFECT_BUILD, 'web' => true],
+        'buildCmd' => ['level' => self::EFFECT_BUILD, 'web' => false],
+        'startCmd' => ['level' => self::EFFECT_RESTART, 'web' => false],
+        'env' => ['level' => self::EFFECT_RESTART, 'web' => false],
+        'workers' => ['level' => self::EFFECT_RESTART, 'web' => false],
+        'listen' => ['level' => self::EFFECT_RESTART, 'web' => true],
+        'mode' => ['level' => self::EFFECT_LIVE, 'web' => true],
+        'mountPath' => ['level' => self::EFFECT_LIVE, 'web' => true],
+        'staticPaths' => ['level' => self::EFFECT_LIVE, 'web' => true],
+        'proxyTimeout' => ['level' => self::EFFECT_LIVE, 'web' => true],
+        'proxyBuffering' => ['level' => self::EFFECT_LIVE, 'web' => true],
+        'documentRoot' => ['level' => self::EFFECT_LIVE, 'web' => true],
+        'healthPath' => ['level' => self::EFFECT_LIVE, 'web' => false],
+        'healthMatch' => ['level' => self::EFFECT_LIVE, 'web' => false],
+        'healthWatch' => ['level' => self::EFFECT_LIVE, 'web' => false],
+        'healthWatchInterval' => ['level' => self::EFFECT_LIVE, 'web' => false],
+        'healthWatchFailures' => ['level' => self::EFFECT_LIVE, 'web' => false],
+        'autoDeploy' => ['level' => self::EFFECT_LIVE, 'web' => false],
+        'zeroDowntime' => ['level' => self::EFFECT_LIVE, 'web' => true],
+        'readyTimeout' => ['level' => self::EFFECT_LIVE, 'web' => true],
+        'drainSeconds' => ['level' => self::EFFECT_LIVE, 'web' => true],
+        'memoryMb' => ['level' => self::EFFECT_RESTART, 'web' => false],
+        'cpuPercent' => ['level' => self::EFFECT_RESTART, 'web' => false],
+        'tasks' => ['level' => self::EFFECT_RESTART, 'web' => false],
+    ];
+
+    /**
+     * Fields of level restart or build that may be saved without applying while the application
+     * runs (apply: "defer"): nothing else on the server depends on them. The helper still writes
+     * them at once; only the running web process keeps the old values until it restarts.
+     */
+    const DEFERRABLE = ['env', 'startCmd', 'buildCmd'];
+
+    /** title_key of the deploy jobs that build or fetch (helper deploy_title()): they resolve every pending change. */
+    const BUILD_JOB_TITLES = ['deploy_build', 'deploy_fetch', 'deploy_build_only', 'deploy_fetch_only'];
 
     const RUNTIME_GO = 'go';
     const RUNTIME_RUST = 'rust';
@@ -33,12 +102,30 @@ class Modules_Runway_App
     const MAX_STATIC_PATHS = 20;
 
     /**
+     * Upper limits of the resource limits an administrator may set per domain (0 = unlimited);
+     * the server settings of the same names have the same ranges (Settings::ranges()).
+     */
+    const LIMIT_MAX = ['memoryMb' => 1048576, 'cpuPercent' => 25600, 'tasks' => 1000000];
+
+    /** The value of a limit in api/app/save that removes the domain's own value (A12). */
+    const LIMIT_DEFAULT = 'default';
+
+    /** Seconds a one-off command of api/app/task may run (runTask()). */
+    const TASK_TIMEOUT_MIN = 5;
+    const TASK_TIMEOUT_MAX = 300;
+
+    /**
      * Additional processes (docs/DESIGN.md section 6, "workers"): at most this many long-running
      * commands next to the web process; names as RE_PROCESS_NAME in the helper, commands with the
      * rules of the start command.
      */
     const MAX_WORKERS = 5;
     const RE_WORKER_NAME = '/^[a-z][a-z0-9-]{0,29}$/D';
+    /**
+     * The name that stands for the application's own process where one process is chosen
+     * (api/app/logs?process=web): no additional process can be saved under it.
+     */
+    const WEB_PROCESS = 'web';
 
     /** Zero-downtime deployments (docs/DESIGN.md section 12): defaults and lower limits of the timeouts. */
     const READY_TIMEOUT_DEFAULT = 60;
@@ -150,6 +237,18 @@ class Modules_Runway_App
     private $limitsChanged = false;
 
     /**
+     * @var string[] The limits this domain sets itself (stored in LIMITS_KEY); the others follow
+     *               the server defaults (adminLimits())
+     */
+    private $limitOverrides = [];
+
+    /**
+     * @var array|null Why the last update() refused, when the client reacts to the kind:
+     *                 ['code' => plan_runtime|max_apps, 'params' => [...]] (see refusal())
+     */
+    private $refusal = null;
+
+    /**
      * Environment variables (KEY => value). null = not loaded and not edited: the helper then
      * keeps the stored ones. Never persisted in the Plesk database.
      *
@@ -167,6 +266,7 @@ class Modules_Runway_App
         unset($this->data['env']);
         // Limits always come from the admin-only storage (see adminLimits()).
         $this->data = array_merge($this->data, self::adminLimits($domain));
+        $this->limitOverrides = self::storedLimitKeys($domain);
     }
 
     /**
@@ -232,6 +332,97 @@ class Modules_Runway_App
             }
         }
         return $limits;
+    }
+
+    /**
+     * The server defaults of the three resource limits (api/app limitDefaults, A12): what a
+     * limit without a value of its own follows.
+     *
+     * @return array memoryMb, cpuPercent, tasks
+     */
+    public static function limitDefaults()
+    {
+        $defaults = [];
+        foreach (array_keys(self::LIMIT_MAX) as $key) {
+            $defaults[$key] = (int)Modules_Runway_Settings::get($key);
+        }
+        return $defaults;
+    }
+
+    /**
+     * The limits a domain sets itself: the keys of its stored limits (adminLimits() falls back per
+     * key). Before A12 a change of one limit stored all three, so such a domain overrides all three.
+     *
+     * @param pm_Domain $domain
+     * @return string[]
+     */
+    private static function storedLimitKeys(pm_Domain $domain)
+    {
+        $raw = $domain->getSetting(self::LIMITS_KEY, '');
+        $stored = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+        if (!is_array($stored)) {
+            return [];
+        }
+        return array_values(array_filter(array_keys(self::LIMIT_MAX), function ($key) use ($stored) {
+            return isset($stored[$key]);
+        }));
+    }
+
+    /**
+     * Which limits this domain sets itself (api/app limitOverrides, A12).
+     *
+     * @return array memoryMb, cpuPercent, tasks => bool
+     */
+    public function limitOverrides()
+    {
+        $overrides = [];
+        foreach (array_keys(self::LIMIT_MAX) as $key) {
+            $overrides[$key] = in_array($key, $this->limitOverrides, true);
+        }
+        return $overrides;
+    }
+
+    /**
+     * The smallest and largest value of every number field of the API (api/context fieldLimits,
+     * A13), by endpoint: "app" (api/app/save), "operations" (the options of api/app/operations),
+     * "schedules" (a task of api/app/schedules), "task" (api/app/task) and "settings" (the server
+     * settings of api/settings, administrators: the cards of the Server page). "zero": 0 is accepted
+     * as well and means "off" (the proxy timeout then follows the web server's default). The
+     * readiness timeout and the drain period end at the server's zero-downtime caps.
+     *
+     * @return array endpoint => field => {min, max[, zero]}
+     */
+    public static function fieldLimits()
+    {
+        $range = function ($min, $max) {
+            return ['min' => (int)$min, 'max' => (int)$max];
+        };
+        $caps = self::zeroDowntimeCaps();
+        $app = [
+            'healthWatchInterval' => $range(self::HEALTH_WATCH_INTERVAL_MIN, self::HEALTH_WATCH_INTERVAL_MAX),
+            'healthWatchFailures' => $range(self::HEALTH_WATCH_FAILURES_MIN, self::HEALTH_WATCH_FAILURES_MAX),
+            'proxyTimeout' => $range(self::PROXY_TIMEOUT_MIN, self::PROXY_TIMEOUT_MAX) + ['zero' => true],
+            'readyTimeout' => $range(self::READY_TIMEOUT_MIN, $caps['ready']),
+            'drainSeconds' => $range(self::DRAIN_SECONDS_MIN, $caps['drain']),
+        ];
+        foreach (self::LIMIT_MAX as $key => $max) {
+            $app[$key] = $range(0, $max);
+        }
+        $operations = [];
+        foreach (Modules_Runway_Settings::OPS_RANGES as $key => $bounds) {
+            $operations[$key] = $range($bounds[0], $bounds[1]);
+        }
+        $settings = [];
+        foreach (Modules_Runway_Settings::ranges() as $key => $bounds) {
+            $settings[$key] = $range($bounds[0], $bounds[1]);
+        }
+        return [
+            'app' => $app,
+            'operations' => $operations,
+            'schedules' => ['timeout' => $range(Modules_Runway_Schedules::TIMEOUT_MIN, Modules_Runway_Schedules::TIMEOUT_MAX)],
+            'task' => ['timeout' => $range(self::TASK_TIMEOUT_MIN, self::TASK_TIMEOUT_MAX)],
+            'settings' => $settings,
+        ];
     }
 
     /**
@@ -452,7 +643,7 @@ class Modules_Runway_App
     public static function changeDocumentRoot(pm_Domain $domain, $path)
     {
         if (!self::isValidDocumentRoot($path)) {
-            throw new Modules_Runway_Exception(pm_Locale::lmsg('errorDocumentRoot', ['max' => self::MAX_DOCUMENT_ROOT]));
+            throw new Modules_Runway_Exception(Modules_Runway_Text::lmsg('errorDocumentRoot', ['max' => self::MAX_DOCUMENT_ROOT]));
         }
         try {
             $result = pm_ApiCli::call('site', ['--update', (string)$domain->getName(), '-www-root', '/' . $path], pm_ApiCli::RESULT_FULL);
@@ -634,6 +825,31 @@ class Modules_Runway_App
     }
 
     /**
+     * An application root as typed: backslashes as slashes, surrounding blanks and slashes removed
+     * (a leading "/" is dropped, as it always was for api/app/save).
+     *
+     * @param mixed $value
+     * @return string
+     */
+    public static function cleanAppRoot($value)
+    {
+        return trim(str_replace('\\', '/', is_scalar($value) ? (string)$value : ''), " /");
+    }
+
+    /**
+     * Whether a cleaned application root (cleanAppRoot()) is a path inside the home directory: not
+     * empty, at most MAX_APP_ROOT characters of RE_APP_ROOT, no "." or ".." segment.
+     *
+     * @param string $appRoot
+     * @return bool
+     */
+    public static function isValidAppRoot($appRoot)
+    {
+        return is_string($appRoot) && $appRoot !== '' && strlen($appRoot) <= self::MAX_APP_ROOT
+            && preg_match(self::RE_APP_ROOT, $appRoot) && !preg_match('#(^|/)\.{1,2}(/|$)#', $appRoot);
+    }
+
+    /**
      * @param pm_Domain $domain
      * @return string Path relative to the subscription home directory
      */
@@ -798,6 +1014,39 @@ class Modules_Runway_App
             }
         }
         return $count;
+    }
+
+    /**
+     * How many enabled applications the subscription of a domain may have: the smaller of the
+     * server setting maxAppsPerSubscription and the plan's limit (app_count, with plan policies on).
+     *
+     * @param pm_Domain $domain
+     * @return int|null null: no limit; 0: the plan allows none
+     */
+    public static function maxApps(pm_Domain $domain)
+    {
+        $max = Modules_Runway_Settings::get('maxAppsPerSubscription');
+        $planMax = Modules_Runway_Policies::limit($domain, 'app_count');
+        if ($planMax === 0) {
+            return 0;
+        }
+        if ($planMax > 0) {
+            $max = $max > 0 ? min($max, $planMax) : $planMax;
+        }
+        return $max > 0 ? (int)$max : null;
+    }
+
+    /**
+     * "appLimit" of api/app: the limit of maxApps() and how much of it the other domains of the
+     * subscription use, as the check of update() counts them. Without a limit nothing is counted
+     * (used: null): counting reads every domain of the server.
+     *
+     * @return array ['max' => int|null, 'used' => int|null]
+     */
+    public function appLimit()
+    {
+        $max = self::maxApps($this->domain);
+        return ['max' => $max, 'used' => $max === null ? null : self::countOtherEnabledApps($this->domain)];
     }
 
     /**
@@ -991,6 +1240,403 @@ class Modules_Runway_App
         return $effective ? Modules_Runway_Policies::clamp($this->domain, $limits) : $limits;
     }
 
+    // -----------------------------------------------------------------------
+    // Save and apply (docs/DESIGN.md section 6): what a save changes and what that needs
+    // -----------------------------------------------------------------------
+
+    /**
+     * "saveModel" of api/context: the field table for the client, which computes the effect of a
+     * save before sending it. "mode:worker" is the level of a mode change with a worker on either side.
+     *
+     * @return array
+     */
+    public static function saveModel()
+    {
+        $effects = [];
+        foreach (self::FIELD_EFFECTS as $field => $rule) {
+            $effects[$field] = $rule['level'];
+            if ($field === 'mode') {
+                $effects['mode:worker'] = self::EFFECT_RESTART;
+            }
+        }
+        return ['version' => 1, 'levels' => self::EFFECT_LEVELS, 'effects' => $effects, 'deferrable' => self::DEFERRABLE];
+    }
+
+    /**
+     * The values a save can change, as the model holds them now: config() without the helper-owned
+     * port and switchable, and the limits as an administrator set them (not clamped by the plan).
+     * With $withEnv also the variables ("env"; null when the stored ones cannot be loaded, which
+     * changedFields() counts as a change). Taken before and after update() to see what a save changed.
+     *
+     * @param bool $withEnv
+     * @return array
+     */
+    public function snapshot($withEnv = false)
+    {
+        $snapshot = $this->config() + $this->limits(false);
+        unset($snapshot['port'], $snapshot['switchable']);
+        if ($withEnv) {
+            try {
+                $snapshot['env'] = $this->getEnv();
+            } catch (Exception $e) {
+                $snapshot['env'] = null;
+            }
+        }
+        return $snapshot;
+    }
+
+    /**
+     * Fields whose value differs between two snapshots, in the order of FIELD_EFFECTS. A field
+     * that one of them does not have is not compared ("env" when the request did not send it);
+     * the variables are compared as a set, so their order and the notation of the text do not count.
+     *
+     * @param array $before snapshot() before update()
+     * @param array $after snapshot() after it
+     * @return string[]
+     */
+    public static function changedFields(array $before, array $after)
+    {
+        $changed = [];
+        foreach (array_keys(self::FIELD_EFFECTS) as $field) {
+            if (!array_key_exists($field, $before) || !array_key_exists($field, $after)) {
+                continue;
+            }
+            if (self::comparable($field, $before[$field]) !== self::comparable($field, $after[$field])) {
+                $changed[] = $field;
+            }
+        }
+        return $changed;
+    }
+
+    /**
+     * @param string $field
+     * @param mixed $value
+     * @return string A text that is equal for equal values of the field
+     */
+    private static function comparable($field, $value)
+    {
+        if ($field === 'env') {
+            if (!is_array($value)) {
+                // Unknown variables never equal anything, not even other unknown ones.
+                return uniqid('unknown:', true);
+            }
+            $value = array_map('strval', $value);
+            ksort($value, SORT_STRING);
+            return (string)json_encode((object)$value);
+        }
+        if (is_bool($value) || is_int($value) || is_array($value)) {
+            return (string)json_encode($value);
+        }
+        return (string)json_encode($value === null ? '' : (string)$value);
+    }
+
+    /**
+     * The level one changed field needs: FIELD_EFFECTS, with the rule for "mode" (a restart when
+     * the application is or becomes a worker, which has no listener). A name the table does not
+     * know needs the highest level.
+     *
+     * @param string $field
+     * @param array $before
+     * @param array $after
+     * @return string
+     */
+    public static function fieldEffect($field, array $before = [], array $after = [])
+    {
+        if (!isset(self::FIELD_EFFECTS[$field])) {
+            return self::EFFECT_BUILD;
+        }
+        if ($field === 'mode' && ((isset($before['mode']) && $before['mode'] === self::MODE_WORKER)
+                || (isset($after['mode']) && $after['mode'] === self::MODE_WORKER))) {
+            return self::EFFECT_RESTART;
+        }
+        return self::FIELD_EFFECTS[$field]['level'];
+    }
+
+    /**
+     * The effect of a save: the highest level among the changed fields (none without any).
+     *
+     * @param string[] $changed changedFields()
+     * @param array $before
+     * @param array $after
+     * @return string none|live|restart|build
+     */
+    public static function effectOf(array $changed, array $before = [], array $after = [])
+    {
+        $level = 0;
+        foreach ($changed as $field) {
+            $level = max($level, (int)array_search(self::fieldEffect($field, $before, $after), self::EFFECT_LEVELS, true));
+        }
+        return self::EFFECT_LEVELS[$level];
+    }
+
+    /**
+     * The changed fields that wait when a save is not applied: those of level restart or build.
+     *
+     * @param string[] $changed
+     * @param array $before
+     * @param array $after
+     * @return string[]
+     */
+    public static function waitingFields(array $changed, array $before = [], array $after = [])
+    {
+        return array_values(array_filter($changed, function ($field) use ($before, $after) {
+            return in_array(self::fieldEffect($field, $before, $after), [self::EFFECT_RESTART, self::EFFECT_BUILD], true);
+        }));
+    }
+
+    /**
+     * Whether a change of these fields needs the web server configuration regenerated.
+     *
+     * @param string[] $changed
+     * @return bool
+     */
+    public static function needsWebConfig(array $changed)
+    {
+        foreach ($changed as $field) {
+            if (!isset(self::FIELD_EFFECTS[$field]) || self::FIELD_EFFECTS[$field]['web']) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Pending changes: saved, rendered, and waiting for a restart or a deployment
+    // -----------------------------------------------------------------------
+
+    /**
+     * The stored marker of a domain, validated.
+     *
+     * @param pm_Domain $domain
+     * @return array|null ['level' => restart|build, 'since' => int (epoch seconds), 'fields' => string[]]
+     */
+    public static function storedPending(pm_Domain $domain)
+    {
+        try {
+            $raw = $domain->getSetting(self::PENDING_KEY, '');
+        } catch (Exception $e) {
+            return null;
+        }
+        $data = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+        if (!is_array($data) || !isset($data['level'], $data['since']) || !is_numeric($data['since'])
+            || !in_array($data['level'], [self::EFFECT_RESTART, self::EFFECT_BUILD], true)) {
+            return null;
+        }
+        $fields = [];
+        foreach (isset($data['fields']) && is_array($data['fields']) ? $data['fields'] : [] as $field) {
+            if (is_string($field) && isset(self::FIELD_EFFECTS[$field]) && !in_array($field, $fields, true)) {
+                $fields[] = $field;
+            }
+        }
+        return ['level' => $data['level'], 'since' => (int)$data['since'], 'fields' => $fields];
+    }
+
+    /**
+     * @param array|null $marker storedPending()
+     * @return array|null The marker as the API reports it: since as an ISO time (UTC)
+     */
+    private static function pendingView($marker)
+    {
+        return $marker === null ? null
+            : ['level' => $marker['level'], 'since' => gmdate('Y-m-d\TH:i:s+00:00', $marker['since']), 'fields' => $marker['fields']];
+    }
+
+    /**
+     * @return array|null "pending" of the API: {level, since (ISO), fields}, null when nothing waits
+     */
+    public function pending()
+    {
+        return self::pendingView(self::storedPending($this->domain));
+    }
+
+    /**
+     * @return string|null restart|build: the level of the stored marker, null when nothing waits
+     */
+    public function pendingLevel()
+    {
+        $marker = self::storedPending($this->domain);
+        return $marker !== null ? $marker['level'] : null;
+    }
+
+    /**
+     * Whether no web process of the application runs or is about to: the helper's status names
+     * its unit inactive or failed, without a main process. Everything else counts as running (a
+     * unit that systemd is starting or restarting, a status that cannot be read), so that a
+     * marker is only ever cleared for a process that certainly starts with the saved values.
+     *
+     * @return bool
+     */
+    private function isDown()
+    {
+        try {
+            $status = Modules_Runway_Helper::call('app-status', ['domain_id' => (int)$this->domain->getId()]);
+        } catch (Exception $e) {
+            return false;
+        }
+        $service = is_array($status) && isset($status['service']) && is_array($status['service']) ? $status['service'] : [];
+        return isset($service['active_state']) && in_array($service['active_state'], ['inactive', 'failed'], true)
+            && empty($service['main_pid']);
+    }
+
+    /**
+     * Records changes that were saved without applying them. Levels and fields add up over several
+     * deferred saves; "since" is the time of the latest one, so only a restart (or build) after it
+     * resolves the marker.
+     *
+     * @param string $level restart|build
+     * @param string[] $fields The fields that wait (waitingFields())
+     */
+    public function deferPending($level, array $fields)
+    {
+        $current = self::storedPending($this->domain);
+        $build = $level === self::EFFECT_BUILD || ($current !== null && $current['level'] === self::EFFECT_BUILD);
+        $this->domain->setSetting(self::PENDING_KEY, json_encode([
+            'level' => $build ? self::EFFECT_BUILD : self::EFFECT_RESTART,
+            'since' => time(),
+            'fields' => array_values(array_unique(array_merge($current !== null ? $current['fields'] : [], array_values($fields)))),
+        ]));
+    }
+
+    /**
+     * Something restarted or built the application through the panel: a restart resolves a
+     * restart-level marker and keeps a build-level one (the build command still waits for a
+     * build); a build resolves both.
+     *
+     * @param string $event restart|build
+     */
+    public function resolvePending($event)
+    {
+        $marker = self::storedPending($this->domain);
+        if ($marker !== null && ($event === self::EFFECT_BUILD || $marker['level'] === self::EFFECT_RESTART)) {
+            $this->clearPending();
+        }
+    }
+
+    /** Forgets the marker (a build, a fetch, a sample, a recovery import, an isolation rebuild, removal). */
+    public function clearPending()
+    {
+        try {
+            if ((string)$this->domain->getSetting(self::PENDING_KEY, '') !== '') {
+                $this->domain->setSetting(self::PENDING_KEY, '');
+            }
+        } catch (Exception $e) {
+            Modules_Runway_Log::debug('The pending marker of ' . $this->domain->getName() . ' could not be cleared: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * After applyChanges(): clears the marker as far as that apply resolved it. A build that
+     * started resolves everything; a restart resolves the restart level, but only when the helper
+     * runs the application (a stopped, suspended or disabled one keeps its marker: the changes
+     * apply at its next start, which resolves it then); a build that could not start, and a
+     * render without a restart, resolve nothing.
+     *
+     * @param array $result applyChanges()
+     * @param string $level The level that was applied (live|restart|build)
+     */
+    public function settlePending(array $result, $level)
+    {
+        if (!empty($result['build'])) {
+            if ($result['buildError'] === null) {
+                $this->resolvePending(self::EFFECT_BUILD);
+            }
+        } elseif ($level !== self::EFFECT_LIVE && !empty($result['active'])) {
+            $this->resolvePending(self::EFFECT_RESTART);
+        }
+    }
+
+    /**
+     * The marker after a look at the helper's status, which makes it honest when a restart or a
+     * build happened outside the panel (CLI, trigger file, crash restart, reboot): a succeeded
+     * build or fetch job that finished after "since" resolves it, and so does, for a restart-level
+     * marker, a web process that started after "since". Only the marker that was compared is
+     * deleted: when a deferred save wrote a newer one meanwhile, that one stays.
+     *
+     * @param mixed $status Helper app-status (anything else: the marker is reported as stored)
+     * @return array|null "pending" of the API
+     */
+    public function pendingAfter($status)
+    {
+        $marker = self::storedPending($this->domain);
+        if ($marker === null || !is_array($status) || !self::statusResolves($marker, $status)) {
+            return self::pendingView($marker);
+        }
+        try {
+            // A fresh read: the request's own object may hold the settings it loaded earlier.
+            $fresh = self::storedPending(pm_Domain::getByDomainId((int)$this->domain->getId()));
+        } catch (Exception $e) {
+            return self::pendingView($marker);
+        }
+        if ($fresh !== null && $fresh['since'] !== $marker['since']) {
+            return self::pendingView($fresh);
+        }
+        $this->clearPending();
+        return null;
+    }
+
+    /**
+     * @param array $marker storedPending()
+     * @param array $status Helper app-status
+     * @return bool
+     */
+    private static function statusResolves(array $marker, array $status)
+    {
+        $deploy = isset($status['deploy']) && is_array($status['deploy']) ? $status['deploy'] : [];
+        if (isset($deploy['state'], $deploy['title_key']) && $deploy['state'] === 'succeeded'
+            && in_array($deploy['title_key'], self::BUILD_JOB_TITLES, true)
+            && self::isoEpoch(isset($deploy['finished_at']) ? $deploy['finished_at'] : null) > $marker['since']) {
+            return true;
+        }
+        $started = isset($status['service']['started_iso']) ? $status['service']['started_iso'] : null;
+        return $marker['level'] === self::EFFECT_RESTART && self::isoEpoch($started) > $marker['since'];
+    }
+
+    /**
+     * @param mixed $value ISO 8601 time of the helper ("2026-11-13T07:00:00+00:00")
+     * @return int Epoch seconds, 0 when it is not a time
+     */
+    private static function isoEpoch($value)
+    {
+        $epoch = is_string($value) && $value !== '' ? strtotime($value) : false;
+        return $epoch === false ? 0 : (int)$epoch;
+    }
+
+    // -----------------------------------------------------------------------
+    // Server policy that rides along with every apply
+    // -----------------------------------------------------------------------
+
+    /**
+     * @param array $payload payload()
+     * @return string Hash of what the payload takes from the server settings and the plan
+     */
+    private static function policyHash(array $payload)
+    {
+        return hash('sha256', (string)json_encode([
+            $payload['limits'], $payload['build_limits'], $payload['build_timeout'],
+            $payload['ready_timeout'], $payload['drain_seconds'],
+        ]));
+    }
+
+    /**
+     * Whether the next apply would also change the unit's limits because a server default, a plan
+     * cap or a zero-downtime cap changed since the last apply (every apply renders the whole unit).
+     * False while nothing was recorded yet (an application applied by an older version).
+     *
+     * @return bool
+     */
+    public function policyDrift()
+    {
+        if (!$this->configured) {
+            return false;
+        }
+        try {
+            $applied = (string)$this->domain->getSetting(self::APPLIED_KEY, '');
+            return $applied !== '' && $applied !== self::policyHash($this->payload());
+        } catch (Exception $e) {
+            return false;
+        }
+    }
+
     /**
      * Validates API input and merges it into the configuration (does not persist).
      * Fields missing from $values keep their current value; "env" is only changed when
@@ -1046,7 +1692,7 @@ class Modules_Runway_App
                 $raw = '0';
             }
             if (!ctype_digit($raw) || ((int)$raw !== 0 && ((int)$raw < self::PROXY_TIMEOUT_MIN || (int)$raw > self::PROXY_TIMEOUT_MAX))) {
-                $errors['proxyTimeout'][] = pm_Locale::lmsg('errorProxyTimeout', ['min' => self::PROXY_TIMEOUT_MIN, 'max' => self::PROXY_TIMEOUT_MAX]);
+                $errors['proxyTimeout'][] = Modules_Runway_Text::lmsg('errorProxyTimeout', ['min' => self::PROXY_TIMEOUT_MIN, 'max' => self::PROXY_TIMEOUT_MAX]);
             } else {
                 $data['proxyTimeout'] = (int)$raw;
             }
@@ -1076,7 +1722,7 @@ class Modules_Runway_App
             }
             $raw = is_scalar($values[$key]) && !is_bool($values[$key]) ? trim((string)$values[$key]) : 'x';
             if (!ctype_digit($raw) || (int)$raw < $rule[0] || (int)$raw > $rule[1]) {
-                $errors[$key][] = pm_Locale::lmsg($rule[2], ['min' => $rule[0], 'max' => $rule[1]]);
+                $errors[$key][] = Modules_Runway_Text::lmsg($rule[2], ['min' => $rule[0], 'max' => $rule[1]]);
                 continue;
             }
             $data[$key] = (int)$raw;
@@ -1094,9 +1740,8 @@ class Modules_Runway_App
         }
 
         if ($has('appRoot')) {
-            $appRoot = trim(str_replace('\\', '/', is_scalar($values['appRoot']) ? (string)$values['appRoot'] : ''), " /");
-            if ($appRoot === '' || strlen($appRoot) > self::MAX_APP_ROOT || !preg_match(self::RE_APP_ROOT, $appRoot)
-                || preg_match('#(^|/)\.{1,2}(/|$)#', $appRoot)) {
+            $appRoot = self::cleanAppRoot($values['appRoot']);
+            if (!self::isValidAppRoot($appRoot)) {
                 $errors['appRoot'][] = pm_Locale::lmsg('errorAppRoot');
             }
             $data['appRoot'] = $appRoot;
@@ -1146,7 +1791,7 @@ class Modules_Runway_App
             if (!self::isValidUrlPrefix($mountPath)) {
                 $errors['mountPath'][] = pm_Locale::lmsg('errorMountPath');
             } elseif (self::isReservedPath($mountPath)) {
-                $errors['mountPath'][] = pm_Locale::lmsg('errorMountPathReserved', ['path' => $mountPath]);
+                $errors['mountPath'][] = Modules_Runway_Text::lmsg('errorMountPathReserved', ['path' => $mountPath]);
             }
         }
 
@@ -1165,15 +1810,15 @@ class Modules_Runway_App
                         continue;
                     }
                     if (!self::isValidUrlPrefix($path)) {
-                        $errors['staticPaths'][] = pm_Locale::lmsg('errorStaticPath', ['path' => substr($path, 0, 100)]);
+                        $errors['staticPaths'][] = Modules_Runway_Text::lmsg('errorStaticPath', ['path' => substr($path, 0, 100)]);
                         continue;
                     }
                     $paths[$path] = true;
                 }
                 if (count($paths) > self::MAX_STATIC_PATHS) {
-                    $errors['staticPaths'][] = pm_Locale::lmsg('errorStaticPathsTooMany', ['max' => self::MAX_STATIC_PATHS]);
+                    $errors['staticPaths'][] = Modules_Runway_Text::lmsg('errorStaticPathsTooMany', ['max' => self::MAX_STATIC_PATHS]);
                 } elseif (strlen(implode('', array_keys($paths))) > self::MAX_STATIC_CHARS) {
-                    $errors['staticPaths'][] = pm_Locale::lmsg('errorStaticPathsTooLong', ['max' => self::MAX_STATIC_CHARS]);
+                    $errors['staticPaths'][] = Modules_Runway_Text::lmsg('errorStaticPathsTooLong', ['max' => self::MAX_STATIC_CHARS]);
                 }
             }
             $data['staticPaths'] = array_keys($paths);
@@ -1199,7 +1844,7 @@ class Modules_Runway_App
                 $expected = trim($values['healthMatch']);
                 $length = preg_match('//u', $expected) === 1 ? self::utf8Length($expected) : -1;
                 if ($length < 0 || $length > self::MAX_HEALTH_MATCH || preg_match(self::RE_HEALTH_MATCH_CTRL, $expected) !== 0) {
-                    $errors['healthMatch'][] = pm_Locale::lmsg('errorHealthMatch', ['max' => self::MAX_HEALTH_MATCH]);
+                    $errors['healthMatch'][] = Modules_Runway_Text::lmsg('errorHealthMatch', ['max' => self::MAX_HEALTH_MATCH]);
                 } elseif ($expected !== '' && $expected[0] === '{' && !self::isJsonObject($expected)) {
                     $errors['healthMatch'][] = pm_Locale::lmsg('errorHealthMatchJson');
                 }
@@ -1266,9 +1911,18 @@ class Modules_Runway_App
         }
 
         $limitsChanged = false;
+        $overrides = $this->limitOverrides;
         if ($isAdmin) {
-            foreach (['memoryMb' => 1048576, 'cpuPercent' => 25600, 'tasks' => 1000000] as $key => $max) {
+            foreach (self::LIMIT_MAX as $key => $max) {
                 if (!$has($key)) {
+                    continue;
+                }
+                // "default" (A12): the domain follows the server default of this limit again. Only
+                // the exact word: " default " or "Default" is the field error of a number.
+                if ($values[$key] === self::LIMIT_DEFAULT) {
+                    $data[$key] = (int)Modules_Runway_Settings::get($key);
+                    $overrides = array_values(array_diff($overrides, [$key]));
+                    $limitsChanged = true;
                     continue;
                 }
                 $raw = is_scalar($values[$key]) && !is_bool($values[$key]) ? trim((string)$values[$key]) : 'x';
@@ -1276,10 +1930,13 @@ class Modules_Runway_App
                     $raw = '0';
                 }
                 if (!ctype_digit($raw) || (int)$raw > $max) {
-                    $errors[$key][] = pm_Locale::lmsg('errorLimit', ['name' => pm_Locale::lmsg('field' . ucfirst($key))]);
+                    $errors[$key][] = Modules_Runway_Text::lmsg('errorLimit', ['name' => pm_Locale::lmsg('field' . ucfirst($key))]);
                     continue;
                 }
                 $data[$key] = (int)$raw;
+                if (!in_array($key, $overrides, true)) {
+                    $overrides[] = $key;
+                }
                 $limitsChanged = true;
             }
         }
@@ -1298,22 +1955,18 @@ class Modules_Runway_App
                         $longest = $size;
                     }
                 }
-                $errors[$field][] = pm_Locale::lmsg('errorConfigTooLarge', ['length' => $length, 'max' => self::MAX_CONFIG_CHARS]);
+                $errors[$field][] = Modules_Runway_Text::lmsg('errorConfigTooLarge', ['length' => $length, 'max' => self::MAX_CONFIG_CHARS]);
             }
         }
 
         // Applications per subscription: checked when an application gets enabled, so lowering
         // the limit never blocks saving applications that already run.
+        $refusal = null;
         if (!$errors && !empty($data['enabled']) && !$this->isEnabled()) {
-            $max = Modules_Runway_Settings::get('maxAppsPerSubscription');
-            $planMax = Modules_Runway_Policies::limit($this->domain, 'app_count');
-            if ($planMax === 0) {
-                $errors['enabled'][] = pm_Locale::lmsg('errorMaxApps', ['max' => 0]);
-            } elseif ($planMax > 0) {
-                $max = $max > 0 ? min($max, $planMax) : $planMax;
-            }
-            if ($max > 0 && self::countOtherEnabledApps($this->domain) >= $max) {
-                $errors['enabled'][] = pm_Locale::lmsg('errorMaxApps', ['max' => $max]);
+            $max = self::maxApps($this->domain);
+            if ($max !== null && ($max === 0 || self::countOtherEnabledApps($this->domain) >= $max)) {
+                $errors['enabled'][] = Modules_Runway_Text::lmsg('errorMaxApps', ['max' => $max]);
+                $refusal = ['code' => 'max_apps', 'params' => ['max' => $max]];
             }
         }
 
@@ -1321,16 +1974,31 @@ class Modules_Runway_App
                 || (!empty($data['enabled']) && !$this->isEnabled()))
             && !Modules_Runway_Policies::allows($this->domain, $data['runtime'])) {
             $errors['runtime'][] = pm_Locale::lmsg('errorPlanRuntime');
+            $refusal = ['code' => 'plan_runtime', 'params' => ['runtime' => (string)$data['runtime']]];
         }
+        $this->refusal = $errors ? $refusal : null;
 
         if (!$errors) {
             $this->data = $data;
             $this->limitsChanged = $this->limitsChanged || $limitsChanged;
+            $this->limitOverrides = $overrides;
             if ($env !== null) {
                 $this->env = $env;
             }
         }
         return $errors;
+    }
+
+    /**
+     * Why the last update() refused, when it is a refusal a client reacts to: the plan does not
+     * allow the runtime (plan_runtime) or the subscription has its maximum number of enabled
+     * applications (max_apps, params max). The field errors of update() carry the sentence.
+     *
+     * @return array|null ['code' => string, 'params' => array]
+     */
+    public function refusal()
+    {
+        return $this->refusal;
     }
 
     /**
@@ -1350,7 +2018,7 @@ class Modules_Runway_App
             return [];
         }
         if (count($raw) > self::MAX_WORKERS) {
-            $errors['workers'][] = pm_Locale::lmsg('errorWorkersCount', ['max' => self::MAX_WORKERS]);
+            $errors['workers'][] = Modules_Runway_Text::lmsg('errorWorkersCount', ['max' => self::MAX_WORKERS]);
             return [];
         }
         $workers = [];
@@ -1363,7 +2031,9 @@ class Modules_Runway_App
             }
             $name = isset($item['name']) && is_string($item['name']) ? trim($item['name']) : '';
             if (!preg_match(self::RE_WORKER_NAME, $name)) {
-                $errors[$field . '[name]'][] = pm_Locale::lmsg('errorWorkerName', ['max' => 30]);
+                $errors[$field . '[name]'][] = Modules_Runway_Text::lmsg('errorWorkerName', ['max' => 30]);
+            } elseif ($name === self::WEB_PROCESS) {
+                $errors[$field . '[name]'][] = Modules_Runway_Text::lmsg('errorWorkerNameReserved', ['name' => self::WEB_PROCESS]);
             } elseif (isset($names[$name])) {
                 $errors[$field . '[name]'][] = pm_Locale::lmsg('errorWorkerNameDuplicate');
             }
@@ -1371,7 +2041,7 @@ class Modules_Runway_App
             $command = isset($item['command']) && is_scalar($item['command']) && !is_bool($item['command'])
                 ? trim((string)$item['command']) : '';
             if ($command === '' || strlen($command) > self::MAX_START_CMD || preg_match('/[\x00-\x1f\x7f]/', $command)) {
-                $errors[$field . '[command]'][] = pm_Locale::lmsg('errorWorkerCmd', ['max' => self::MAX_START_CMD]);
+                $errors[$field . '[command]'][] = Modules_Runway_Text::lmsg('errorWorkerCmd', ['max' => self::MAX_START_CMD]);
             }
             $enabled = array_key_exists('enabled', $item) && $item['enabled'] !== null ? self::toBool($item['enabled']) : true;
             if ($enabled === null) {
@@ -1464,7 +2134,7 @@ class Modules_Runway_App
             }
             $pos = strpos($trimmed, '=');
             if ($pos === false) {
-                $errors[] = pm_Locale::lmsg('errorEnvLine', ['line' => $index + 1]);
+                $errors[] = Modules_Runway_Text::lmsg('errorEnvLine', ['line' => $index + 1]);
                 continue;
             }
             $key = trim(substr($trimmed, 0, $pos));
@@ -1477,19 +2147,19 @@ class Modules_Runway_App
                 $value = substr($value, 1, -1);
             }
             if (!preg_match(self::RE_ENV_KEY, $key)) {
-                $errors[] = pm_Locale::lmsg('errorEnvKey', ['key' => $key, 'line' => $index + 1]);
+                $errors[] = Modules_Runway_Text::lmsg('errorEnvKey', ['key' => $key, 'line' => $index + 1]);
                 continue;
             }
             if (in_array($key, self::$reservedEnv, true)) {
-                $errors[] = pm_Locale::lmsg('errorEnvReserved', ['key' => $key]);
+                $errors[] = Modules_Runway_Text::lmsg('errorEnvReserved', ['key' => $key]);
                 continue;
             }
             if (in_array($key, self::$loaderEnv, true)) {
-                $errors[] = pm_Locale::lmsg('errorEnvLoader', ['key' => $key]);
+                $errors[] = Modules_Runway_Text::lmsg('errorEnvLoader', ['key' => $key]);
                 continue;
             }
             if (strlen($value) > 8192 || preg_match('/[\x00-\x08\x0a-\x1f\x7f]/', $value)) {
-                $errors[] = pm_Locale::lmsg('errorEnvValue', ['key' => $key]);
+                $errors[] = Modules_Runway_Text::lmsg('errorEnvValue', ['key' => $key]);
                 continue;
             }
             $env[$key] = $value;
@@ -1653,22 +2323,31 @@ class Modules_Runway_App
      * @param bool $start Start the service at all (false when a deploy job builds and starts it)
      * @param bool $resume An explicit save by the user: clears a "stopped" application (Stop) so it
      *                     runs again. Reconcile and other automatic re-applies keep it stopped.
+     * @param bool $web Regenerate the web server configuration of the domain. false (a save whose
+     *                  changed fields do not touch it, applyChanges()) still regenerates it when
+     *                  the application was not configured before or the helper answers another
+     *                  port or another "switchable" than the stored ones.
      * @return array Helper response
      * @throws Modules_Runway_Exception
      */
-    public function apply($restart = true, $start = true, $resume = false)
+    public function apply($restart = true, $start = true, $resume = false, $web = true)
     {
         $payload = $this->payload($restart);
         $payload['start'] = (bool)$start;
         $payload['resume'] = (bool)$resume;
+        $rendered = [$this->configured, (int)$this->data['port'], !empty($this->data['switchable'])];
         $result = Modules_Runway_Helper::call('app-apply', $payload);
         $this->data['port'] = isset($result['port']) ? (int)$result['port'] : 0;
         // The web server snippet follows the helper: the zero-downtime pointer while a slot runs.
         $this->data['switchable'] = !empty($result['switchable']);
         $this->configured = true;
         $this->domain->setSetting('runwayPolicyApplied', Modules_Runway_Policies::enabled() ? '1' : '0');
+        // The policy block this apply rendered into the units (policyDrift()).
+        $this->domain->setSetting(self::APPLIED_KEY, self::policyHash($payload));
         $this->save();
-        Modules_Runway_WebConfig::reconfigure($this->domain);
+        if ($web || $rendered !== [true, (int)$this->data['port'], (bool)$this->data['switchable']]) {
+            Modules_Runway_WebConfig::reconfigure($this->domain);
+        }
         return $result;
     }
 
@@ -1683,10 +2362,41 @@ class Modules_Runway_App
      */
     public function applyAndDeploy()
     {
-        $build = !empty($this->data['enabled'])
+        return $this->applyChanges(self::EFFECT_BUILD, true);
+    }
+
+    /**
+     * applyAndDeploy() for a save that knows what it changed (api/app/save with apply: "auto" or
+     * "defer", docs/DESIGN.md section 6). The configuration is always stored and rendered; the
+     * level says what happens to the process:
+     *  - live: nothing (app-apply with restart and start false);
+     *  - restart: it restarts (a zero-downtime application switches where it can);
+     *  - build: an enabled application with a build command on an active domain is rendered
+     *    without starting and built by a deploy job that restarts it after a successful build;
+     *    any other one takes the restart path.
+     * $resume as in apply(): true only for an explicit start (enabling), which clears "stopped";
+     * without it a stopped application stays stopped (a build then builds and does not start it).
+     * The web server configuration is regenerated only when a changed field needs it
+     * (needsWebConfig()) or apply() finds another port or pointer; $changed null regenerates it.
+     *
+     * @param string $level live|restart|build
+     * @param bool $resume
+     * @param string[]|null $changed changedFields(), null when unknown
+     * @return array ['build' => bool (a build was requested), 'buildError' => string|null,
+     *               'job' => string|null (the deploy job of a build or of a zero-downtime switch),
+     *               'active' => bool (the helper runs the application: enabled, the domain active,
+     *               not stopped by the user or for safety)]
+     * @throws Modules_Runway_Exception When the configuration could not be applied
+     */
+    public function applyChanges($level, $resume, $changed = null)
+    {
+        $web = $changed === null || self::needsWebConfig($changed);
+        $live = $level === self::EFFECT_LIVE;
+        $build = $level === self::EFFECT_BUILD
+            && !empty($this->data['enabled'])
             && trim((string)$this->data['buildCmd']) !== ''
             && self::domainIsActive($this->domain);
-        $result = $this->apply(!$build, !$build, true);
+        $result = $live ? $this->apply(false, false, false, $web) : $this->apply(!$build, !$build, (bool)$resume, $web);
         // Without a build, the restart of a zero-downtime application is a switch job of app-apply.
         $job = isset($result['job']) && is_string($result['job']) && $result['job'] !== '' ? $result['job'] : null;
         $buildError = null;
@@ -1699,7 +2409,10 @@ class Modules_Runway_App
                 $buildError = $e->getMessage();
             }
         }
-        return ['build' => $build, 'buildError' => $buildError, 'job' => $job];
+        $state = isset($result['state']) && is_array($result['state']) ? $result['state'] : [];
+        $active = !empty($this->data['enabled']) && empty($state['stopped']) && empty($state['tampered'])
+            && empty($state['suspended']) && self::domainIsActive($this->domain);
+        return ['build' => $build, 'buildError' => $buildError, 'job' => $job, 'active' => $active];
     }
 
     /**
@@ -1713,6 +2426,9 @@ class Modules_Runway_App
     {
         $this->domain->setSetting(self::SETTING_KEY, '');
         $this->domain->setSetting('runwayRecoveryBackup', '0');
+        // Nothing waits and nothing is rendered any more.
+        $this->domain->setSetting(self::PENDING_KEY, '');
+        $this->domain->setSetting(self::APPLIED_KEY, '');
         Modules_Runway_WebConfig::reconfigure($this->domain);
         Modules_Runway_Helper::call('app-remove', ['domain_id' => (int)$this->domain->getId()]);
         $this->configured = false;
@@ -1736,9 +2452,25 @@ class Modules_Runway_App
             unset($stored['workers']);
         }
         $this->domain->setSetting(self::SETTING_KEY, json_encode($stored, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-        if ($this->limitsChanged) {
-            $this->domain->setSetting(self::LIMITS_KEY, json_encode($this->limits(false)));
+        $this->storeLimits();
+    }
+
+    /**
+     * Stores the limits an administrator changed in this request: only the ones the domain sets
+     * itself (A12; the others follow the server defaults), nothing when none is left. Also called
+     * alone by a save that changes no value (a "default" equal to the domain's own value).
+     *
+     * @return bool Whether anything was written
+     */
+    public function storeLimits()
+    {
+        if (!$this->limitsChanged) {
+            return false;
         }
+        $own = array_intersect_key($this->limits(false), array_flip($this->limitOverrides));
+        $this->domain->setSetting(self::LIMITS_KEY, $own ? json_encode($own) : '');
+        $this->limitsChanged = false;
+        return true;
     }
 
     /** Recovery always allocates destination ports and rebuilds helper-owned service state. */
@@ -1756,18 +2488,27 @@ class Modules_Runway_App
      *
      * @param array[] $documentRoots documentRoots(): the inspection names the one the
      *                               application root lies in with symbolic links resolved
+     * @param string|null $appRoot Another folder to inspect instead of the stored application root
+     *                             (api/app?app_root=, validated by the caller: cleanAppRoot() and
+     *                             isValidAppRoot()). The helper then refuses a folder that is, or
+     *                             lies below, a symbolic link (code app_root_link) before it
+     *                             reads anything.
      * @return array
      * @throws Modules_Runway_Exception
      */
-    public function loadPage(array $documentRoots = [])
+    public function loadPage(array $documentRoots = [], $appRoot = null)
     {
-        $result = Modules_Runway_Helper::call('app-page', [
+        $payload = [
             'domain_id' => (int)$this->domain->getId(),
             'sysuser' => (string)$this->domain->getSysUserLogin(),
-            'app_root' => (string)$this->data['appRoot'],
+            'app_root' => $appRoot !== null ? (string)$appRoot : (string)$this->data['appRoot'],
             'runtime' => (string)$this->data['runtime'],
             'document_roots' => array_column($documentRoots, 'path'),
-        ]);
+        ];
+        if ($appRoot !== null) {
+            $payload['no_links'] = true;
+        }
+        $result = Modules_Runway_Helper::call('app-page', $payload);
         if ($this->env === null) {
             $this->env = isset($result['config']['env']) && is_array($result['config']['env'])
                 ? $result['config']['env']
@@ -1777,11 +2518,14 @@ class Modules_Runway_App
     }
 
     /**
-     * @return array Service status from the helper
+     * @return array Service status from the helper, plus "pending": the changes that wait for a
+     *               restart or a deployment after comparing the marker with this status (pendingAfter())
      */
     public function status()
     {
-        return Modules_Runway_Helper::call('app-status', ['domain_id' => (int)$this->domain->getId()]);
+        $status = Modules_Runway_Helper::call('app-status', ['domain_id' => (int)$this->domain->getId()]);
+        $status['pending'] = $this->pendingAfter($status);
+        return $status;
     }
 
     /**
@@ -1795,7 +2539,7 @@ class Modules_Runway_App
     public function control($op, $plain = false)
     {
         if (!$this->isConfigured()) {
-            throw new Modules_Runway_Exception(pm_Locale::lmsg('errorNotConfigured'));
+            throw Modules_Runway_Exception::coded(pm_Locale::lmsg('errorNotConfigured'), 'not_configured');
         }
         $domainId = (int)$this->domain->getId();
         switch ($op) {
@@ -1806,7 +2550,18 @@ class Modules_Runway_App
                 if ($op === 'restart' && $plain) {
                     $payload['plain'] = true;
                 }
+                // Start does nothing to an application that runs already: only the start of one
+                // that did not run puts the saved values into effect. Asked before the action,
+                // and only while a restart-level marker waits (one more helper call).
+                $wasDown = $op === 'start' && $this->pendingLevel() === self::EFFECT_RESTART && $this->isDown();
                 $result = Modules_Runway_Helper::call('app-action', $payload);
+                if ($op === 'restart' || $wasDown) {
+                    // The process starts with the saved values: changes that waited for a restart
+                    // are in effect (a build-level marker waits for a build). Stop keeps the marker,
+                    // and so does Start of a running application (the status read resolves it once
+                    // the process really starts again, pendingAfter()).
+                    $this->resolvePending(self::EFFECT_RESTART);
+                }
                 if (!empty($result['job'])) {
                     return ['message' => pm_Locale::lmsg('messageSwitchStarted'), 'job' => (string)$result['job']];
                 }
@@ -1816,6 +2571,8 @@ class Modules_Runway_App
                 return ['message' => pm_Locale::lmsg('messageAction_' . $op)];
             case 'deploy':
                 $result = Modules_Runway_Helper::call('app-deploy', ['domain_id' => $domainId, 'build' => true, 'start' => true]);
+                // Cleared when the job starts, not when it succeeds: a failed build is reported by the status.
+                $this->resolvePending(self::EFFECT_BUILD);
                 return ['message' => pm_Locale::lmsg('messageDeployStarted'), 'job' => $result['job']];
             default:
                 throw new Modules_Runway_ValidationException(['op' => [pm_Locale::lmsg('errorInvalidOperation')]]);
@@ -1834,7 +2591,7 @@ class Modules_Runway_App
     public function runTask($command, $timeout = 60, $actor = 'panel')
     {
         if (!$this->isConfigured()) {
-            throw new Modules_Runway_Exception(pm_Locale::lmsg('errorNotConfigured'));
+            throw Modules_Runway_Exception::coded(pm_Locale::lmsg('errorNotConfigured'), 'not_configured');
         }
         $cmd = is_scalar($command) && !is_bool($command) ? trim((string)$command) : '';
         if ($cmd === '' || strlen($cmd) > 1000 || preg_match('/[\x00-\x1f\x7f]/', $cmd)) {
@@ -1843,7 +2600,7 @@ class Modules_Runway_App
         $seconds = 60;
         if ($timeout !== null && $timeout !== '') {
             $raw = is_scalar($timeout) && !is_bool($timeout) ? trim((string)$timeout) : 'x';
-            if (!ctype_digit($raw) || (int)$raw < 5 || (int)$raw > 300) {
+            if (!ctype_digit($raw) || (int)$raw < self::TASK_TIMEOUT_MIN || (int)$raw > self::TASK_TIMEOUT_MAX) {
                 throw new Modules_Runway_ValidationException(['timeout' => [pm_Locale::lmsg('errorTaskTimeout')]]);
             }
             $seconds = (int)$raw;
@@ -1914,6 +2671,8 @@ class Modules_Runway_App
                 'build' => (bool)$fetch['build'],
             ],
         ]);
+        // The job restarts the application with what is stored (and builds when asked to).
+        $this->resolvePending(self::EFFECT_BUILD);
         return isset($result['job']) ? (string)$result['job'] : 'deploy-' . (int)$this->domain->getId();
     }
 

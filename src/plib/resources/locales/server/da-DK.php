@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'En applikation kan højst have %%max%% ekstra processer.',
     'errorWorkerName' => 'Navnet skal starte med et lille bogstav og må kun indeholde små bogstaver, cifre og bindestreger (højst %%max%% tegn).',
     'errorWorkerNameDuplicate' => 'En anden proces har allerede dette navn.',
+    'errorWorkerNameReserved' => 'Navnet "%%name%%" er reserveret til selve applikationen. Vælg et andet navn.',
     'errorWorkerCmd' => 'Angiv processens kommando: én linje uden kontroltegn (maks. %%max%% tegn).',
     'errorProxyTimeout' => 'Proxy-timeout skal være 0 eller et helt antal sekunder mellem %%min%% og %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Vis gemte udgivelser for et domæne: --releases <domæne> [-json]',
     'cli.commands.rollback' => 'Rul et domæne tilbage til en gemt udgivelse og vent på resultatet: --rollback <domæne> <udgivelse> [-no-wait]',
     'cli.commands.task' => 'Kører en afgrænset engangskommando i applikationens miljø: --task <domæne> -cmd=<kommando> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Gemt. Ændringerne er trådt i kraft.',
+    'messageSavedPendingRestart' => 'Gemt. Ændringerne træder i kraft ved næste genstart.',
+    'messageSavedPendingBuild' => 'Gemt. Ændringerne træder i kraft ved næste udrulning.',
+    'messageSavedStopped' => 'Gemt. Applikationen kører ikke. Ændringerne gælder, når den starter.',
+    'messageSavedBuildingStopped' => 'Gemt. Applikationen bygges og forbliver stoppet.',
+    'errorApplyMode' => 'Ukendt tilstand for anvendelse af ændringerne.',
+    'errorApplyDefer' => 'Disse ændringer kan ikke vente. Gem og anvend dem nu.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Ukendt præference eller værdi.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Applikationsroden og mapperne på dens sti må ikke være symbolske links. Angiv den mappe, linket peger på.',
 ];

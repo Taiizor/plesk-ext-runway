@@ -413,7 +413,7 @@ class Modules_Runway_Cli
     {
         $this->requireConfigured($domain);
         Modules_Runway_Helper::call('app-action', ['domain_id' => (int)$domain->getId(), 'action' => $action]);
-        $this->line(pm_Locale::lmsg('messageAction_' . $action));
+        $this->message(pm_Locale::lmsg('messageAction_' . $action));
         return self::EXIT_OK;
     }
 
@@ -436,7 +436,7 @@ class Modules_Runway_Cli
         }
         $result = Modules_Runway_Helper::call('app-action', $payload);
         if (empty($result['job'])) {
-            $this->line($plain ? pm_Locale::lmsg('messageAction_restartPlain') : pm_Locale::lmsg('messageAction_restart'));
+            $this->message($plain ? pm_Locale::lmsg('messageAction_restartPlain') : pm_Locale::lmsg('messageAction_restart'));
             return self::EXIT_OK;
         }
         $job = (string)$result['job'];
@@ -571,7 +571,7 @@ class Modules_Runway_Cli
         }
         $result = $app->applyAndDeploy();
         if ($result['buildError'] !== null) {
-            $this->error(pm_Locale::lmsg('messageSavedBuildNotStarted', ['details' => $result['buildError']]));
+            $this->error(Modules_Runway_Text::lmsg('messageSavedBuildNotStarted', ['details' => $result['buildError']]));
             return self::EXIT_FAILED;
         }
         if ($result['build']) {
@@ -1028,11 +1028,26 @@ class Modules_Runway_Cli
     }
 
     /**
+     * A message in the user's language on standard output, without the isolates that the user
+     * interface needs (Modules_Runway_Text::plain()).
+     *
+     * @param string $text
+     */
+    private function message($text)
+    {
+        $this->line(Modules_Runway_Text::plain($text));
+    }
+
+    /**
+     * An error on standard error. Validation and exception messages are written for the user
+     * interface: their isolates (U+2066 to U+2069, Modules_Runway_Text) are removed, a terminal
+     * would print them as they are.
+     *
      * @param string $text
      */
     private function error($text)
     {
-        call_user_func($this->stderr, $text . "\n");
+        call_user_func($this->stderr, Modules_Runway_Text::plain($text) . "\n");
     }
 
     /**

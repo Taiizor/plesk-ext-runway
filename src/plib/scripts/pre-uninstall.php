@@ -34,10 +34,20 @@ try {
     echo 'Runway: warning: cleanup failed: ' . $e->getMessage() . "\n";
 }
 
+// The interface preferences of every account (client settings, or the fallback extension settings).
+try {
+    Modules_Runway_Prefs::forgetAll();
+} catch (Exception $e) {
+    echo 'Runway: warning: ' . $e->getMessage() . "\n";
+}
+
 // Remove the proxy snippets: clear the setting first so the hook returns nothing.
 foreach ($domains as $domain) {
     try {
         $domain->setSetting(Modules_Runway_App::SETTING_KEY, '');
+        // What the panel remembered about the applied state goes with the application.
+        $domain->setSetting(Modules_Runway_App::PENDING_KEY, '');
+        $domain->setSetting(Modules_Runway_App::APPLIED_KEY, '');
         Modules_Runway_WebConfig::reconfigure($domain);
     } catch (Exception $e) {
         echo 'Runway: warning: ' . $domain->getName() . ': ' . $e->getMessage() . "\n";

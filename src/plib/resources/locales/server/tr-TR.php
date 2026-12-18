@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Bir uygulamanın en fazla %%max%% ek süreci olabilir.',
     'errorWorkerName' => 'Ad küçük bir harfle başlamalı ve yalnızca küçük harfler, rakamlar ve kısa çizgiler içermelidir (en fazla %%max%% karakter).',
     'errorWorkerNameDuplicate' => 'Bu ad başka bir süreç tarafından kullanılıyor.',
+    'errorWorkerNameReserved' => '"%%name%%" adı uygulamanın kendisi için ayrılmıştır. Başka bir ad seçin.',
     'errorWorkerCmd' => 'Sürecin komutunu girin: kontrol karakteri içermeyen tek bir satır (en fazla %%max%% karakter).',
     'errorProxyTimeout' => 'Proxy zaman aşımı 0 veya %%min%% ile %%max%% arasında bir tam sayı saniye olmalıdır.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Bir alan adı için saklanan sürümleri listeler: --releases <alan-adı> [-json]',
     'cli.commands.rollback' => 'Bir alan adını saklanan bir sürüme geri alır ve sonucu bekler: --rollback <alan-adı> <sürüm> [-no-wait]',
     'cli.commands.task' => 'Uygulama ortamında sınırlı tek seferlik komut çalıştırır: --task <alan-adı> -cmd=<komut> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Kaydedildi. Değişiklikler yürürlükte.',
+    'messageSavedPendingRestart' => 'Kaydedildi. Değişiklikler bir sonraki yeniden başlatmada geçerli olur.',
+    'messageSavedPendingBuild' => 'Kaydedildi. Değişiklikler bir sonraki dağıtımda geçerli olur.',
+    'messageSavedStopped' => 'Kaydedildi. Uygulama çalışmıyor. Değişiklikler uygulama başlatıldığında geçerli olur.',
+    'messageSavedBuildingStopped' => 'Kaydedildi. Uygulama derleniyor ve durdurulmuş olarak kalacak.',
+    'errorApplyMode' => 'Değişikliklerin yürürlüğe girme biçimi bilinmiyor.',
+    'errorApplyDefer' => 'Bu değişiklikler bekleyemez. Kaydedin ve hemen yürürlüğe koyun.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Bilinmeyen tercih veya değer.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Uygulama kökü ve yolundaki klasörler sembolik bağlantı olamaz. Bağlantının gösterdiği klasörü girin.',
 ];

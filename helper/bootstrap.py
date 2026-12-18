@@ -83,7 +83,11 @@ USER_PATH = "/usr/local/bin:/usr/bin:/bin"
 
 UNIT_APP = "runway-app-%d.service"
 UNIT_DEPLOY = "runway-deploy-%d.service"
+# The trigger watchers: one .path unit per trigger file (render_deploy_paths()); both start the
+# deploy unit. UNIT_PATH watches tmp/deploy.txt (until 1.6.0 it watched both files),
+# UNIT_PATH_RESTART tmp/restart.txt.
 UNIT_PATH = "runway-deploy-%d.path"
+UNIT_PATH_RESTART = "runway-deploy-%d-restart.path"
 UNIT_ADMIN_JOB = "runway-job-admin.service"
 # Zero-downtime deployments (docs/DESIGN.md section 12): two slot units per application, the
 # live one carries the traffic; runway-converge.service repairs interrupted switches at boot.

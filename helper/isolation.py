@@ -179,16 +179,22 @@ def _isolation_relative(path, home):
     return relative
 
 
-def _isolation_open(home, relative, create=False):
-    """Pin customer directories without following any component, including a swapped parent."""
+def _isolation_open(home, relative, create=False, created=None):
+    """Pin customer directories without following any component, including a swapped parent.
+    With create, missing components are made; each one made is appended to the list `created`
+    (relative to home), so a refused change can take them away again."""
     fd = os.open(home, _DIR_FLAGS)
     try:
+        done = []
         for part in relative.split("/"):
             if part in ("", ".", "..") or "/" in part:
                 raise HelperError("Invalid isolation directory")
+            done.append(part)
             if create:
                 try:
                     os.mkdir(part, 0o750, dir_fd=fd)
+                    if created is not None:
+                        created.append("/".join(done))
                 except FileExistsError:
                     pass
             child = os.open(part, _DIR_FLAGS, dir_fd=fd)
@@ -203,29 +209,64 @@ def _isolation_open(home, relative, create=False):
 
 
 def _user_isolation_prepare(app_dir, home, domain_id, writable_paths, shared_paths):
+    """Makes the private home and the writable folders; returns the directories it made (relative
+    to home, outermost first)."""
+    created = []
     relative = _isolation_relative(app_dir, home)
     app_fd = _isolation_open(home, relative)
     os.close(app_fd)
     private = ".runway/isolation/%d/home" % domain_id
-    os.close(_isolation_open(home, private, create=True))
+    os.close(_isolation_open(home, private, create=True, created=created))
     for path in writable_paths:
         # Release shared paths are mounted separately; never descend through their symlinks.
         if any(path == item or path.startswith(item + "/") for item in shared_paths):
             continue
-        os.close(_isolation_open(home, relative + "/" + path, create=True))
+        os.close(_isolation_open(home, relative + "/" + path, create=True, created=created))
+    return created
+
+
+def _user_isolation_discard(home, created):
+    """Removes the directories a refused isolation change made, innermost first, when they are
+    still empty; never follows a link and leaves alone what is not an empty directory now."""
+    for relative in reversed(created):
+        parts = relative.split("/")
+        if any(part in ("", ".", "..") for part in parts):
+            raise HelperError("Invalid isolation directory")
+        try:
+            parent = _isolation_open(home, "/".join(parts[:-1])) if len(parts) > 1 else os.open(home, _DIR_FLAGS)
+        except (OSError, HelperError):
+            continue
+        try:
+            os.rmdir(parts[-1], dir_fd=parent)
+        except OSError:
+            pass
+        finally:
+            os.close(parent)
 
 
 def isolation_prepare(state, pw, options=None):
+    """Makes what the sandbox mounts; returns the directories that did not exist before (a list
+    of paths relative to the home directory) or None when the policy is off."""
     options = isolation_options(state["domain_id"]) if options is None else options
     if not options["enabled"]:
-        return
+        return None
     isolation_backend()
     if options["network"] == "offline" and state.get("listen") == "tcp":
         raise HelperError("Offline isolation requires Unix socket mode or a worker")
     effective = ops_execution_state(state)
     shared = ops_options(state["domain_id"])["shared_paths"] if effective["app_dir"] != pw.pw_dir.rstrip("/") + "/" + state["app_root"] else []
-    call_as_user(pw, _user_isolation_prepare, effective["app_dir"], pw.pw_dir, state["domain_id"],
-                 options["writable_paths"], shared)
+    return call_as_user(pw, _user_isolation_prepare, effective["app_dir"], pw.pw_dir, state["domain_id"],
+                        options["writable_paths"], shared)
+
+
+def isolation_discard(pw, created):
+    """Takes away the directories that isolation_prepare() made for a change that was refused
+    (the namespace probe failed): a refused save leaves no empty private home behind."""
+    if not isinstance(created, list) or not created:
+        return
+    if any(not isinstance(item, str) or not RE_REL_PATH.fullmatch(item) for item in created):
+        raise HelperError("Invalid isolation directory")
+    call_as_user(pw, _user_isolation_discard, pw.pw_dir, created)
 
 
 def isolation_plan(state, pw, command, build=False, options=None):
@@ -511,11 +552,20 @@ def cmd_isolation(payload):
                 state, pw = load_app_state(domain_id)
             if options == isolation_options(domain_id):
                 return cmd_isolation({"domain_id": domain_id})
-            isolation_prepare(state, pw, options)
-            if options["enabled"]:
-                if state.get("listen") == "unix":
-                    ensure_socket_dir(domain_id, pw)
-                isolation_probe(state, pw, options)
+            created = None
+            try:
+                created = isolation_prepare(state, pw, options)
+                if options["enabled"]:
+                    if state.get("listen") == "unix":
+                        ensure_socket_dir(domain_id, pw)
+                    isolation_probe(state, pw, options)
+            except BaseException:
+                # Refused before anything changed: the directories made for it go again.
+                try:
+                    isolation_discard(pw, created)
+                except Exception:  # noqa: BLE001 - the refusal is what the caller needs to hear
+                    pass
+                raise
             # Stop every old slot before changing policy: no old unconfined process may remain
             # (the additional processes included; the deployment below starts them again).
             systemctl("stop", *existing_app_units(domain_id), check=True, timeout=120)

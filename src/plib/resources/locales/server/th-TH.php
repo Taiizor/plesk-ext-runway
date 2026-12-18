@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'แอปพลิเคชันหนึ่งมีโปรเซสเพิ่มเติมได้สูงสุด %%max%% โปรเซส',
     'errorWorkerName' => 'ชื่อต้องขึ้นต้นด้วยตัวพิมพ์เล็ก และมีได้เฉพาะตัวพิมพ์เล็ก ตัวเลข และขีดกลาง (สูงสุด %%max%% อักขระ)',
     'errorWorkerNameDuplicate' => 'มีโปรเซสอื่นใช้ชื่อนี้แล้ว',
+    'errorWorkerNameReserved' => 'ชื่อ "%%name%%" สงวนไว้สำหรับตัวแอปพลิเคชันเอง โปรดเลือกชื่ออื่น',
     'errorWorkerCmd' => 'ป้อนคำสั่งของโปรเซส: หนึ่งบรรทัดที่ไม่มีอักขระควบคุม (สูงสุด %%max%% อักขระ)',
     'errorProxyTimeout' => 'เวลาหมดอายุของพร็อกซีต้องเป็น 0 หรือจำนวนเต็มวินาทีระหว่าง %%min%% ถึง %%max%%',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'แสดงรายการรุ่นที่เก็บรักษาไว้สำหรับโดเมน: --releases <โดเมน> [-json]',
     'cli.commands.rollback' => 'ย้อนกลับโดเมนไปยังรุ่นที่เก็บรักษาไว้และรอผลลัพธ์: --rollback <โดเมน> <รุ่น> [-no-wait]',
     'cli.commands.task' => 'เรียกใช้คำสั่งครั้งเดียวที่มีขอบเขตจำกัดในสภาพแวดล้อมของแอปพลิเคชัน: --task <โดเมน> -cmd=<คำสั่ง> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'บันทึกแล้ว การเปลี่ยนแปลงมีผลแล้ว',
+    'messageSavedPendingRestart' => 'บันทึกแล้ว การเปลี่ยนแปลงจะมีผลเมื่อรีสตาร์ทครั้งถัดไป',
+    'messageSavedPendingBuild' => 'บันทึกแล้ว การเปลี่ยนแปลงจะมีผลเมื่อดีพลอยครั้งถัดไป',
+    'messageSavedStopped' => 'บันทึกแล้ว แอปพลิเคชันไม่ได้ทำงานอยู่ การเปลี่ยนแปลงจะมีผลเมื่อแอปพลิเคชันเริ่มทำงาน',
+    'messageSavedBuildingStopped' => 'บันทึกแล้ว กำลังบิลด์แอปพลิเคชัน และแอปพลิเคชันจะยังคงหยุดอยู่',
+    'errorApplyMode' => 'ไม่รู้จักโหมดการนำการเปลี่ยนแปลงไปใช้',
+    'errorApplyDefer' => 'การเปลี่ยนแปลงเหล่านี้ไม่สามารถรอได้ โปรดบันทึกและนำไปใช้ทันที',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'ไม่รู้จักการตั้งค่าหรือค่านี้',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'รูทของแอปพลิเคชันและโฟลเดอร์ในเส้นทางต้องไม่เป็นลิงก์สัญลักษณ์ ให้ป้อนโฟลเดอร์ที่ลิงก์ชี้ไป',
 ];

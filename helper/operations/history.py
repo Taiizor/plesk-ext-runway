@@ -33,9 +33,11 @@ def ops_begin(state, mode, source, actor):
     if not options["history"] and not options["releases"] and not options["notifications"] \
             and not ops_server_options()["notifications"]:
         return None
+    # "stopped": the application was stopped, so a build or fetch did not start it and a restart was
+    # skipped (the panel titles the record like the job: deploy_title()).
     record = {"id": ops_new_id(), "mode": mode, "source": source, "actor": ops_actor(actor),
-              "runtime": state["runtime"], "toolchain": state["toolchain"], "started_at": now_iso(),
-              "started_epoch": time.time()}
+              "runtime": state["runtime"], "toolchain": state["toolchain"], "stopped": bool(state.get("stopped")),
+              "started_at": now_iso(), "started_epoch": time.time()}
     ops_event(state, "deploy_started", {"deployment": record["id"], "mode": mode, "actor": record["actor"]})
     return record
 

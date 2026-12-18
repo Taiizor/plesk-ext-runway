@@ -7,7 +7,7 @@ class Modules_Runway_Operations
     public static function call(Modules_Runway_App $app, array $body = [])
     {
         if (!$app->isConfigured()) {
-            throw new Modules_Runway_Exception(pm_Locale::lmsg('errorNotConfigured'));
+            throw Modules_Runway_Exception::coded(pm_Locale::lmsg('errorNotConfigured'), 'not_configured');
         }
         $action = isset($body['action']) && is_string($body['action']) ? $body['action'] : 'status';
         if (!in_array($action, ['status', 'save', 'history', 'diagnostics', 'rollback', 'export', 'import', 'clear-releases', 'test-notification'], true)) {
@@ -21,6 +21,11 @@ class Modules_Runway_Operations
         $payload['action'] = $action;
         $payload['domain_id'] = (int)$app->getDomain()->getId();
         $result = Modules_Runway_Helper::call('operations', $payload);
+        if ($action === 'rollback') {
+            // The rollback job restarts the application with the stored configuration: changes that
+            // waited for a restart are in effect; a changed build command still waits for a build.
+            $app->resolvePending(Modules_Runway_App::EFFECT_RESTART);
+        }
         if ($action === 'export') {
             $result['bundle']['application'] = $app->config();
         }
@@ -37,7 +42,10 @@ class Modules_Runway_Operations
 
     public static function restore(Modules_Runway_App $app, array $bundle, $secrets, $native)
     {
-        if (!isset($bundle['application']) || !is_array($bundle['application']) || strlen((string)json_encode($bundle)) > 512 * 1024) {
+        // Measured as UTF-8 without escapes, like the helper's export limit (480 KiB): json_encode's
+        // default \uXXXX and \/ escapes would refuse an export with many non-ASCII characters.
+        if (!isset($bundle['application']) || !is_array($bundle['application'])
+            || strlen((string)json_encode($bundle, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > 512 * 1024) {
             throw new Modules_Runway_Exception(pm_Locale::lmsg('errorInvalidValue'));
         }
         $domainId = (int)$app->getDomain()->getId();
@@ -64,6 +72,8 @@ class Modules_Runway_Operations
         $app->getDomain()->setSetting('runwayRecoveryBackup', !empty($bundle['operations']['backup']) ? '1' : '0');
         $start = $native && !empty($bundle['operations']['restore_start']) && $app->isEnabled();
         $app->apply(false, $start, $start);
+        // The imported configuration replaced the one that changes were waiting on.
+        $app->clearPending();
         return $result + ['requiresStart' => !$start];
     }
 }

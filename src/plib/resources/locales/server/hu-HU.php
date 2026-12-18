@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Egy alkalmazásnak legfeljebb %%max%% további folyamata lehet.',
     'errorWorkerName' => 'A névnek kisbetűvel kell kezdődnie, és csak kisbetűket, számjegyeket és kötőjeleket tartalmazhat (legfeljebb %%max%% karakter).',
     'errorWorkerNameDuplicate' => 'Ezt a nevet már egy másik folyamat használja.',
+    'errorWorkerNameReserved' => 'A(z) „%%name%%” név magának az alkalmazásnak van fenntartva. Válasszon másik nevet.',
     'errorWorkerCmd' => 'Adja meg a folyamat parancsát: egyetlen sor vezérlőkarakterek nélkül (legfeljebb %%max%% karakter).',
     'errorProxyTimeout' => 'A proxy időkorlátjának 0-nak vagy %%min%% és %%max%% közötti egész másodpercnek kell lennie.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'A domain megőrzött kiadásainak listázása: --releases <domain> [-json]',
     'cli.commands.rollback' => 'A domain visszaállítása egy megőrzött kiadásra és az eredmény megvárása: --rollback <domain> <kiadás> [-no-wait]',
     'cli.commands.task' => 'Korlátozott egyszeri parancs futtatása az alkalmazás környezetében: --task <domain> -cmd=<parancs> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Mentve. A módosítások érvényben vannak.',
+    'messageSavedPendingRestart' => 'Mentve. A módosítások a következő újraindításkor lépnek érvénybe.',
+    'messageSavedPendingBuild' => 'Mentve. A módosítások a következő üzembe helyezéskor lépnek érvénybe.',
+    'messageSavedStopped' => 'Mentve. Az alkalmazás nem fut. A módosítások az indításakor lépnek érvénybe.',
+    'messageSavedBuildingStopped' => 'Mentve. Az alkalmazás összeállítása folyamatban van, és az alkalmazás leállítva marad.',
+    'errorApplyMode' => 'Ismeretlen a módosítások alkalmazásának módja.',
+    'errorApplyDefer' => 'Ezek a módosítások nem várhatnak. Mentse és alkalmazza őket most.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Ismeretlen beállítás vagy érték.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Az alkalmazás gyökérkönyvtára és az elérési útján lévő mappák nem lehetnek szimbolikus hivatkozások. Adja meg azt a mappát, amelyre a hivatkozás mutat.',
 ];

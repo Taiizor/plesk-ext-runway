@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Una aplicació pot tenir com a màxim %%max%% processos addicionals.',
     'errorWorkerName' => 'El nom ha de començar per una lletra minúscula i contenir només lletres minúscules, xifres i guionets (com a màxim %%max%% caràcters).',
     'errorWorkerNameDuplicate' => 'Un altre procés ja té aquest nom.',
+    'errorWorkerNameReserved' => 'El nom "%%name%%" està reservat per a l\'aplicació mateixa. Trieu-ne un altre.',
     'errorWorkerCmd' => 'Introduïu l\'ordre del procés: una sola línia sense caràcters de control (màx. %%max%% caràcters).',
     'errorProxyTimeout' => 'El temps d\'espera del servidor intermediari ha de ser 0 o un enter en segons entre %%min%% i %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Llista les versions conservades per a un domini: --releases <domini> [-json]',
     'cli.commands.rollback' => 'Reverteix un domini a una versió conservada i espera el resultat: --rollback <domini> <versió> [-no-wait]',
     'cli.commands.task' => 'Executa una ordre puntual acotada en l\'entorn de l\'aplicació: --task <domini> -cmd=<ordre> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'S\'ha desat. Els canvis ja són en vigor.',
+    'messageSavedPendingRestart' => 'S\'ha desat. Els canvis tindran efecte en el proper reinici.',
+    'messageSavedPendingBuild' => 'S\'ha desat. Els canvis tindran efecte amb el proper desplegament.',
+    'messageSavedStopped' => 'S\'ha desat. L\'aplicació no s\'està executant. Els canvis s\'aplicaran quan s\'iniciï.',
+    'messageSavedBuildingStopped' => 'S\'ha desat. L\'aplicació s\'està compilant i es mantindrà aturada.',
+    'errorApplyMode' => 'Mode d\'aplicació dels canvis desconegut.',
+    'errorApplyDefer' => 'Aquests canvis no poden esperar. Deseu-los i apliqueu-los ara.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Preferència o valor desconeguts.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'L\'arrel de l\'aplicació i les carpetes del seu camí no poden ser enllaços simbòlics. Introduïu la carpeta a la qual apunta l\'enllaç.',
 ];

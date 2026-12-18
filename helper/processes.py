@@ -148,17 +148,19 @@ def render_process_unit(view, pw):
 def write_process_units(state, pw):
     """Renders the unit and environment file of every enabled additional process (for the live
     instance) and stops and deletes the units and environment files of removed or disabled
-    processes. Returns True when a file changed (the caller reloads systemd; this function
-    reloads it itself after removing units)."""
+    processes. Returns the units whose unit or environment file changed or that were removed (empty
+    when nothing changed; the caller reloads systemd, this function reloads it itself after
+    removing units)."""
     domain_id = state["domain_id"]
     wanted = []
-    changed = False
+    changed = []
     for proc in enabled_processes(state):
         view = process_view(state, proc)
         unit = process_unit(domain_id, proc["name"])
         wanted.append(unit)
-        changed = write_unit_file(process_env_path(domain_id, proc["name"]), render_env_file(view, pw), 0o600) or changed
-        changed = write_unit_file(os.path.join(UNIT_DIR, unit), render_process_unit(view, pw)) or changed
+        env_changed = write_unit_file(process_env_path(domain_id, proc["name"]), render_env_file(view, pw), 0o600)
+        if write_unit_file(os.path.join(UNIT_DIR, unit), render_process_unit(view, pw)) or env_changed:
+            changed.append(unit)
     stale = [unit for unit in process_unit_files(domain_id) if unit not in wanted]
     if stale:
         systemctl("disable", "--now", *stale, timeout=120)
@@ -166,7 +168,7 @@ def write_process_units(state, pw):
             remove_quietly(os.path.join(UNIT_DIR, unit))
         systemctl("daemon-reload")
         systemctl("reset-failed", *stale)
-        changed = True
+        changed += stale
     remove_process_env_files(domain_id, keep=[proc["name"] for proc in enabled_processes(state)])
     return changed
 
@@ -195,14 +197,21 @@ def processes_start(state, pw, restart=False, start=True):
     Nothing starts while the application is disabled, suspended, stopped or tampered. Returns the
     units that were started or restarted."""
     domain_id = state["domain_id"]
-    if write_process_units(state, pw):
+    changed = write_process_units(state, pw)
+    if changed:
         systemctl("daemon-reload")
     units = process_units(state)
     if not units or not state.get("enabled") or state.get("suspended") or state.get("stopped") or state.get("tampered"):
         return []
-    systemctl("enable", *units, check=True)
     if not start:
+        # Nothing starts (a live save, a build that follows): only the units that are not enabled
+        # yet are enabled; "systemctl enable" reloads systemd, which costs a live save its budget (H10).
+        shown = unit_show(units, ["UnitFileState"])
+        units = [unit for unit in units if unit in changed or shown.get(unit, {}).get("UnitFileState") != "enabled"]
+        if units:
+            systemctl("enable", *units, check=True)
         return []
+    systemctl("enable", *units, check=True)
     # What prepare_start does for the web process that an isolated process needs as well: the
     # private isolation directories and, in unix mode, the socket directory that the sandbox mounts.
     if isolation_options(domain_id)["enabled"]:

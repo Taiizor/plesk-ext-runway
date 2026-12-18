@@ -2,13 +2,17 @@
 // Copyright 2026 Taiizor. Licensed under the MIT License.
 // Pure authorization and web-server rendering fixtures; no Plesk or network access.
 
-class Modules_Runway_Exception extends Exception {}
+class pm_Exception extends Exception {}
+require dirname(__DIR__, 2) . '/src/plib/library/Exception.php';
 class Modules_Runway_App
 {
     const MODE_PATH = 'path';
     const MODE_WEB = 'web';
     const MAX_STATIC_PATHS = 20;
     public $configured = true;
+    /** @var int How often the pending marker of the application was cleared */
+    public $cleared = 0;
+    public function clearPending() { $this->cleared++; }
     public function isConfigured() { return $this->configured; }
     public function getDomain() { return $this; }
     public function getId() { return 17; }
@@ -46,14 +50,22 @@ try {
 } catch (Modules_Runway_Exception $e) {
     check(count(Modules_Runway_Helper::$calls) === $calls, 'Denied writes must not reach the helper');
 }
+check($app->cleared === 0, 'Reading the policy and a refused write must keep the pending changes');
 Modules_Runway_Access::$admin = true;
 Modules_Runway_Isolation::call($app, ['domain_id' => 99, 'options' => ['enabled' => true]], true);
 check(end(Modules_Runway_Helper::$calls)[1]['domain_id'] === 17, 'POST uses the authorized domain identity');
+// A policy save stops the application and rebuilds it with everything that is stored: changes that
+// waited for a restart or a deployment are resolved (docs/DESIGN.md section 6, "Pending changes").
+check($app->cleared === 1, 'A saved policy must clear the pending changes');
+Modules_Runway_Isolation::call($app);
+check($app->cleared === 1, 'A status read must not clear them');
 $app->configured = false;
 try {
     Modules_Runway_Isolation::call($app);
     throw new RuntimeException('An unconfigured application exposed an isolation endpoint');
-} catch (Modules_Runway_Exception $e) {}
+} catch (Modules_Runway_Exception $e) {
+    check($e->getApiCode() === 'not_configured', 'The refusal of an unconfigured application must carry its code');
+}
 
 foreach (['web', 'path'] as $mode) {
     $prefix = $mode === 'path' ? '/api/assets' : '/assets';

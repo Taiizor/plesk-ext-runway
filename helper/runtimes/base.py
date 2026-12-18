@@ -11,6 +11,9 @@ class Runtime(object):
     default_listen = "tcp"
     supports_build = True
     install_help = ""
+    # Commands of install_help for a runtime whose versions come from the system (shown copyable
+    # under "How to add" on the Toolchains page); never run by Runway.
+    install_commands = ()
     # Toolchains whose default start command can listen on a unix socket ("" = all of them).
     unix_toolchain_re = ""
     # The default commands differ per toolchain (app-page then adds variants per installed toolchain).
@@ -28,7 +31,8 @@ class Runtime(object):
         return {"key": self.key, "label": self.label, "toolchain": self.toolchain,
                 "version_re": self.version_re, "hint": self.hint, "docs_url": self.docs_url,
                 "default_listen": self.default_listen, "supports_build": self.supports_build,
-                "install_help": self.install_help, "detected_only": self.toolchain == "detected",
+                "install_help": self.install_help, "install_commands": list(self.install_commands),
+                "detected_only": self.toolchain == "detected",
                 "unix_toolchain_re": self.unix_toolchain_re,
                 "hint_key": "Runtime.%s.hint" % self.key if self.hint else "",
                 "install_help_key": "Runtime.%s.installHelp" % self.key if self.install_help else ""}

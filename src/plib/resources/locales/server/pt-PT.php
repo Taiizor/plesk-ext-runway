@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Uma aplicação pode ter no máximo %%max%% processos adicionais.',
     'errorWorkerName' => 'O nome tem de começar por uma letra minúscula e conter apenas letras minúsculas, algarismos e hífenes (no máximo %%max%% caracteres).',
     'errorWorkerNameDuplicate' => 'Outro processo já tem este nome.',
+    'errorWorkerNameReserved' => 'O nome "%%name%%" está reservado para a própria aplicação. Escolha outro nome.',
     'errorWorkerCmd' => 'Introduza o comando do processo: uma única linha sem caracteres de controlo (máx. %%max%% caracteres).',
     'errorProxyTimeout' => 'O tempo limite do proxy deve ser 0 ou um número inteiro de segundos entre %%min%% e %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Lista as versões preservadas de um domínio: --releases <domínio> [-json]',
     'cli.commands.rollback' => 'Reverte um domínio para uma versão preservada e aguarda o resultado: --rollback <domínio> <versão> [-no-wait]',
     'cli.commands.task' => 'Executa um comando único delimitado no ambiente da aplicação: --task <domínio> -cmd=<comando> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Guardado. As alterações estão em vigor.',
+    'messageSavedPendingRestart' => 'Guardado. As alterações entram em vigor no próximo reinício.',
+    'messageSavedPendingBuild' => 'Guardado. As alterações entram em vigor na próxima implementação.',
+    'messageSavedStopped' => 'Guardado. A aplicação não está em execução. As alterações serão aplicadas quando for iniciada.',
+    'messageSavedBuildingStopped' => 'Guardado. A aplicação está a ser compilada e permanece parada.',
+    'errorApplyMode' => 'Modo de aplicação das alterações desconhecido.',
+    'errorApplyDefer' => 'Estas alterações não podem esperar. Guarde-as e aplique-as agora.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Preferência ou valor desconhecido.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'A raiz da aplicação e as pastas do seu caminho não podem ser ligações simbólicas. Introduza a pasta para a qual a ligação aponta.',
 ];

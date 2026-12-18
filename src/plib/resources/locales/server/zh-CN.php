@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => '每个应用程序最多可以有 %%max%% 个附加进程。',
     'errorWorkerName' => '名称必须以小写字母开头，且只能包含小写字母、数字和连字符（最多 %%max%% 个字符）。',
     'errorWorkerNameDuplicate' => '已有其他进程使用此名称。',
+    'errorWorkerNameReserved' => '名称“%%name%%”已保留给应用程序本身。请选择其他名称。',
     'errorWorkerCmd' => '请输入进程的命令：不含控制字符的单行（最多 %%max%% 个字符）。',
     'errorProxyTimeout' => '代理超时必须为 0 或 %%min%% 到 %%max%% 之间的整数秒。',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => '列出域名保留的发布版本：--releases <域名> [-json]',
     'cli.commands.rollback' => '将域名回滚到保留的版本并等待结果：--rollback <域名> <版本> [-no-wait]',
     'cli.commands.task' => '在应用环境中运行受限的一次性命令：--task <域名> -cmd=<命令> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => '已保存。更改已生效。',
+    'messageSavedPendingRestart' => '已保存。更改将在下次重新启动时生效。',
+    'messageSavedPendingBuild' => '已保存。更改将在下次部署时生效。',
+    'messageSavedStopped' => '已保存。应用程序未在运行。更改将在其启动时应用。',
+    'messageSavedBuildingStopped' => '已保存。应用程序正在构建，并将保持停止状态。',
+    'errorApplyMode' => '未知的更改应用方式。',
+    'errorApplyDefer' => '这些更改不能延后。请立即保存并应用。',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => '未知的偏好设置或值。',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => '应用程序根目录及其路径上的文件夹不能是符号链接。请输入链接指向的文件夹。',
 ];

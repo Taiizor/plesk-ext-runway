@@ -30,7 +30,7 @@ class Modules_Runway_Access
     public static function requireAdmin()
     {
         if (!self::isAdmin()) {
-            throw new pm_Exception(pm_Locale::lmsg('errorAccessDenied'));
+            throw Modules_Runway_Exception::coded(pm_Locale::lmsg('errorAccessDenied'), 'access_denied');
         }
     }
 
@@ -86,8 +86,72 @@ class Modules_Runway_Access
     }
 
     /**
+     * The domain with this id, as far as the current user may know of it. An unknown id and, for
+     * everybody but the administrator, a domain of another account get the same refusal (code
+     * not_found, the same sentence): the answers must not tell which ids exist on the server, and
+     * no name of such a domain may leave this method.
+     *
+     * @param int $id
+     * @return pm_Domain
+     * @throws Modules_Runway_Exception With the code not_found
+     */
+    public static function visibleDomain($id)
+    {
+        try {
+            $domain = pm_Domain::getByDomainId((int)$id);
+            $client = pm_Session::getClient();
+            if ($client->isAdmin() || $client->hasAccessToDomain($domain->getId())) {
+                return $domain;
+            }
+        } catch (Exception $e) {
+            // Plesk's own sentence ("Can not find domain by id N") is English: the panel words it.
+        }
+        throw Modules_Runway_Exception::coded(pm_Locale::lmsg('errorNoDomain'), 'not_found');
+    }
+
+    /**
+     * The domain with this name (API addition A14: links from runbooks, monitoring alerts and logs
+     * name a domain, not its id), as far as the current user may know of it: an unknown name, a
+     * malformed one and, for everybody but the administrator, a domain of another account get the
+     * refusal of an unknown id (visibleDomain()). The name is compared without case and without a
+     * trailing dot; an internationalized name is tried in its ASCII form as well.
+     *
+     * @param string $name
+     * @return pm_Domain
+     * @throws Modules_Runway_Exception With the code not_found
+     */
+    public static function visibleDomainByName($name)
+    {
+        $name = is_string($name) ? rtrim(trim($name), '.') : '';
+        $name = function_exists('mb_strtolower') ? mb_strtolower($name, 'UTF-8') : strtolower($name);
+        if ($name !== '' && strlen($name) <= 253 && preg_match('/^[\p{L}\p{N}_-]+(\.[\p{L}\p{N}_-]+)*$/uD', $name)) {
+            $candidates = [$name];
+            if (preg_match('/[^\x00-\x7f]/', $name) && function_exists('idn_to_ascii')) {
+                $ascii = defined('INTL_IDNA_VARIANT_UTS46') ? idn_to_ascii($name, 0, INTL_IDNA_VARIANT_UTS46) : idn_to_ascii($name);
+                if (is_string($ascii) && $ascii !== '') {
+                    $candidates[] = $ascii;
+                }
+            }
+            foreach ($candidates as $candidate) {
+                try {
+                    $domain = pm_Domain::getByName($candidate);
+                } catch (Exception $e) {
+                    continue;
+                }
+                return self::visibleDomain($domain->getId());
+            }
+        }
+        throw Modules_Runway_Exception::coded(pm_Locale::lmsg('errorNoDomain'), 'not_found');
+    }
+
+    /**
      * Resolves the domain of a request and enforces access. The id is taken from the JSON
-     * body (site_id) when given, otherwise from the query string (site_id, id, dom_id).
+     * body (site_id) when given, otherwise from the query string (site_id, id, dom_id); without
+     * an id, the domain's name (domain, body or query string; visibleDomainByName()).
+     *
+     * The refusals carry a code for the client (docs/DESIGN.md section 6): not_found for an
+     * unknown domain and for one of another account (visibleDomain()), access_denied for a domain
+     * of the user's own account that the user may not manage (no permission).
      *
      * @param Zend_Controller_Request_Abstract $request
      * @param array $body Decoded JSON body of a POST request
@@ -108,16 +172,17 @@ class Modules_Runway_Access
                 break;
             }
         }
-        if ($id <= 0) {
-            throw new pm_Exception(pm_Locale::lmsg('errorNoDomain'));
-        }
-        try {
-            $domain = pm_Domain::getByDomainId($id);
-        } catch (Exception $e) {
-            throw new pm_Exception(pm_Locale::lmsg('errorNoDomain'));
+        if ($id > 0) {
+            $domain = self::visibleDomain($id);
+        } else {
+            $name = isset($body['domain']) && is_string($body['domain']) ? $body['domain'] : $request->getParam('domain');
+            if (!is_string($name) || trim($name) === '') {
+                throw Modules_Runway_Exception::coded(pm_Locale::lmsg('errorNoDomain'), 'not_found');
+            }
+            $domain = self::visibleDomainByName($name);
         }
         if (!self::canManage($domain)) {
-            throw new pm_Exception(pm_Locale::lmsg('errorAccessDenied'));
+            throw Modules_Runway_Exception::coded(pm_Locale::lmsg('errorAccessDenied'), 'access_denied');
         }
         if (!$domain->hasHosting()) {
             throw new pm_Exception(pm_Locale::lmsg('errorNoHosting'));

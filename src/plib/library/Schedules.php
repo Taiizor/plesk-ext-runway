@@ -31,7 +31,7 @@ class Modules_Runway_Schedules
     public static function call(Modules_Runway_App $app, array $body = [], $write = false)
     {
         if (!$app->isConfigured()) {
-            throw new Modules_Runway_Exception(pm_Locale::lmsg('errorNotConfigured'));
+            throw Modules_Runway_Exception::coded(pm_Locale::lmsg('errorNotConfigured'), 'not_configured');
         }
         $domainId = (int)$app->getDomain()->getId();
         $canEdit = self::canEdit($app->getDomain());
@@ -40,7 +40,7 @@ class Modules_Runway_Schedules
                 + ['canEdit' => $canEdit];
         }
         if (!$canEdit) {
-            throw new Modules_Runway_Exception(pm_Locale::lmsg('errorAccessDenied'));
+            throw Modules_Runway_Exception::coded(pm_Locale::lmsg('errorAccessDenied'), 'access_denied');
         }
         $action = isset($body['action']) && is_string($body['action']) ? $body['action'] : '';
         if ($action === 'save') {
@@ -86,7 +86,7 @@ class Modules_Runway_Schedules
             throw new Modules_Runway_ValidationException(['tasks' => [pm_Locale::lmsg('errorInvalidValue')]]);
         }
         if (count($values) > self::MAX_TASKS) {
-            throw new Modules_Runway_ValidationException(['tasks' => [pm_Locale::lmsg('errorScheduleCount', ['max' => self::MAX_TASKS])]]);
+            throw new Modules_Runway_ValidationException(['tasks' => [Modules_Runway_Text::lmsg('errorScheduleCount', ['max' => self::MAX_TASKS])]]);
         }
         $errors = [];
         $tasks = [];
@@ -100,7 +100,7 @@ class Modules_Runway_Schedules
             }
             $name = isset($raw['name']) && is_string($raw['name']) ? trim($raw['name']) : '';
             if ($name === '' || !preg_match('/^.{1,' . self::MAX_NAME . '}$/su', $name) || preg_match(self::RE_CONTROL, $name)) {
-                $errors[$field('name')][] = pm_Locale::lmsg('errorScheduleName', ['max' => self::MAX_NAME]);
+                $errors[$field('name')][] = Modules_Runway_Text::lmsg('errorScheduleName', ['max' => self::MAX_NAME]);
             }
             $command = isset($raw['command']) && is_string($raw['command']) ? trim($raw['command']) : '';
             if ($command === '' || strlen($command) > self::MAX_COMMAND || preg_match('/[\x00-\x1f\x7f]/', $command)) {
@@ -114,7 +114,7 @@ class Modules_Runway_Schedules
             if (isset($raw['timeout']) && $raw['timeout'] !== '') {
                 $text = is_scalar($raw['timeout']) && !is_bool($raw['timeout']) ? trim((string)$raw['timeout']) : 'x';
                 if (!ctype_digit($text) || strlen($text) > 6 || (int)$text < self::TIMEOUT_MIN || (int)$text > self::TIMEOUT_MAX) {
-                    $errors[$field('timeout')][] = pm_Locale::lmsg('errorScheduleTimeout',
+                    $errors[$field('timeout')][] = Modules_Runway_Text::lmsg('errorScheduleTimeout',
                         ['min' => self::TIMEOUT_MIN, 'max' => self::TIMEOUT_MAX]);
                 } else {
                     $timeout = (int)$text;

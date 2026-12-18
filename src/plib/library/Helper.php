@@ -13,6 +13,14 @@ class Modules_Runway_Helper
     const SCRIPT = 'runway-helper';
 
     /**
+     * Helper error codes that reach the client as "code" of the error envelope (docs/DESIGN.md
+     * section 6): exactly those whose message localizedError() words in the panel language. Every
+     * other helper error stays English text without a code, which the interface shows as a
+     * technical detail.
+     */
+    const CLIENT_CODES = ['deployment_running', 'operation_in_progress', 'stopped_meanwhile'];
+
+    /**
      * @param string $command
      * @param array $payload
      * @return array Decoded helper response without the "ok" flag
@@ -31,7 +39,7 @@ class Modules_Runway_Helper
         } catch (Exception $e) {
             Modules_Runway_Log::err("runway-helper {$command} could not be executed: " . $e->getMessage());
             throw new Modules_Runway_Exception(
-                pm_Locale::lmsg('errorHelperFailed', ['details' => $e->getMessage()])
+                Modules_Runway_Text::lmsg('errorHelperFailed', ['details' => $e->getMessage()])
             );
         }
 
@@ -43,7 +51,7 @@ class Modules_Runway_Helper
             Modules_Runway_Log::err("runway-helper {$command} returned malformed output. stdout: " . substr($stdout, 0, 2000)
                 . ' stderr: ' . substr($stderr, 0, 2000));
             throw new Modules_Runway_Exception(
-                pm_Locale::lmsg('errorHelperFailed', ['details' => substr($stderr !== '' ? $stderr : $stdout, 0, 500)])
+                Modules_Runway_Text::lmsg('errorHelperFailed', ['details' => substr($stderr !== '' ? $stderr : $stdout, 0, 500)])
             );
         }
         if (empty($data['ok'])) {
@@ -53,6 +61,10 @@ class Modules_Runway_Helper
             $exception = new Modules_Runway_Exception(self::localizedError($code, $error));
             if ($code !== null) {
                 $exception->setHelperCode($code);
+                if (in_array($code, self::CLIENT_CODES, true)) {
+                    // The message is the panel's own sentence: the client may react to the kind.
+                    $exception->setApiCode($code);
+                }
             }
             throw $exception;
         }

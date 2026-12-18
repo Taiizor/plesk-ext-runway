@@ -337,16 +337,22 @@ if [ "${FEATURES:-1}" = "1" ] && echo " $RUNTIMES " | grep -q ' go '; then
     done
     as_user "rm -f '$HOME_DIR/httpdocs/assets/runway-e2e-blocked.php' '$HOME_DIR/httpdocs/assets/.runway-e2e-private'"
 
-    started_at=$(status_field "d['data']['service']['started_at']")
-    sleep 2
-    as_user "mkdir -p '$HOME_DIR/$APP_ROOT/tmp' && touch '$HOME_DIR/$APP_ROOT/tmp/restart.txt'"
-    restarted=""
-    for _ in $(seq 1 20); do
-        now=$(status_field "d['data']['service']['started_at']")
-        if [ -n "$now" ] && [ "$now" != "$started_at" ] && [ "$(status_field "d['data'].get('listener')")" = "ok" ]; then restarted=1; break; fi
+    # Every touch counts, also while tmp/deploy.txt does not exist: one watcher for both trigger
+    # files lost most of these touches (docs/UI-REDESIGN.md Q16); one per file loses none.
+    as_user "mkdir -p '$HOME_DIR/$APP_ROOT/tmp' && rm -f '$HOME_DIR/$APP_ROOT/tmp/deploy.txt'"
+    touches=0
+    for _touch in 1 2 3; do
+        started_at=$(status_field "d['data']['service']['started_at']")
         sleep 2
+        as_user "touch '$HOME_DIR/$APP_ROOT/tmp/restart.txt'"
+        for _ in $(seq 1 20); do
+            now=$(status_field "d['data']['service']['started_at']")
+            if [ -n "$now" ] && [ "$now" != "$started_at" ] && [ "$(status_field "d['data'].get('listener')")" = "ok" ]; then touches=$((touches + 1)); break; fi
+            sleep 2
+        done
     done
-    [ -n "$restarted" ] && ok "trigger tmp/restart.txt restarts the service" || bad "tmp/restart.txt: started_at stayed $started_at"
+    [ "$touches" = "3" ] && ok "trigger tmp/restart.txt restarts the service at every touch (3 of 3, tmp/deploy.txt missing)" \
+        || bad "tmp/restart.txt: $touches of 3 touches restarted the service"
     since=$(( $(date +%s) - 2 ))
     as_user "touch '$HOME_DIR/$APP_ROOT/tmp/deploy.txt'"
     state=$(wait_deploy "$since")

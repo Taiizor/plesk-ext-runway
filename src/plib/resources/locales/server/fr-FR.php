@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Une application peut avoir au plus %%max%% processus supplémentaires.',
     'errorWorkerName' => 'Le nom doit commencer par une lettre minuscule et ne contenir que des lettres minuscules, des chiffres et des traits d\'union (%%max%% caractères au maximum).',
     'errorWorkerNameDuplicate' => 'Un autre processus porte déjà ce nom.',
+    'errorWorkerNameReserved' => 'Le nom « %%name%% » est réservé à l\'application elle-même. Choisissez un autre nom.',
     'errorWorkerCmd' => 'Saisissez la commande du processus : une seule ligne sans caractères de contrôle (%%max%% caractères au maximum).',
     'errorProxyTimeout' => 'Le délai d\'attente du proxy doit être 0 ou un nombre entier de secondes entre %%min%% et %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Liste les versions conservées pour un domaine : --releases <domaine> [-json]',
     'cli.commands.rollback' => 'Restaure une version conservée d\'un domaine et attend le résultat : --rollback <domaine> <version> [-no-wait]',
     'cli.commands.task' => 'Exécute une commande ponctuelle bornée dans l\'environnement de l\'application : --task <domaine> -cmd=<commande> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Enregistré. Les modifications sont en vigueur.',
+    'messageSavedPendingRestart' => 'Enregistré. Les modifications prendront effet au prochain redémarrage.',
+    'messageSavedPendingBuild' => 'Enregistré. Les modifications prendront effet au prochain déploiement.',
+    'messageSavedStopped' => 'Enregistré. L\'application n\'est pas en cours d\'exécution. Les modifications s\'appliqueront à son démarrage.',
+    'messageSavedBuildingStopped' => 'Enregistré. L\'application est en cours de compilation et reste arrêtée.',
+    'errorApplyMode' => 'Mode d\'application des modifications inconnu.',
+    'errorApplyDefer' => 'Ces modifications ne peuvent pas attendre. Enregistrez-les et appliquez-les maintenant.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Préférence ou valeur inconnue.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'La racine de l\'application et les dossiers de son chemin ne doivent pas être des liens symboliques. Saisissez le dossier vers lequel pointe le lien.',
 ];

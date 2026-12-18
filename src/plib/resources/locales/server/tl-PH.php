@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Hanggang %%max%% karagdagang proseso lang ang maaaring magkaroon ang isang application.',
     'errorWorkerName' => 'Dapat magsimula ang pangalan sa maliit na titik at maglaman lang ng maliliit na titik, numero at gitling (hanggang %%max%% character).',
     'errorWorkerNameDuplicate' => 'May ibang proseso nang gumagamit ng pangalang ito.',
+    'errorWorkerNameReserved' => 'Nakalaan ang pangalang "%%name%%" para sa application mismo. Pumili ng ibang pangalan.',
     'errorWorkerCmd' => 'Ilagay ang command ng proseso: isang linya na walang control character (hanggang %%max%% character).',
     'errorProxyTimeout' => 'Ang proxy timeout ay dapat 0 o buong bilang ng mga segundo sa pagitan ng %%min%% at %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Ilista ang mga naka-save na release para sa isang domain: --releases <domain> [-json]',
     'cli.commands.rollback' => 'I-rollback ang domain sa naka-save na release at hintayin ang resulta: --rollback <domain> <release> [-no-wait]',
     'cli.commands.task' => 'Magpatakbo ng isang limitadong one-off command sa kapaligiran ng app: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Na-save. May bisa na ang mga pagbabago.',
+    'messageSavedPendingRestart' => 'Na-save. Magkakabisa ang mga pagbabago sa susunod na restart.',
+    'messageSavedPendingBuild' => 'Na-save. Magkakabisa ang mga pagbabago sa susunod na deployment.',
+    'messageSavedStopped' => 'Na-save. Hindi tumatakbo ang application. Ilalapat ang mga pagbabago kapag nagsimula ito.',
+    'messageSavedBuildingStopped' => 'Na-save. Bini-build ang application at mananatili itong nakahinto.',
+    'errorApplyMode' => 'Hindi kilalang mode ng paglalapat ng mga pagbabago.',
+    'errorApplyDefer' => 'Hindi maaaring ipagpaliban ang mga pagbabagong ito. I-save at ilapat ang mga ito ngayon.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Hindi kilalang kagustuhan o value.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Ang application root at ang mga folder sa path nito ay hindi dapat mga symbolic link. Ilagay ang folder na tinuturo ng link.',
 ];

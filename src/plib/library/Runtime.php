@@ -8,13 +8,21 @@
  *
  * Every entry: key, label, toolchain (managed|detected|none), version_re (Python regex
  * syntax that is also valid PCRE), hint, docs_url, default_listen, supports_build,
- * install_help.
+ * install_help, install_commands.
  */
 class Modules_Runway_Runtime
 {
     const TOOLCHAIN_MANAGED = 'managed';
     const TOOLCHAIN_DETECTED = 'detected';
     const TOOLCHAIN_NONE = 'none';
+
+    /**
+     * Server setting with the runtime keys the helper last reported (a JSON list). The Permissions
+     * hook runs on almost every page of the panel and must not start the helper there, so it
+     * reads this copy (knownKeys()); all() refreshes it whenever the helper's list differs.
+     */
+    const KEYS_SETTING = 'runtimeKeys';
+    const RE_KEY = '/^[a-z][a-z0-9_-]{0,31}$/';
 
     /** @var array|null Metadata list of the current request */
     private static $cache = null;
@@ -34,14 +42,56 @@ class Modules_Runway_Runtime
             }
             $valid = [];
             foreach ($list as $meta) {
-                if (is_array($meta) && isset($meta['key']) && preg_match('/^[a-z][a-z0-9_-]{0,31}$/', (string)$meta['key'])) {
+                if (is_array($meta) && isset($meta['key']) && preg_match(self::RE_KEY, (string)$meta['key'])) {
                     $valid[] = $meta;
                 }
             }
             // The cache lives for one request only, so a helper failure is retried by the next one.
             self::$cache = $valid ? $valid : self::fallback();
+            if ($valid) {
+                self::rememberKeys(array_map(function ($meta) {
+                    return (string)$meta['key'];
+                }, $valid));
+            }
         }
         return self::$cache;
+    }
+
+    /**
+     * The runtime keys the helper last reported, without asking it (for code that runs outside
+     * Runway's own requests: the Permissions hook). Empty until all() has reached the helper once.
+     *
+     * @return string[]
+     */
+    public static function knownKeys()
+    {
+        try {
+            $raw = pm_Settings::get(self::KEYS_SETTING, '');
+        } catch (Exception $e) {
+            return [];
+        }
+        $list = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+        $keys = [];
+        foreach (is_array($list) ? $list : [] as $key) {
+            if (is_string($key) && preg_match(self::RE_KEY, $key) && !in_array($key, $keys, true)) {
+                $keys[] = $key;
+            }
+        }
+        return $keys;
+    }
+
+    /**
+     * @param string[] $keys The helper's runtime keys, in display order
+     */
+    private static function rememberKeys(array $keys)
+    {
+        try {
+            if ($keys !== self::knownKeys()) {
+                pm_Settings::set(self::KEYS_SETTING, json_encode(array_values($keys)));
+            }
+        } catch (Exception $e) {
+            Modules_Runway_Log::debug('The runtime keys could not be remembered: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -124,13 +174,13 @@ class Modules_Runway_Runtime
         return [
             ['key' => 'go', 'label' => 'Go', 'toolchain' => self::TOOLCHAIN_MANAGED,
                 'version_re' => '^1\.\d{1,3}(\.\d{1,3})?((rc|beta)\d{1,2})?$', 'hint' => '', 'docs_url' => '',
-                'default_listen' => 'tcp', 'supports_build' => true, 'install_help' => ''],
+                'default_listen' => 'tcp', 'supports_build' => true, 'install_help' => '', 'install_commands' => []],
             ['key' => 'rust', 'label' => 'Rust', 'toolchain' => self::TOOLCHAIN_MANAGED,
                 'version_re' => '^(stable|beta|nightly(-\d{4}-\d{2}-\d{2})?|1\.\d{1,3}(\.\d{1,3})?)$', 'hint' => '',
-                'docs_url' => '', 'default_listen' => 'tcp', 'supports_build' => true, 'install_help' => ''],
+                'docs_url' => '', 'default_listen' => 'tcp', 'supports_build' => true, 'install_help' => '', 'install_commands' => []],
             ['key' => 'binary', 'label' => 'Prebuilt binary', 'toolchain' => self::TOOLCHAIN_NONE,
                 'version_re' => '', 'hint' => '', 'docs_url' => '', 'default_listen' => 'tcp',
-                'supports_build' => false, 'install_help' => ''],
+                'supports_build' => false, 'install_help' => '', 'install_commands' => []],
         ];
     }
 }

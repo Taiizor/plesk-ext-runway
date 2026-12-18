@@ -504,17 +504,40 @@ def _user_public_dirs(app_root):
     return dict((key, [name for name in rt.public_dirs if found.get(name)]) for key, rt in RUNTIMES.items())
 
 
+def _user_link_on_path(home, app_dir):
+    """Runs as the customer: the first part of `app_dir` below `home` that is a symbolic link,
+    relative to `home` (app-page with "no_links"), or None. The walk ends at a part that does not
+    exist or cannot be read: nothing below it is a link the customer could use, and the inspection
+    reports such a folder itself."""
+    home = os.path.normpath(home)
+    if not app_dir.startswith(home + "/"):
+        return None
+    current = home
+    for part in app_dir[len(home) + 1:].split("/"):
+        current = current + "/" + part
+        try:
+            mode = os.lstat(current).st_mode
+        except (OSError, ValueError):
+            return None
+        if stat.S_ISLNK(mode):
+            return current[len(home) + 1:]
+    return None
+
+
 def _user_inspect_app_root(app_root, document_roots=()):
     """Runs as the customer: generic facts plus the detection result of every runtime adapter,
     the document root (of `document_roots`, see v_document_roots) the application root lies in
-    with symbolic links resolved, and the candidate document roots inside it (public_dirs)."""
-    info = {"exists": os.path.isdir(app_root), "entries": [],
+    with symbolic links resolved, and the candidate document roots inside it (public_dirs).
+    "exists" is true for a directory only; "not_dir" tells a path that holds something else (a
+    file, a broken link) from one that is free, where a deployment would create the folder."""
+    info = {"exists": os.path.isdir(app_root), "not_dir": False, "entries": [],
             "triggers": {"deploy": False, "restart": False},
             "document_root": _user_document_root(app_root, document_roots) if document_roots else None,
             "public_dirs": dict((key, []) for key in RUNTIME_KEYS)}
     for key in RUNTIME_KEYS:
         info[key] = None
     if not info["exists"]:
+        info["not_dir"] = os.path.lexists(app_root)
         return info
     if not os.access(app_root, os.R_OK | os.X_OK):
         raise HelperError("The application root %s cannot be read by the system user" % app_root)

@@ -11,6 +11,7 @@ class RubyRuntime(Runtime):
     install_help = ("Runway uses the Ruby versions already on the server. Install them with the Plesk Ruby "
                     "extension (plesk bin extension --install ruby) or the distribution packages (apt-get install "
                     "ruby-full ruby-dev / dnf install ruby ruby-devel). Native gems also need the build dependencies.")
+    install_commands = ("plesk bin extension --install ruby", "apt-get install ruby-full ruby-dev", "dnf install ruby ruby-devel")
     docs_url = "https://www.ruby-lang.org/en/documentation/"
     public_dirs = ("public",)
     # The defaults of the system Ruby depend on whether Bundler is available (see system_bundle()).

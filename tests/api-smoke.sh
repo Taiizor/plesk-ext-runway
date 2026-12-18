@@ -33,6 +33,21 @@
 # mode: its static path /api/static); both are restored through the API, and cleanup restores
 # them through Plesk's CLI whenever a run stops before that.
 #
+# Save and apply (docs/DESIGN.md section 6: api/app/save "apply", pending changes, the error
+# envelope's code, the log of one process, the overview's row fields): these checks change the
+# health check path, the variables, the build command and the additional processes of SITE_ID,
+# restart and rebuild it several times and restore everything; they are skipped unless its
+# application is built and running. RUNWAY_SMOKE_ONLY=saveapply runs the login and these checks
+# alone (nothing else, also no request to GitHub); RUNWAY_SMOKE_LIVE_BUDGET (3.0) is the bound, in
+# seconds, of a save that must not regenerate the web server configuration (a NOTE says when a
+# live save takes longer than the design target of one second).
+#
+# Preferences, folder inspection, limit overrides, ranges and domain names (docs/DESIGN.md section 6:
+# api/prefs, api/app?app_root=, "default" limits, fieldLimits, ?domain=): the administrator's
+# preferences are changed and restored, two symbolic links are made in the home directory of DOMAIN
+# and removed, and a limit of SITE_ID that equals the server default is taken back and restored (no
+# restart). RUNWAY_SMOKE_ONLY=prefs runs the login and these checks alone (no request to GitHub).
+#
 # Environment: CONTAINER (runway-plesk), PANEL (http://localhost:18880), SITE_ID (1),
 # DOMAIN (gotest.local), APP_ROOT (apps/gotest.local), GO_VERSION (1.27.4), SUB (runway-smoke),
 # FETCH_PORT (18765), PYTHON.
@@ -76,6 +91,24 @@ HP_BEFORE=""
 DR_MAIN_BEFORE=""
 DR_SUB_BEFORE=""
 SP_BEFORE=""
+# Set while the save and apply checks have changed SITE_ID (the body of the app/save that puts the
+# health check path, the variables, the build command and the processes back) and the server's
+# default memory limit (its value before).
+SA_RESTORE=""
+SA_MEMORY_RESTORE=""
+SA_TIMEOUT_RESTORE=""
+# Set while the preference checks have changed the administrator's interface preferences (the
+# api/prefs body that puts them back), while the folder checks have symbolic links in the home
+# directory of DOMAIN (HOME_DIR), and while a limit override of SITE_ID is taken back (LIM_RESTORE:
+# the api/app/save body that puts the stored limits back).
+PR_RESTORE=""
+LINKS_MADE=""
+HOME_DIR=""
+LIM_DIRTY=""
+LIM_RESTORE=""
+# "saveapply": only the login and the save and apply checks; "prefs": only the login and the checks
+# of preferences, folder inspection, limit overrides, ranges and domain names.
+ONLY=${RUNWAY_SMOKE_ONLY:-}
 
 # Git Bash on Windows: no path conversion for docker arguments (but keep it for curl's
 # cookie jar path, which is a POSIX path there).
@@ -234,6 +267,19 @@ cleanup() {
     if [ -n "$HM_RESTORE" ]; then
         post app/save "{\"site_id\": $SITE_ID, \"healthMatch\": \"\", \"healthWatch\": false, \"healthPath\": \"$HP_BEFORE\"}" >/dev/null
     fi
+    # A run stopped during the save and apply checks: the old values, applied in full.
+    if [ -n "$SA_MEMORY_RESTORE" ]; then post settings "{\"memoryMb\": $SA_MEMORY_RESTORE}" >/dev/null; fi
+    if [ -n "$SA_TIMEOUT_RESTORE" ]; then post settings "{\"buildTimeout\": $SA_TIMEOUT_RESTORE}" >/dev/null; fi
+    if [ -n "$SA_RESTORE" ]; then
+        wait_deploy "$SITE_ID" >/dev/null
+        post app/save "$SA_RESTORE" >/dev/null
+        echo "cleanup: restored the configuration of $DOMAIN after the save and apply checks"
+    fi
+    if [ -n "$PR_RESTORE" ]; then post prefs "$PR_RESTORE" >/dev/null; echo "cleanup: restored the interface preferences"; fi
+    if [ -n "$LINKS_MADE" ] && [ -n "$HOME_DIR" ]; then
+        dock exec "$CONTAINER" rm -f "$HOME_DIR/runway-smoke-link" "$HOME_DIR/runway-smoke-inner" "$HOME_DIR/runway-smoke-file" >/dev/null 2>&1
+    fi
+    if [ -n "$LIM_DIRTY" ] && [ -n "$LIM_RESTORE" ]; then post app/save "$LIM_RESTORE" >/dev/null; echo "cleanup: restored the limits of $DOMAIN"; fi
     dock exec "$CONTAINER" rm -f /root/runway-smoke-loop.py /root/runway-smoke-loop.out /root/runway-smoke-loop.stop >/dev/null 2>&1
     # "[.]" keeps pkill from matching (and killing) this very shell.
     dock exec "$CONTAINER" sh -c "rm -rf /root/runway-smoke-www /etc/runway/allow-insecure-fetch; pkill -f 'http[.]server $FETCH_PORT'" >/dev/null 2>&1
@@ -260,6 +306,8 @@ for page in toolchains settings "domain?site_id=$SITE_ID"; do
     curl -s -b "$JAR" "$PANEL/modules/runway/index.php/$page" | grep -q '<div id="runway"></div>' && ok "page $page" || bad "page $page"
 done
 
+# Everything from here to the save and apply checks is skipped with RUNWAY_SMOKE_ONLY=saveapply or prefs.
+if [ -z "$ONLY" ]; then
 if [ "${RUNWAY_SMOKE_DEPLOY:-0}" = "1" ]; then
     echo "== deploy (Go $GO_VERSION, $DOMAIN)"
     out=$(post app/save "{\"site_id\": $SITE_ID, \"enabled\": true, \"runtime\": \"go\", \"toolchain\": \"$GO_VERSION\", \"appRoot\": \"$APP_ROOT\", \"listen\": \"tcp\", \"buildCmd\": \"go build -o bin/app .\", \"startCmd\": \"./bin/app\", \"staticPaths\": [], \"mode\": \"web\"}")
@@ -290,12 +338,24 @@ if [ "${RUNWAY_SMOKE_DEPLOY:-0}" = "1" ]; then
     [ "$state" = "succeeded" ] && ok "Build & restart with zero-downtime (job $state)" || bad "zero-downtime deploy: $state $out"
     out=$(post app/control "{\"site_id\": $SITE_ID, \"op\": \"restart\"}")
     check "app/control restart of a switchable app answers with the switch job" "d['status'] == 'success' and d['data']['job'] == 'deploy-$SITE_ID'" "$out"
+    # The switch job holds the deploy lock like a build: every save is refused, with its code.
+    check "a save during the switch job is refused with code deployment_running" "d['status'] == 'error' and d.get('code') == 'deployment_running'" \
+        "$(post app/save "{\"site_id\": $SITE_ID, \"drainSeconds\": 3, \"apply\": \"auto\"}")"
     state=$(wait_deploy "$SITE_ID")
     [ "$state" = "succeeded" ] && ok "zero-downtime restart (job $state)" || bad "zero-downtime restart: $state"
     loop_stop "requests during turning it on, Build & restart and Restart"
     # Restart in place interrupts the application by design: outside the request loop.
     check "app/control restart with plain: true restarts in place (no job)" "d['status'] == 'success' and 'job' not in d['data'] and 'in place' in d['data']['message']" \
         "$(post app/control "{\"site_id\": $SITE_ID, \"op\": \"restart\", \"plain\": true}")"
+    # A changed listen mode moves the web server configuration together with the process, so the
+    # helper restarts in place instead of switching: an auto save answers without a job (and the
+    # next restart switches again). Outside the request loop, like Restart in place.
+    for mode in unix tcp; do
+        for _ in $(seq 1 15); do [ "$(get "app/status?site_id=$SITE_ID" | jexpr "d['data']['listener']")" = "ok" ] && break; sleep 2; done
+        check "apply auto, listen $mode on the zero-downtime application: a restart in place, no switch job" \
+            "d['status'] == 'success' and d['data']['effect'] == 'restart' and d['data']['changed'] == ['listen'] and d['data']['job'] is None" \
+            "$(post app/save "{\"site_id\": $SITE_ID, \"listen\": \"$mode\", \"apply\": \"auto\"}")"
+    done
     out=$(cli --status "$DOMAIN")
     echo "$out" | grep -q '^Zero-downtime: *on (slot ' && echo "$out" | grep -q '^Slots:' && ok "CLI --status shows the zero-downtime state and the slots" || bad "CLI --status: $out"
     for _ in $(seq 1 15); do [ "$(get "app/status?site_id=$SITE_ID" | jexpr "d['data']['listener']")" = "ok" ] && break; sleep 2; done
@@ -735,6 +795,411 @@ else
     skip "api/app/task and CLI --logs/--releases/--task: $DOMAIN not configured"
 fi
 
+fi
+if [ -z "$ONLY" ] || [ "$ONLY" = "saveapply" ]; then
+echo "== save and apply (api/app/save apply, pending changes, error codes, log filter)"
+# docs/DESIGN.md section 6, "Save and apply": the checks change the health check path, the variables,
+# the build command and the additional processes of SITE_ID and restore them at the end (cleanup
+# restores them when the run stops in between). They need the application built and running.
+CONTEXT=$(get context)
+check "context: saveModel (levels, the level of every field, what may wait)" \
+    "d['data']['saveModel']['version'] == 1 and d['data']['saveModel']['levels'] == ['none', 'live', 'restart', 'build'] and d['data']['saveModel']['effects']['healthPath'] == 'live' and d['data']['saveModel']['effects']['env'] == 'restart' and d['data']['saveModel']['effects']['buildCmd'] == 'build' and d['data']['saveModel']['effects']['mode:worker'] == 'restart' and d['data']['saveModel']['deferrable'] == ['env', 'startCmd', 'buildCmd']" "$CONTEXT"
+check "app: pending, appLimit, serverWebhook and policyDrift" \
+    "'pending' in d['data'] and set(d['data']['appLimit']) == set(['max', 'used']) and isinstance(d['data']['serverWebhook'], bool) and isinstance(d['data']['policyDrift'], bool)" "$(get "app?site_id=$SITE_ID")"
+OVERVIEW=$(get overview)
+check "overview: rows carry result, startLimitHit, stopped, processesFailed and pending" \
+    "all(set(['result', 'startLimitHit', 'stopped', 'processesFailed', 'pending']) <= set(a) and set(a['processesFailed']) == set(['count', 'names']) for a in d['data']['apps'])" "$OVERVIEW"
+check "overview?server=0: no server facts, the same rows" \
+    "d['status'] == 'success' and d['data']['server'] is None and len(d['data']['apps']) == $(echo "$OVERVIEW" | jexpr "len(d['data']['apps'])")" "$(get 'overview?server=0')"
+check "overview?server_only=1: the server facts alone" \
+    "d['status'] == 'success' and 'os' in d['data']['server'] and 'apps' not in d['data']" "$(get 'overview?server_only=1')"
+check "an unknown domain is refused with code not_found" "d['status'] == 'error' and d['code'] == 'not_found' and d['params'] == {}" "$(get 'app?site_id=999999')"
+check "bulk-control: the row of an unknown domain has the same sentence and code, and no name" \
+    "d['status'] == 'success' and d['data']['failed'] == 1 and d['data']['results'][0]['code'] == 'not_found' and d['data']['results'][0]['domain'] == '#999999' and [d['data']['results'][0]['error']] == $(get 'app?site_id=999999' | jexpr "repr(d['errors'])")" \
+    "$(post bulk-control '{"site_ids": [999999], "op": "start"}')"
+check "app/save: an unknown apply mode is a field error" "d['status'] == 'error' and list(d['errors']) == ['apply']" \
+    "$(post app/save "{\"site_id\": $SITE_ID, \"healthPath\": \"/never\", \"apply\": \"later\"}")"
+check "app/logs: an unknown process is a field error" "d['status'] == 'error' and list(d['errors']) == ['process']" \
+    "$(get "app/logs?site_id=$SITE_ID&process=nobody")"
+
+# sa_status EXPR: EXPR on d = api/app/status of SITE_ID.
+sa_status() { get "app/status?site_id=$SITE_ID" | jexpr "$1"; }
+sa_pid() { sa_status "d['data']['service']['main_pid']"; }
+# sa_wait_active [OLD_PID]: 0 once the application runs (with another main PID than OLD_PID), within 60 s.
+sa_wait_active() {
+    local _i
+    for _i in $(seq 1 30); do
+        [ "$(sa_status "d['data']['service']['active_state'] == 'active' and d['data']['service']['main_pid'] not in (0, ${1:-0}) and d['data']['deploy']['state'] not in ('queued', 'running')")" = "True" ] && return 0
+        sleep 2
+    done
+    return 1
+}
+# sa_restarted OLD_PID: 0 when the status names another main PID than OLD_PID (0 while it restarts).
+sa_restarted() {
+    local pid
+    pid=$(sa_pid)
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$pid" != "$1" ]
+}
+# sa_marker: 1 while the domain's pending marker is stored, 0 otherwise (the setting itself, without
+# the status comparison of the API).
+sa_marker() {
+    dock exec "$CONTAINER" plesk db -Ne "select count(*) from dom_param where dom_id = $SITE_ID and param like '%runwayPending' and val <> ''" 2>/dev/null | tr -d '\r '
+}
+# sa_conf: modification time and inode of the domain's generated nginx configuration.
+sa_conf() { dock exec "$CONTAINER" stat -c '%Y.%i' "/var/www/vhosts/system/$DOMAIN/conf/nginx.conf" 2>/dev/null | tr -d '\r'; }
+# sa_save FIELDS: app/save of SITE_ID with the JSON members FIELDS ("apply" included).
+sa_save() { post app/save "{\"site_id\": $SITE_ID, $1}"; }
+# sa_env VALUE: the stored variables plus RUNWAY_SMOKE_SA=VALUE, as a JSON string.
+sa_env() { echo "$SA_APP" | jexpr "json.dumps('\n'.join([l for l in (d['data']['env'] or '').split('\n') if l.strip() and not l.startswith('RUNWAY_SMOKE_SA=')] + ['RUNWAY_SMOKE_SA=$1']))"; }
+# sa_task: what a command run in the application's environment sees in RUNWAY_SMOKE_SA.
+sa_task() { post app/task "{\"site_id\": $SITE_ID, \"command\": \"echo sa=\$RUNWAY_SMOKE_SA\", \"timeout\": 20}" | jexpr "d['data']['output'].strip()"; }
+
+wait_deploy "$SITE_ID" >/dev/null
+SA_APP=$(get "app?site_id=$SITE_ID")
+if [ "$(echo "$SA_APP" | jexpr "d['data']['configured'] and d['data']['config']['enabled'] and d['data']['status']['service']['active_state'] == 'active' and d['data']['env'] is not None and not d['data']['config']['zeroDowntime'] and d['data']['config']['buildCmd'] != ''")" != "True" ]; then
+    skip "save and apply: needs the built application of $DOMAIN running (without zero-downtime)"
+else
+    # Everything the checks change, for the restore at the end and for cleanup.
+    SA_RESTORE=$(echo "$SA_APP" | jexpr "json.dumps({'site_id': $SITE_ID, 'healthPath': d['data']['config']['healthPath'], 'env': d['data']['env'], 'buildCmd': d['data']['config']['buildCmd'], 'workers': d['data']['config']['workers']})")
+    SA_BUILD=$(echo "$SA_APP" | jexpr "json.dumps(d['data']['config']['buildCmd'])")
+    # A live save is two helper calls (measured in the test container: about 0.4 s since app-apply
+    # skips the systemctl calls that change nothing, H10; 0.9 to 2.0 s before); one that
+    # regenerates the web server configuration takes 4 s and more. The bound separates the two on
+    # a slow machine; the design target is one second (docs/UI-REDESIGN.md section 7.2).
+    SA_BUDGET=${RUNWAY_SMOKE_LIVE_BUDGET:-3.0}
+    # When the trigger watchers last started: a live save must not restart them (H10).
+    sa_watchers() { dock exec "$CONTAINER" systemctl show -p ActiveEnterTimestampMonotonic --value "runway-deploy-$SITE_ID.path" "runway-deploy-$SITE_ID-restart.path" 2>/dev/null | tr -d '\r' | tr '\n' ' '; }
+
+    # live: rendered at once, the process and the web server configuration are not touched.
+    PID0=$(sa_pid); CONF0=$(sa_conf); WATCH0=$(sa_watchers)
+    SA_TIME=$(curl -s -o "$WORK/sa.json" -w '%{time_total}' -b "$JAR" -H 'X-Requested-With: XMLHttpRequest' -H "X-Forgery-Protection-Token: $TOKEN" \
+        -H 'Content-Type: application/json' -d "{\"site_id\": $SITE_ID, \"healthPath\": \"/healthz?runway-smoke=1\", \"apply\": \"auto\"}" "$API/app/save")
+    out=$(cat "$WORK/sa.json")
+    check "apply auto, healthPath: effect live, applied, no job" \
+        "d['status'] == 'success' and d['data']['effect'] == 'live' and d['data']['changed'] == ['healthPath'] and d['data']['applied'] is True and d['data']['job'] is None and d['data']['pending'] is None and d['data']['config']['healthPath'] == '/healthz?runway-smoke=1'" "$out"
+    [ "$(sa_pid)" = "$PID0" ] && ok "a live save keeps the main PID ($PID0)" || bad "a live save changed the main PID: $PID0 -> $(sa_pid)"
+    [ -n "$CONF0" ] && [ "$(sa_conf)" = "$CONF0" ] && ok "a live save of the health check path keeps the generated nginx configuration" \
+        || bad "a live save regenerated the web server configuration: $CONF0 -> $(sa_conf)"
+    [ "$("$PY" -c "print(float('$SA_TIME') < float('$SA_BUDGET'))")" = "True" ] && ok "a live save answers without a web server regeneration (${SA_TIME}s < ${SA_BUDGET}s)" \
+        || bad "a live save took ${SA_TIME}s (bound ${SA_BUDGET}s; RUNWAY_SMOKE_LIVE_BUDGET raises it on a slow machine)"
+    [ "$("$PY" -c "print(float('$SA_TIME') < 1.0)")" = "True" ] || echo "NOTE  a live save took ${SA_TIME}s, above the design target of one second"
+    [ -n "$WATCH0" ] && [ "$(sa_watchers)" = "$WATCH0" ] && ok "a live save leaves the trigger watchers running (not restarted)" \
+        || bad "a live save restarted a trigger watcher: $WATCH0 -> $(sa_watchers)"
+    check "the same save again changes nothing: effect none" "d['status'] == 'success' and d['data']['effect'] == 'none' and d['data']['changed'] == []" \
+        "$(sa_save "\"healthPath\": \"/healthz?runway-smoke=1\", \"apply\": \"auto\"")"
+    hm=$(dock exec "$CONTAINER" python3 -c "import json; print(json.load(open('/var/lib/runway/apps/$SITE_ID.json'))['health_path'])" 2>&1 | tr -d '\r')
+    [ "$hm" = "/healthz?runway-smoke=1" ] && ok "the helper's state has the new health check path" || bad "helper state after a live save: $hm"
+
+    # restart: the variables restart the process.
+    out=$(sa_save "\"env\": $(sa_env 1), \"apply\": \"auto\"")
+    check "apply auto, env: effect restart" "d['status'] == 'success' and d['data']['effect'] == 'restart' and d['data']['changed'] == ['env'] and d['data']['applied'] is True and d['data']['build'] is False" "$out"
+    sa_wait_active "$PID0" && ok "changed variables restarted the process (another main PID)" || bad "no restart after an env save: PID $(sa_pid)"
+    [ "$(sa_task)" = "sa=1" ] && ok "app/task sees the new variable" || bad "app/task after the env save: $(sa_task)"
+    [ "$(sa_conf)" = "$CONF0" ] && ok "a restart-level save keeps the generated nginx configuration" || bad "an env save regenerated the web server configuration"
+
+    # defer: saved and rendered; the running process keeps the old values until it restarts.
+    PID1=$(sa_pid)
+    out=$(sa_save "\"env\": $(sa_env 2), \"apply\": \"defer\"")
+    check "apply defer, env: applied false, pending restart" \
+        "d['status'] == 'success' and d['data']['applied'] is False and d['data']['effect'] == 'restart' and d['data']['pending']['level'] == 'restart' and d['data']['pending']['fields'] == ['env'] and d['data']['job'] is None" "$out"
+    check "app/status reports the pending changes" "d['data']['pending'] is not None and d['data']['pending']['level'] == 'restart' and d['data']['service']['main_pid'] == $PID1" "$(get "app/status?site_id=$SITE_ID")"
+    check "app reports them too, also inside status" "d['data']['pending']['level'] == 'restart' and d['data']['status']['pending'] == d['data']['pending']" "$(get "app?site_id=$SITE_ID")"
+    check "overview: the row's pending level" "[a['pending'] for a in d['data']['apps'] if a['domainId'] == $SITE_ID] == ['restart']" "$(get 'overview?server=0')"
+    # What "later" means: commands, scheduled tasks and builds use the new values at once.
+    [ "$(sa_task)" = "sa=2" ] && [ "$(sa_pid)" = "$PID1" ] && ok "after a deferred env save app/task sees the new value while the main PID is unchanged" \
+        || bad "deferred env: task $(sa_task), PID $PID1 -> $(sa_pid)"
+    check "what cannot wait is refused: the process list" "d['status'] == 'error' and list(d['errors']) == ['apply']" \
+        "$(sa_save "\"workers\": [{\"name\": \"smoke\", \"command\": \"sleep 600\"}], \"apply\": \"defer\"")"
+    check "a build command together with the process list is refused too" "d['status'] == 'error' and list(d['errors']) == ['apply']" \
+        "$(sa_save "\"buildCmd\": \"true\", \"workers\": [{\"name\": \"smoke\", \"command\": \"sleep 600\"}], \"apply\": \"defer\"")"
+    check "a refused deferral saved nothing" "d['data']['config']['workers'] == $(echo "$SA_APP" | jexpr "repr(d['data']['config']['workers'])") and d['data']['config']['buildCmd'] == $SA_BUILD" "$(get "app?site_id=$SITE_ID")"
+    # Start does nothing to an application that runs: the process keeps the old values, so the
+    # marker must stay (alone and in bulk), until something really restarts the process.
+    check "app/control start of the running application" "d['status'] == 'success'" "$(post app/control "{\"site_id\": $SITE_ID, \"op\": \"start\"}")"
+    check "bulk-control start of the running application" "d['status'] == 'success' and d['data']['succeeded'] == 1" "$(post bulk-control "{\"site_ids\": [$SITE_ID], \"op\": \"start\"}")"
+    sleep 2
+    check "Start of a running application keeps the pending changes and the main PID" \
+        "d['data']['pending'] is not None and d['data']['pending']['level'] == 'restart' and d['data']['pending']['fields'] == ['env'] and d['data']['service']['main_pid'] == $PID1" "$(get "app/status?site_id=$SITE_ID")"
+    [ "$(dock exec "$CONTAINER" sh -c "tr '\\0' '\\n' < /proc/$PID1/environ | grep -c '^RUNWAY_SMOKE_SA=1$'" 2>/dev/null | tr -d '\r')" = "1" ] \
+        && ok "the running process still has the old value" || bad "the environment of PID $PID1 has no RUNWAY_SMOKE_SA=1"
+    check "overview: the row still reports them" "[a['pending'] for a in d['data']['apps'] if a['domainId'] == $SITE_ID] == ['restart']" "$(get 'overview?server=0')"
+    check "app/control restart" "d['status'] == 'success'" "$(post app/control "{\"site_id\": $SITE_ID, \"op\": \"restart\"}")"
+    check "a restart clears the pending changes" "d['data']['pending'] is None" "$(get "app/status?site_id=$SITE_ID")"
+    sa_wait_active "$PID1" || bad "the application did not come back after the restart"
+
+    # A restart outside the panel (trigger file) is found by the status comparison.
+    if [ "$(echo "$SA_APP" | jexpr "d['data']['config']['autoDeploy']")" = "True" ]; then
+        PID2=$(sa_pid)
+        sleep 1
+        sa_save "\"env\": $(sa_env 3), \"apply\": \"defer\"" >/dev/null
+        check "deferred again: pending" "d['data']['pending'] is not None" "$(get "app/status?site_id=$SITE_ID")"
+        sleep 2
+        SA_USER=$(echo "$SA_APP" | jexpr "d['data']['domain']['sysuser']")
+        SA_DIR=$(echo "$SA_APP" | jexpr "d['data']['domain']['home'] + '/' + d['data']['config']['appRoot']")
+        # The documented trigger is "touch tmp/restart.txt": one touch, also while tmp/deploy.txt
+        # does not exist (one watcher per trigger file since 1.6.0; the single watcher for both
+        # files missed most of these touches, docs/UI-REDESIGN.md Q16).
+        dock exec -u "$SA_USER" "$CONTAINER" sh -c "mkdir -p '$SA_DIR/tmp' && touch '$SA_DIR/tmp/restart.txt'"
+        SA_TRIGGER=""
+        for _i in $(seq 1 15); do
+            sleep 1
+            if sa_restarted "$PID2"; then SA_TRIGGER="restarted after ${_i} s"; break; fi
+        done
+        [ -n "$SA_TRIGGER" ] && ok "one touch of tmp/restart.txt restarts the application ($SA_TRIGGER)" \
+            || bad "one touch of tmp/restart.txt did not restart the application within 15 s (the watcher lost it)"
+        sa_wait_active "$PID2" && check "tmp/restart.txt: the status comparison clears the marker" "d['data']['pending'] is None" "$(get "app/status?site_id=$SITE_ID")" \
+            || bad "the trigger file did not restart the application within 60 s"
+        [ "$(sa_marker)" = "0" ] && ok "the stored marker is deleted" || bad "the stored marker is still there after the status read"
+    else
+        skip "trigger file restart: automatic deployment is off for $DOMAIN"
+    fi
+
+    # auto never starts what the user stopped.
+    post app/control "{\"site_id\": $SITE_ID, \"op\": \"stop\"}" >/dev/null
+    out=$(sa_save "\"env\": $(sa_env 4), \"apply\": \"auto\"")
+    check "apply auto on a stopped application: saved, no job" "d['status'] == 'success' and d['data']['effect'] == 'restart' and d['data']['applied'] is True and d['data']['job'] is None" "$out"
+    sleep 2
+    check "a stopped application stays stopped after an auto save" "d['data']['stopped'] is True and d['data']['service']['active_state'] != 'active'" "$(get "app/status?site_id=$SITE_ID")"
+    # What a stopped application defers waits for its start: that start, and only that one,
+    # resolves the marker at once (before any status read could compare the times).
+    check "apply defer on the stopped application: pending restart" "d['status'] == 'success' and d['data']['applied'] is False and d['data']['pending']['level'] == 'restart'" \
+        "$(sa_save "\"env\": $(sa_env 5), \"apply\": \"defer\"")"
+    check "app/control start" "d['status'] == 'success'" "$(post app/control "{\"site_id\": $SITE_ID, \"op\": \"start\"}")"
+    [ "$(sa_marker)" = "0" ] && ok "Start of a stopped application clears the stored marker" || bad "the stored marker is still there after the start of a stopped application"
+    sa_wait_active && [ "$(sa_task)" = "sa=5" ] && ok "started again, with the values saved meanwhile" || bad "start after the stopped save: $(sa_task)"
+    [ "$(dock exec "$CONTAINER" sh -c "tr '\\0' '\\n' < /proc/$(sa_pid)/environ | grep -c '^RUNWAY_SMOKE_SA=5$'" 2>/dev/null | tr -d '\r')" = "1" ] \
+        && ok "the started process has the deferred value" || bad "the environment of the started process has no RUNWAY_SMOKE_SA=5"
+
+    # A save without "apply" is the old one: it builds and restarts. While its deployment runs
+    # every writer is refused with the code of the refusal (a slower build makes the window certain).
+    PID3=$(sa_pid)
+    out=$(sa_save "\"buildCmd\": $(echo "$SA_APP" | jexpr "json.dumps('sleep 8 && ' + d['data']['config']['buildCmd'])")")
+    check "a save without apply still builds and restarts" "d['status'] == 'success' and d['data']['build'] is True and d['data']['job'] == 'deploy-$SITE_ID' and d['data']['effect'] == 'build' and d['data']['applied'] is True" "$out"
+    check "a save during the deployment is refused with code deployment_running" "d['status'] == 'error' and d['code'] == 'deployment_running' and len(d['errors']) == 1" \
+        "$(sa_save "\"healthPath\": \"/healthz?runway-smoke=2\", \"apply\": \"auto\"")"
+    check "so is the save of the operations options" "d['status'] == 'error' and d['code'] == 'deployment_running'" \
+        "$(post app/operations "{\"site_id\": $SITE_ID, \"action\": \"save\", \"options\": {}}")"
+    check "and the save of the scheduled tasks" "d['status'] == 'error' and d['code'] == 'deployment_running'" \
+        "$(post app/schedules "{\"site_id\": $SITE_ID, \"action\": \"save\", \"schedules\": $(get "app/schedules?site_id=$SITE_ID" | jexpr "json.dumps([{k: s[k] for k in ('id', 'name', 'command', 'schedule', 'timeout', 'enabled') if k in s} for s in d['data']['schedules']])")}")"
+    check "the refused save changed nothing" "d['data']['config']['healthPath'] == '/healthz?runway-smoke=1'" "$(get "app?site_id=$SITE_ID")"
+    state=$(wait_deploy "$SITE_ID")
+    [ "$state" = "succeeded" ] && sa_wait_active "$PID3" && ok "the deployment of the full save succeeded and restarted the process" || bad "full save deployment: $state"
+
+    # The build command may wait; only a build resolves it.
+    out=$(sa_save "\"buildCmd\": $SA_BUILD, \"apply\": \"defer\"")
+    check "apply defer, buildCmd: pending build" "d['status'] == 'success' and d['data']['applied'] is False and d['data']['pending']['level'] == 'build' and d['data']['pending']['fields'] == ['buildCmd'] and d['data']['build'] is False" "$out"
+    PID4=$(sa_pid)
+    post app/control "{\"site_id\": $SITE_ID, \"op\": \"restart\"}" >/dev/null
+    sa_wait_active "$PID4"
+    check "a restart keeps a marker that waits for a build" "d['data']['pending'] is not None and d['data']['pending']['level'] == 'build'" "$(get "app/status?site_id=$SITE_ID")"
+    check "Build & restart" "d['status'] == 'success' and d['data']['job'] == 'deploy-$SITE_ID'" "$(post app/control "{\"site_id\": $SITE_ID, \"op\": \"deploy\"}")"
+    check "a build clears it" "d['data']['pending'] is None" "$(get "app/status?site_id=$SITE_ID")"
+    state=$(wait_deploy "$SITE_ID")
+    [ "$state" = "succeeded" ] && sa_wait_active && ok "Build & restart with the restored build command succeeded" || bad "Build & restart: $state"
+
+    # Server policy rides along with every apply: reported beforehand, applied by a live save.
+    # (A domain with its own memory limit, or under a plan cap, does not follow the server default.)
+    SA_UNIT=runway-app-$SITE_ID.service
+    SA_MEMORY_RESTORE=$(get settings | jexpr "d['data']['memoryMb']")
+    MEM0=$(dock exec "$CONTAINER" systemctl show "$SA_UNIT" -p MemoryMax --value | tr -d '\r')
+    post settings '{"memoryMb": 777}' >/dev/null
+    out=$(get "app?site_id=$SITE_ID")
+    if [ "$(echo "$out" | jexpr "d['data']['limits']['memoryMb'] == 777")" = "True" ]; then
+        check "a changed server memory limit is reported as policyDrift" "d['data']['policyDrift'] is True" "$out"
+        PID5=$(sa_pid)
+        out=$(sa_save "\"healthPath\": \"/healthz?runway-smoke=3\", \"apply\": \"auto\"")
+        MEM1=$(dock exec "$CONTAINER" systemctl show "$SA_UNIT" -p MemoryMax --value | tr -d '\r')
+        check "the live save that carries it is still live" "d['status'] == 'success' and d['data']['effect'] == 'live' and d['data']['limits']['memoryMb'] == 777" "$out"
+        check "afterwards there is no drift" "d['data']['policyDrift'] is False" "$(get "app?site_id=$SITE_ID")"
+        # Measured (docs/UI-REDESIGN.md section 7.3): systemd applies the MemoryMax of the re-rendered
+        # unit to the running process at daemon-reload, without a restart.
+        [ "$MEM1" = "814743552" ] && [ "$(sa_pid)" = "$PID5" ] && ok "MemoryMax of the running unit: $MEM0 -> $MEM1 (777 MiB), same main PID" \
+            || bad "MemoryMax after the live save: $MEM0 -> $MEM1, PID $PID5 -> $(sa_pid)"
+        post settings "{\"memoryMb\": $SA_MEMORY_RESTORE}" >/dev/null
+        check "back at the old server limit there is a drift again" "d['data']['policyDrift'] is True" "$(get "app?site_id=$SITE_ID")"
+        sa_save "\"healthPath\": \"/healthz?runway-smoke=1\", \"apply\": \"auto\"" >/dev/null
+        [ "$(dock exec "$CONTAINER" systemctl show "$SA_UNIT" -p MemoryMax --value | tr -d '\r')" = "$MEM0" ] && ok "the next live save restores the limit ($MEM0)" \
+            || bad "MemoryMax was not restored to $MEM0"
+    else
+        post settings "{\"memoryMb\": $SA_MEMORY_RESTORE}" >/dev/null
+        skip "policy drift: $DOMAIN has its own memory limit, the server default does not reach it"
+    fi
+    SA_MEMORY_RESTORE=""
+    # The build timeout is part of the same policy block and reaches every application, also one
+    # that stores its own limits. Here the save changes nothing (the health check path is the
+    # stored one): it is rendered all the same, because the policy drifted.
+    SA_TIMEOUT_RESTORE=$(get settings | jexpr "d['data']['buildTimeout']")
+    SA_TIMEOUT=$("$PY" -c "print($SA_TIMEOUT_RESTORE - 1 if $SA_TIMEOUT_RESTORE >= 21600 else $SA_TIMEOUT_RESTORE + 1)")
+    sa_timeout() { dock exec "$CONTAINER" python3 -c "import json; print(json.load(open('/var/lib/runway/apps/$SITE_ID.json'))['build_timeout'])" 2>&1 | tr -d '\r'; }
+    post settings "{\"buildTimeout\": $SA_TIMEOUT}" >/dev/null
+    check "a changed build timeout of the server is reported as policyDrift" "d['data']['policyDrift'] is True" "$(get "app?site_id=$SITE_ID")"
+    PID5=$(sa_pid)
+    out=$(sa_save "\"healthPath\": \"/healthz?runway-smoke=1\", \"apply\": \"auto\"")
+    check "a save that changes nothing is still rendered while the policy drifted" "d['status'] == 'success' and d['data']['effect'] == 'none' and d['data']['changed'] == [] and d['data']['applied'] is True and d['data']['job'] is None" "$out"
+    check "afterwards there is no drift" "d['data']['policyDrift'] is False" "$(get "app?site_id=$SITE_ID")"
+    [ "$(sa_timeout)" = "$SA_TIMEOUT" ] && [ "$(sa_pid)" = "$PID5" ] && ok "the helper's state has the new build timeout ($SA_TIMEOUT s), same main PID" \
+        || bad "build timeout after the save: $(sa_timeout) (expected $SA_TIMEOUT), PID $PID5 -> $(sa_pid)"
+    post settings "{\"buildTimeout\": $SA_TIMEOUT_RESTORE}" >/dev/null
+    check "back at the old build timeout there is a drift again" "d['data']['policyDrift'] is True" "$(get "app?site_id=$SITE_ID")"
+    sa_save "\"healthPath\": \"/healthz?runway-smoke=1\", \"apply\": \"auto\"" >/dev/null
+    check "the next save removes it" "d['data']['policyDrift'] is False" "$(get "app?site_id=$SITE_ID")"
+    [ "$(sa_timeout)" = "$SA_TIMEOUT_RESTORE" ] && ok "the build timeout of the application is restored ($SA_TIMEOUT_RESTORE s)" || bad "the build timeout was not restored: $(sa_timeout)"
+    SA_TIMEOUT_RESTORE=""
+
+    # The log of one process: an additional process is not lost among the lines of the web process.
+    PID6=$(sa_pid)
+    out=$(sa_save "\"workers\": [{\"name\": \"smoke\", \"command\": \"while true; do echo runway-smoke-process; sleep 1; done\"}], \"apply\": \"auto\"")
+    check "apply auto, workers: effect restart" "d['status'] == 'success' and d['data']['effect'] == 'restart' and d['data']['changed'] == ['workers']" "$out"
+    sa_wait_active "$PID6"
+    sleep 4
+    check "app/logs?process=smoke: only that process" \
+        "d['data']['process'] == 'smoke' and 'runway-smoke-process' in d['data']['log'] and all('proc-smoke' in line or 'systemd' in line for line in d['data']['log'].splitlines() if line.strip() and not line.startswith('-- '))" \
+        "$(get "app/logs?site_id=$SITE_ID&process=smoke&lines=50")"
+    check "app/logs?process=web: the application's own process" "d['data']['process'] == 'web' and 'runway-smoke-process' not in d['data']['log'] and 'proc-smoke' not in d['data']['log']" \
+        "$(get "app/logs?site_id=$SITE_ID&process=web&lines=200")"
+    check "app/logs without process: every unit, as before" "d['data']['process'] is None and 'runway-smoke-process' in d['data']['log']" "$(get "app/logs?site_id=$SITE_ID&lines=200")"
+    check "overview: no failed process while it runs" "[a['processesFailed'] for a in d['data']['apps'] if a['domainId'] == $SITE_ID] == [{'count': 0, 'names': []}]" "$(get 'overview?server=0')"
+    DL=$(curl -s -D - -b "$JAR" -H 'X-Requested-With: XMLHttpRequest' "$API/app/log-download?site_id=$SITE_ID&process=smoke")
+    echo "$DL" | grep -qi '^Content-Disposition:.*-app-smoke\.log' && echo "$DL" | grep -q 'runway-smoke-process' \
+        && ok "app/log-download?process=smoke downloads that process" || bad "log download of one process: $(echo "$DL" | head -c 300)"
+    check "the name of the web process cannot be given to an additional process" "d['status'] == 'error' and list(d['errors']) == ['workers[0][name]']" \
+        "$(sa_save "\"workers\": [{\"name\": \"web\", \"command\": \"sleep 600\"}], \"apply\": \"auto\"")"
+
+    # Back to what was there.
+    PID7=$(sa_pid)
+    out=$(post app/save "$(echo "$SA_RESTORE" | jexpr "json.dumps(dict(d, apply='auto'))")")
+    check "restored the health check path, the variables and the processes (auto: a restart)" "d['status'] == 'success' and d['data']['effect'] == 'restart' and d['data']['build'] is False" "$out"
+    sa_wait_active "$PID7"
+    out=$(get "app?site_id=$SITE_ID")
+    SA_SAME="json.dumps({'site_id': $SITE_ID, 'healthPath': d['data']['config']['healthPath'], 'env': d['data']['env'], 'buildCmd': d['data']['config']['buildCmd'], 'workers': d['data']['config']['workers']}) == $(echo "$SA_RESTORE" | jexpr "repr(json.dumps(d))")"
+    check "the configuration is as before, nothing waits, the application runs" \
+        "$SA_SAME and d['data']['pending'] is None and d['data']['status']['service']['active_state'] == 'active'" "$out"
+    # Restored: nothing left for cleanup (which tries again when the restore failed).
+    if [ "$(echo "$out" | jexpr "$SA_SAME")" = "True" ]; then SA_RESTORE=""; fi
+fi
+fi
+
+if [ -z "$ONLY" ] || [ "$ONLY" = "prefs" ]; then
+echo "== preferences, folder inspection, limit overrides, ranges, domain names (api/prefs, api/app?app_root=, ?domain=)"
+# docs/DESIGN.md section 6: the administrator's interface preferences (restored at the end), the
+# inspection of typed folders (two symbolic links in the home directory of DOMAIN, removed at the
+# end), one limit override of SITE_ID removed and restored (a value equal to the server default when
+# there is one, so nothing restarts) and the domain name instead of the id. No request to GitHub.
+qs() { "$PY" -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=''))" "$1"; }
+CONTEXT=$(get context)
+PR_BEFORE=$(get prefs | jexpr "json.dumps(d['data'])")
+check "prefs: every key, null where never chosen" \
+    "d['status'] == 'success' and list(d['data']) == ['view', 'homeShortcuts', 'pageSize', 'confirmRestart', 'serverSetup', 'checklist']" "$(get prefs)"
+check "context: userKey (an opaque hash), the same prefs, writable" \
+    "len(d['data']['userKey']) == 24 and all(c in '0123456789abcdef' for c in d['data']['userKey']) and json.dumps(d['data']['prefs']) == $(echo "$PR_BEFORE" | jexpr "repr(json.dumps(d))") and d['data']['prefsReadOnly'] is False" "$CONTEXT"
+check "context: fieldLimits, the ranges of the number fields" \
+    "d['data']['fieldLimits']['app']['healthWatchInterval'] == {'min': 10, 'max': 3600} and d['data']['fieldLimits']['app']['proxyTimeout']['zero'] is True and d['data']['fieldLimits']['operations']['history_limit'] == {'min': 1, 'max': 200} and d['data']['fieldLimits']['schedules']['timeout'] == {'min': 10, 'max': 21600} and d['data']['fieldLimits']['task']['timeout'] == {'min': 5, 'max': 300}" "$CONTEXT"
+check "context: fieldLimits of the server settings (the drawers of the Server page)" \
+    "d['data']['fieldLimits']['settings']['portMin'] == {'min': 1024, 'max': 65535} and d['data']['fieldLimits']['settings']['buildTimeout'] == {'min': 60, 'max': 21600} and len(d['data']['fieldLimits']['settings']) == 12" "$CONTEXT"
+PR_RESTORE=$PR_BEFORE
+check "prefs: a choice is stored and answered" "d['status'] == 'success' and d['data']['view'] == 'advanced' and d['data']['pageSize'] == 50" \
+    "$(post prefs '{"view": "advanced", "pageSize": 50}')"
+# Another browser of the same account: a session of its own.
+JAR2=$WORK/cookies-second
+curl -s -c "$JAR2" -b "$JAR2" -L "$PANEL$(dock exec "$CONTAINER" plesk bin admin --get-login-link -relative-url | tr -d '\r')" -o /dev/null
+check "prefs: another session of the same account reads it" "d['data']['view'] == 'advanced' and d['data']['pageSize'] == 50" \
+    "$(curl -s -b "$JAR2" -H 'X-Requested-With: XMLHttpRequest' "$API/prefs")"
+check "prefs: an unknown value is a field error" "d['status'] == 'error' and list(d['errors']) == ['view']" "$(post prefs '{"view": "expert"}')"
+check "prefs: an unknown key refuses the whole request" "d['status'] == 'error' and list(d['errors']) == ['theme']" "$(post prefs '{"view": "simple", "theme": "dark"}')"
+check "prefs: a number as text is refused" "d['status'] == 'error' and list(d['errors']) == ['pageSize']" "$(post prefs '{"pageSize": "50"}')"
+check "prefs: nothing of a refused request is stored" "d['data']['view'] == 'advanced' and d['data']['pageSize'] == 50" "$(get prefs)"
+[ "$(dock exec "$CONTAINER" plesk db -Ne "select concat(param, '=', val) from cl_param where param like 'ext-runway-uiPrefs%' and cl_id = (select id from clients where login = 'admin') order by param" | tr -d '\r' | tr '\n' ' ')" = 'ext-runway-uiPrefs.pageSize=50 ext-runway-uiPrefs.view="advanced" ' ] \
+    && ok "prefs: stored as client settings, one per chosen key (uiPrefs.<key>, JSON)" || bad "prefs: the stored client settings"
+# Writes at once (Plesk runs the requests of one session side by side): each keeps the others' keys
+# (Prefs::update() holds a lock from its read to its answer).
+lost=0
+for round in 1 2 3 4 5; do
+    post prefs '{"view": null, "pageSize": null, "checklist": null, "homeShortcuts": null}' >/dev/null
+    pids=""
+    for body in '{"view": "advanced"}' '{"pageSize": 50}' '{"checklist": "hidden"}' '{"homeShortcuts": "hidden"}'; do
+        post prefs "$body" >/dev/null &
+        pids="$pids $!"
+    done
+    # shellcheck disable=SC2086
+    wait $pids
+    [ "$(get prefs | jexpr "d['data']['view'] == 'advanced' and d['data']['pageSize'] == 50 and d['data']['checklist'] == 'hidden' and d['data']['homeShortcuts'] == 'hidden'")" = "True" ] \
+        || lost=$((lost + 1))
+done
+[ "$lost" = 0 ] && ok "prefs: four writes at once keep every key (5 rounds)" || bad "prefs: writes at once lost a key in $lost of 5 rounds"
+out=$(post prefs "$PR_BEFORE")
+if [ "$(echo "$out" | jexpr "json.dumps(d['data'])")" = "$PR_BEFORE" ]; then ok "prefs: restored"; PR_RESTORE=""; else bad "prefs: restore: $out"; fi
+
+HOME_DIR=$(get "app?site_id=$SITE_ID" | jexpr "d['data']['domain']['home']")
+SYSUSER=$(get "app?site_id=$SITE_ID" | jexpr "d['data']['domain']['sysuser']")
+check "app?app_root=: the stored root, as before (inspectedRoot)" "d['status'] == 'success' and d['data']['inspectedRoot'] == '$APP_ROOT'" "$(get "app?site_id=$SITE_ID")"
+out=$(get "app?site_id=$SITE_ID&app_root=$(qs "apps/runway-smoke-none")")
+check "app?app_root=: a folder that does not exist yet is described, nothing is created" \
+    "d['status'] == 'success' and d['data']['inspectedRoot'] == 'apps/runway-smoke-none' and d['data']['inspect']['exists'] is False and d['data']['inspect']['not_dir'] is False and d['data']['config']['appRoot'] == '$APP_ROOT'" "$out"
+dock exec "$CONTAINER" test -e "$HOME_DIR/apps/runway-smoke-none" && bad "app_root: the folder was created" || ok "app_root: no folder was created"
+check "app?app_root=: an absolute path inside the home directory is taken relative to it" \
+    "d['status'] == 'success' and d['data']['inspectedRoot'] == '$APP_ROOT' and d['data']['inspect']['exists'] is True" "$(get "app?site_id=$SITE_ID&app_root=$(qs "$HOME_DIR/$APP_ROOT")")"
+for value in "../etc" "$APP_ROOT/../../etc" "/etc" "/var/www/vhosts" "a b"; do
+    check "app?app_root=$value: field error app_root" "d['status'] == 'error' and list(d['errors']) == ['app_root']" "$(get "app?site_id=$SITE_ID&app_root=$(qs "$value")")"
+done
+LINKS_MADE=1
+dock exec "$CONTAINER" sh -c "ln -sfn /etc '$HOME_DIR/runway-smoke-link' && ln -sfn '$APP_ROOT' '$HOME_DIR/runway-smoke-inner' && chown -h '$SYSUSER' '$HOME_DIR/runway-smoke-link' '$HOME_DIR/runway-smoke-inner'"
+for value in runway-smoke-link runway-smoke-link/ssl runway-smoke-inner; do
+    check "app?app_root=$value: a symbolic link on the way is a field error" \
+        "d['status'] == 'error' and list(d['errors']) == ['app_root'] and 'symbolic' in d['errors']['app_root'][0] and 'code' not in d" "$(get "app?site_id=$SITE_ID&app_root=$(qs "$value")")"
+done
+dock exec "$CONTAINER" sh -c "touch '$HOME_DIR/runway-smoke-file' && chown '$SYSUSER' '$HOME_DIR/runway-smoke-file'"
+check "app?app_root=: a file is no folder, and not free either (not_dir)" \
+    "d['status'] == 'success' and d['data']['inspect']['exists'] is False and d['data']['inspect']['not_dir'] is True" "$(get "app?site_id=$SITE_ID&app_root=runway-smoke-file")"
+dock exec "$CONTAINER" rm -f "$HOME_DIR/runway-smoke-link" "$HOME_DIR/runway-smoke-inner" "$HOME_DIR/runway-smoke-file" && LINKS_MADE=""
+
+APP=$(get "app?site_id=$SITE_ID")
+check "app: limitDefaults and limitOverrides" \
+    "set(d['data']['limitDefaults']) == set(['memoryMb', 'cpuPercent', 'tasks']) and all(isinstance(v, bool) for v in d['data']['limitOverrides'].values()) and len(d['data']['limitOverrides']) == 3" "$APP"
+LIM_RAW=$(dock exec "$CONTAINER" plesk db -Ne "select val from dom_param where dom_id = $SITE_ID and param = 'ext-runway-runwayLimits'" | tr -d '\r')
+# The body that puts the limits back as they were: the stored numbers, "default" for the others.
+LIM_RESTORE=$("$PY" -c "import json, sys; own = json.loads(sys.argv[1]) if sys.argv[1] else {}; print(json.dumps(dict([('site_id', int(sys.argv[2])), ('apply', 'auto')] + [(k, own.get(k, 'default')) for k in ('memoryMb', 'cpuPercent', 'tasks')])))" "$LIM_RAW" "$SITE_ID")
+# The limit to take back: one whose own value equals the server default (no restart), else none is overridden.
+KEY=$(echo "$APP" | jexpr "([k for k in ('tasks', 'cpuPercent', 'memoryMb') if d['data']['limitOverrides'][k] and d['data']['limits'][k] == d['data']['limitDefaults'][k]] + [''])[0]")
+if [ -z "$KEY" ] && [ "$(echo "$APP" | jexpr "any(d['data']['limitOverrides'].values())")" = "False" ]; then
+    # No override yet: the server default as a number makes one (nothing changes, nothing restarts).
+    KEY=tasks
+    out=$(post app/save "{\"site_id\": $SITE_ID, \"tasks\": $(echo "$APP" | jexpr "d['data']['limitDefaults']['tasks']"), \"apply\": \"auto\"}")
+    check "app/save: a number for a limit makes it an override of its own" "d['status'] == 'success' and d['data']['limitOverrides']['tasks'] is True" "$out"
+fi
+if [ -n "$KEY" ]; then
+    LIM_DIRTY=1
+    out=$(post app/save "{\"site_id\": $SITE_ID, \"$KEY\": \"default\", \"apply\": \"auto\"}")
+    check "app/save: \"default\" removes the override of $KEY and leaves the others (nothing restarts)" \
+        "d['status'] == 'success' and d['data']['limitOverrides']['$KEY'] is False and all(d['data']['limitOverrides'][k] == v for k, v in $(echo "$APP" | jexpr "repr(d['data']['limitOverrides'])").items() if k != '$KEY') and d['data']['effect'] == 'none' and d['data']['job'] is None" "$out"
+    stored=$(dock exec "$CONTAINER" plesk db -Ne "select val from dom_param where dom_id = $SITE_ID and param = 'ext-runway-runwayLimits'" | tr -d '\r')
+    case "$stored" in *"\"$KEY\""*) bad "the stored limits still hold $KEY: $stored" ;; *) ok "the stored limits no longer hold $KEY ($stored)" ;; esac
+    check "app: $KEY follows the server default" "d['data']['limitOverrides']['$KEY'] is False and d['data']['limits']['$KEY'] == d['data']['limitDefaults']['$KEY']" "$(get "app?site_id=$SITE_ID")"
+    post app/save "$LIM_RESTORE" >/dev/null
+    stored=$(dock exec "$CONTAINER" plesk db -Ne "select val from dom_param where dom_id = $SITE_ID and param = 'ext-runway-runwayLimits'" | tr -d '\r')
+    if [ "$stored" = "$LIM_RAW" ]; then ok "the limits of $DOMAIN are restored ($stored)"; LIM_DIRTY=""; else bad "limits restore: '$stored' instead of '$LIM_RAW'"; fi
+else
+    skip "limit overrides: every overridden limit of $DOMAIN differs from the server default (taking one back would restart it)"
+fi
+check "app/save: only the word \"default\" or a number" "d['status'] == 'error' and list(d['errors']) == ['tasks']" \
+    "$(post app/save "{\"site_id\": $SITE_ID, \"tasks\": \"Default\", \"apply\": \"auto\"}")"
+check "app/save: \" default \" (with spaces) is no \"default\"" "d['status'] == 'error' and list(d['errors']) == ['cpuPercent']" \
+    "$(post app/save "{\"site_id\": $SITE_ID, \"cpuPercent\": \" default \", \"apply\": \"auto\"}")"
+check "app: limitDefaults are what a limit without an override is (capped by the plan like limits)" \
+    "all(d['data']['limits'][k] == d['data']['limitDefaults'][k] for k in ('memoryMb', 'cpuPercent', 'tasks') if not d['data']['limitOverrides'][k])" "$(get "app?site_id=$SITE_ID")"
+
+UNKNOWN=$(get 'app?site_id=999999')
+check "app?domain=<name>: the domain by its name" "d['status'] == 'success' and d['data']['domain']['id'] == $SITE_ID" "$(get "app?domain=$DOMAIN")"
+check "app?domain=<NAME.>: without case and trailing dot" "d['status'] == 'success' and d['data']['domain']['id'] == $SITE_ID" \
+    "$(get "app?domain=$(echo "$DOMAIN" | tr '[:lower:]' '[:upper:]').")"
+check "app/status?domain=<name>: the sub-routes too" "d['status'] == 'success' and 'service' in d['data']" "$(get "app/status?domain=$DOMAIN")"
+for name in "nope.invalid" "bad%20name" "%2E%2E"; do
+    [ "$(get "app?domain=$name")" = "$UNKNOWN" ] && ok "app?domain=$name answers like an unknown id (not_found)" || bad "app?domain=$name: $(get "app?domain=$name" | head -c 300)"
+done
+fi
+
+# Everything below is skipped with RUNWAY_SMOKE_ONLY=saveapply or prefs.
+if [ -z "$ONLY" ]; then
 echo "== navigation and the icon of a domain row (hooks/CustomButtons.php)"
 # The panel pages carry the navigation and the rows of the domain list as JSON: the navigation
 # entry is "extNavButton_runway_<n>", a row button "extensionButton_<place>_<n>_runway".
@@ -1003,6 +1468,7 @@ if [ -n "$SUB_ID" ]; then
     check "app/remove of the scratch app" "d['status'] == 'success'" "$(post app/remove "{\"site_id\": $SUB_ID}")"
 fi
 
+fi
 
 echo "== $PASS passed, $FAIL failed, $SKIP skipped"
 [ "$FAIL" -eq 0 ]

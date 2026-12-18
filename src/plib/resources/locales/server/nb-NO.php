@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'En applikasjon kan ha høyst %%max%% ekstra prosesser.',
     'errorWorkerName' => 'Navnet må starte med en liten bokstav og kan bare inneholde små bokstaver, sifre og bindestreker (høyst %%max%% tegn).',
     'errorWorkerNameDuplicate' => 'En annen prosess har allerede dette navnet.',
+    'errorWorkerNameReserved' => 'Navnet "%%name%%" er reservert for selve applikasjonen. Velg et annet navn.',
     'errorWorkerCmd' => 'Skriv inn kommandoen til prosessen: én linje uten kontrolltegn (maks. %%max%% tegn).',
     'errorProxyTimeout' => 'Tidsavbrudd for proxy må være 0 eller et helt antall sekunder mellom %%min%% og %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'List oppbevarte utgivelser for et domene: --releases <domene> [-json]',
     'cli.commands.rollback' => 'Rull et domene tilbake til en oppbevart utgivelse og vent på resultatet: --rollback <domene> <utgivelse> [-no-wait]',
     'cli.commands.task' => 'Kjør en avgrenset engangskommando i applikasjonsmiljøet: --task <domene> -cmd=<kommando> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Lagret. Endringene har trådt i kraft.',
+    'messageSavedPendingRestart' => 'Lagret. Endringene trer i kraft ved neste omstart.',
+    'messageSavedPendingBuild' => 'Lagret. Endringene trer i kraft ved neste utrulling.',
+    'messageSavedStopped' => 'Lagret. Applikasjonen kjører ikke. Endringene gjelder når den starter.',
+    'messageSavedBuildingStopped' => 'Lagret. Applikasjonen bygges og forblir stoppet.',
+    'errorApplyMode' => 'Ukjent modus for å ta i bruk endringene.',
+    'errorApplyDefer' => 'Disse endringene kan ikke vente. Lagre og ta dem i bruk nå.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Ukjent innstilling eller verdi.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Applikasjonsroten og mappene i banen dens kan ikke være symbolske lenker. Angi mappen lenken peker til.',
 ];

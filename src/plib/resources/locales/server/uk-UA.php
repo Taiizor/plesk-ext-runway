@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Застосунок може мати не більше %%max%% додаткових процесів.',
     'errorWorkerName' => 'Назва має починатися з малої латинської літери й містити лише малі латинські літери, цифри та дефіси (не більше %%max%% символів).',
     'errorWorkerNameDuplicate' => 'Інший процес уже має цю назву.',
+    'errorWorkerNameReserved' => 'Назву «%%name%%» зарезервовано для самого застосунку. Виберіть іншу назву.',
     'errorWorkerCmd' => 'Введіть команду процесу: один рядок без керівних символів (не більше %%max%% символів).',
     'errorProxyTimeout' => 'Таймаут проксі має бути 0 або цілим числом секунд від %%min%% до %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Показати збережені релізи для домену: --releases <домен> [-json]',
     'cli.commands.rollback' => 'Відкотити домен до збереженого релізу та дочекатися результату: --rollback <домен> <реліз> [-no-wait]',
     'cli.commands.task' => 'Виконати обмежену разову команду в середовищі застосунку: --task <домен> -cmd=<команда> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Збережено. Зміни набули чинності.',
+    'messageSavedPendingRestart' => 'Збережено. Зміни набудуть чинності під час наступного перезапуску.',
+    'messageSavedPendingBuild' => 'Збережено. Зміни набудуть чинності під час наступного розгортання.',
+    'messageSavedStopped' => 'Збережено. Застосунок не запущено. Зміни буде застосовано під час його запуску.',
+    'messageSavedBuildingStopped' => 'Збережено. Застосунок збирається і залишиться зупиненим.',
+    'errorApplyMode' => 'Невідомий режим застосування змін.',
+    'errorApplyDefer' => 'Ці зміни не можна відкласти. Збережіть і застосуйте їх зараз.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Невідомий параметр або значення.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Корінь застосунку та папки на шляху до нього не можуть бути символічними посиланнями. Укажіть папку, на яку вказує посилання.',
 ];

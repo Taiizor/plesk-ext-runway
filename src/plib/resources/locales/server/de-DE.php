@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Eine Anwendung kann höchstens %%max%% zusätzliche Prozesse haben.',
     'errorWorkerName' => 'Der Name muss mit einem Kleinbuchstaben beginnen und darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten (höchstens %%max%% Zeichen).',
     'errorWorkerNameDuplicate' => 'Ein anderer Prozess hat bereits diesen Namen.',
+    'errorWorkerNameReserved' => 'Der Name „%%name%%“ ist für die Anwendung selbst reserviert. Wählen Sie einen anderen Namen.',
     'errorWorkerCmd' => 'Geben Sie den Befehl des Prozesses ein: eine einzelne Zeile ohne Steuerzeichen (max. %%max%% Zeichen).',
     'errorProxyTimeout' => 'Das Proxy-Zeitlimit muss 0 oder eine ganze Sekundenzahl zwischen %%min%% und %%max%% sein.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Listet aufbewahrte Releases einer Domain auf: --releases <domain> [-json]',
     'cli.commands.rollback' => 'Stellt eine Domain auf ein aufbewahrtes Release zurück und wartet auf das Ergebnis: --rollback <domain> <release> [-no-wait]',
     'cli.commands.task' => 'Führt einen begrenzten einmaligen Befehl in der Anwendungsumgebung aus: --task <domain> -cmd=<Befehl> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Gespeichert. Die Änderungen sind wirksam.',
+    'messageSavedPendingRestart' => 'Gespeichert. Die Änderungen werden beim nächsten Neustart wirksam.',
+    'messageSavedPendingBuild' => 'Gespeichert. Die Änderungen werden mit der nächsten Bereitstellung wirksam.',
+    'messageSavedStopped' => 'Gespeichert. Die Anwendung läuft nicht. Die Änderungen gelten, sobald sie startet.',
+    'messageSavedBuildingStopped' => 'Gespeichert. Die Anwendung wird gebaut und bleibt gestoppt.',
+    'errorApplyMode' => 'Unbekannter Modus für das Anwenden der Änderungen.',
+    'errorApplyDefer' => 'Diese Änderungen können nicht warten. Speichern Sie sie und wenden Sie sie jetzt an.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Unbekannte Einstellung oder unbekannter Wert.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Der Anwendungsstamm und die Ordner auf seinem Pfad dürfen keine symbolischen Links sein. Geben Sie den Ordner an, auf den der Link zeigt.',
 ];

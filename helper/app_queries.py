@@ -9,9 +9,18 @@ def cmd_app_config(payload):
 
 
 def cmd_app_page(payload):
-    """Everything the domain page needs, in a single helper invocation."""
+    """Everything the domain page needs, in a single helper invocation. With "no_links" (the
+    panel's inspection of a folder the user typed, api/app?app_root=) a folder that is, or lies
+    below, a symbolic link is refused (code app_root_link) before anything is read."""
     payload = payload or {}
     domain_id = v_domain_id(payload.get("domain_id"))
+    if payload.get("no_links") is True:
+        pw = v_sysuser(payload.get("sysuser"))
+        _rel, app_dir = v_app_root(payload.get("app_root"), pw.pw_dir)
+        link = call_as_user(pw, _user_link_on_path, pw.pw_dir, app_dir)
+        if link:
+            raise HelperError("The application root must not be a symbolic link or lie below one (%s)" % link,
+                              code="app_root_link")
     state = read_json(app_state_path(domain_id))
     state = state if isinstance(state, dict) else None
     result = {
@@ -130,11 +139,32 @@ def cmd_app_logs(payload):
     # The additional processes (processes.py) write under runway-app-<id>-proc-<name>.
     stored = read_json(app_state_path(domain_id), {})
     stored = dict(stored, domain_id=domain_id) if isinstance(stored, dict) else {"domain_id": domain_id}
-    for unit in all_app_units(domain_id) + process_units(stored, enabled_only=False):
+    for unit in log_units(stored, payload.get("process")):
         cmd += ["-u", unit]
     fetch_lines = 10000 if full else lines
     text = capped_output(cmd + ["-n", str(fetch_lines), "-r", "--no-pager", "-o", "short-iso", "--no-hostname"])
     return {"log": "\n".join(reversed(text.splitlines()))}
+
+
+LOG_PROCESS_WEB = "web"
+
+
+def log_units(stored, process=None):
+    """The units whose journal app-logs reads. Without "process": every unit of the application
+    (the 1.0 unit, both zero-downtime slots and every additional process), merged by time. "web":
+    the application's own units only. Any other value has to be the name of one of the stored
+    additional processes (enabled or not) and selects that process alone, so that a quiet or
+    crashed process is not lost among the lines of a talkative web process. The name is validated
+    here again: it becomes part of a unit name on journalctl's command line."""
+    domain_id = stored["domain_id"]
+    if process is None or process == "":
+        return all_app_units(domain_id) + process_units(stored, enabled_only=False)
+    if process == LOG_PROCESS_WEB:
+        return all_app_units(domain_id)
+    if not isinstance(process, str) or not RE_PROCESS_NAME.fullmatch(process) \
+            or process not in [proc["name"] for proc in stored_processes(stored)]:
+        raise HelperError("Unknown process of this application", code="unknown_process")
+    return [process_unit(domain_id, process)]
 
 
 def capped_output(cmd, max_bytes=LOG_READ_CAP, timeout=60):

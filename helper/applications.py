@@ -55,26 +55,50 @@ def write_units(state, pw):
     exactly the 1.0 set (with its tmpfiles entry); with slots both slot units and their
     environment files, and the 1.0 unit while it is the live instance. The pointer (include files,
     root link, tmpfiles entry of a switchable application) is not written here (write_pointer(),
-    under the deploy lock)."""
+    under the deploy lock). A unit file is only written when its content changed; returns the set
+    of units whose file changed (a slot counts when its unit or environment file did), which
+    app-apply uses to skip the systemctl calls that would change nothing (H10)."""
     domain_id = state["domain_id"]
+    changed = set()
     if not zd_has_slots(state):
         write_tmpfiles(state, pw)
         write_file_atomic(env_file_path(domain_id), render_env_file(state, pw), 0o600)
-        write_file_atomic(os.path.join(UNIT_DIR, UNIT_APP % domain_id), render_app_unit(state, pw), 0o644)
+        if write_unit_file(os.path.join(UNIT_DIR, UNIT_APP % domain_id), render_app_unit(state, pw)):
+            changed.add(UNIT_APP % domain_id)
     else:
-        if not state.get("slot"):
-            write_slot_units(state, pw, "")
+        if not state.get("slot") and write_slot_units(state, pw, ""):
+            changed.add(app_unit(domain_id, ""))
         for slot in SLOTS:
             if state.get("listen") == "tcp" and not slot_port(state, slot):
                 continue
-            write_slot_units(state, pw, slot)
-    write_file_atomic(os.path.join(UNIT_DIR, UNIT_DEPLOY % domain_id), render_deploy_service(state), 0o644)
-    write_file_atomic(os.path.join(UNIT_DIR, UNIT_PATH % domain_id), render_deploy_path(state), 0o644)
+            if write_slot_units(state, pw, slot):
+                changed.add(app_unit(domain_id, slot))
+    if write_unit_file(os.path.join(UNIT_DIR, UNIT_DEPLOY % domain_id), render_deploy_service(state)):
+        changed.add(UNIT_DEPLOY % domain_id)
+    for unit, text in render_deploy_paths(state):
+        if write_unit_file(os.path.join(UNIT_DIR, unit), text):
+            changed.add(unit)
     # The services of scheduled tasks carry the build limits: they follow every re-render.
-    schedule_write_units(state)
+    changed.update(schedule_write_units(state)[1])
     # Additional processes: their units follow every re-render too (limits, isolation, the live
     # instance's execution directory); those of removed or disabled processes are stopped and go.
-    write_process_units(state, pw)
+    changed.update(write_process_units(state, pw))
+    return changed
+
+
+def watcher_status(infos):
+    """{active_state, enabled} of the trigger watchers as one (unit_show() entries of every
+    watcher): "active" and "enabled" when all of them are, else the state of the first one that is
+    not (a failed watcher first), so the panel never says the triggers are on while one file is
+    not watched."""
+    def summary(key, good):
+        values = [info.get(key) for info in infos]
+        if values and all(value == good for value in values):
+            return good
+        if key == "ActiveState" and "failed" in values:
+            return "failed"
+        return next((value for value in values if value != good), None)
+    return {"active_state": summary("ActiveState", "active"), "enabled": summary("UnitFileState", "enabled")}
 
 
 def app_status(domain_id, state=None):
@@ -94,7 +118,7 @@ def app_status(domain_id, state=None):
             unlink_socket_entry(domain_id, os.path.basename(found[2]["path"]))
     slots = bool(state) and zd_has_slots(state)
     live = (state.get("slot") or "") if state else ""
-    units = [app_unit(domain_id, live), UNIT_DEPLOY % domain_id, UNIT_PATH % domain_id]
+    units = [app_unit(domain_id, live), UNIT_DEPLOY % domain_id] + trigger_units(domain_id)
     others = [slot for slot in ("",) + SLOTS if slot != live] if slots else []
     props = ["LoadState", "ActiveState", "SubState", "MainPID", "ExecMainStartTimestamp",
              "NRestarts", "MemoryCurrent", "ControlGroup", "Result", "UnitFileState", "ActiveEnterTimestamp"]
@@ -107,6 +131,8 @@ def app_status(domain_id, state=None):
     status = {
         "configured": state is not None,
         "service": {
+            # The application's own unit (the serving instance's under zero-downtime deployments).
+            "unit": units[0],
             "load_state": app.get("LoadState"),
             "active_state": app.get("ActiveState"),
             "sub_state": app.get("SubState"),
@@ -121,10 +147,7 @@ def app_status(domain_id, state=None):
             "result": app.get("Result"),
             "enabled": app.get("UnitFileState"),
         },
-        "watcher": {
-            "active_state": shown.get(units[2], {}).get("ActiveState"),
-            "enabled": shown.get(units[2], {}).get("UnitFileState"),
-        },
+        "watcher": watcher_status([shown.get(unit, {}) for unit in trigger_units(domain_id)]),
         "deploy": job_get_status("deploy-%d" % domain_id),
     }
     if state:

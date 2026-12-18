@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Satu aplikasi boleh mempunyai paling banyak %%max%% proses tambahan.',
     'errorWorkerName' => 'Nama mesti bermula dengan huruf kecil dan hanya mengandungi huruf kecil, digit dan sempang (paling banyak %%max%% aksara).',
     'errorWorkerNameDuplicate' => 'Proses lain sudah menggunakan nama ini.',
+    'errorWorkerNameReserved' => 'Nama "%%name%%" dikhaskan untuk aplikasi itu sendiri. Pilih nama lain.',
     'errorWorkerCmd' => 'Masukkan perintah proses: satu baris tanpa aksara kawalan (maks. %%max%% aksara).',
     'errorProxyTimeout' => 'Tamat masa proksi mestilah 0 atau nombor bulat saat antara %%min%% dan %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Senaraikan keluaran yang disimpan bagi sesuatu domain: --releases <domain> [-json]',
     'cli.commands.rollback' => 'Pulihkan domain kepada keluaran yang disimpan dan tunggu hasilnya: --rollback <domain> <keluaran> [-no-wait]',
     'cli.commands.task' => 'Jalankan perintah sekali sahaja yang terhad dalam persekitaran aplikasi: --task <domain> -cmd=<perintah> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Disimpan. Perubahan sudah berkuat kuasa.',
+    'messageSavedPendingRestart' => 'Disimpan. Perubahan berkuat kuasa pada mula semula yang berikutnya.',
+    'messageSavedPendingBuild' => 'Disimpan. Perubahan berkuat kuasa pada penyebaran yang berikutnya.',
+    'messageSavedStopped' => 'Disimpan. Aplikasi tidak berjalan. Perubahan digunakan apabila aplikasi dimulakan.',
+    'messageSavedBuildingStopped' => 'Disimpan. Aplikasi sedang dibina dan kekal dihentikan.',
+    'errorApplyMode' => 'Mod penggunaan perubahan tidak diketahui.',
+    'errorApplyDefer' => 'Perubahan ini tidak boleh ditangguhkan. Simpan dan gunakannya sekarang.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Keutamaan atau nilai tidak diketahui.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Akar aplikasi dan folder pada laluannya tidak boleh menjadi pautan simbolik. Masukkan folder yang ditunjuk oleh pautan itu.',
 ];

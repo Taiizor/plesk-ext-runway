@@ -97,7 +97,9 @@ def _app_apply(payload):
     # must never restore an old unconfined unit while an administrator enables isolation.
     if not state["enabled"] or state["suspended"]:
         # Disabling or suspension ends a running deployment first (a switch finishes or rolls back).
-        systemctl("disable", "--now", UNIT_PATH % domain_id)
+        watchers = trigger_unit_files(domain_id)
+        if watchers:
+            systemctl("disable", "--now", *watchers)
         systemctl("stop", UNIT_DEPLOY % domain_id, timeout=ZD_DEPLOY_STOP + 30)
         lock = FileLock("deploy-%d" % domain_id)
         if not lock.acquire(blocking=True, timeout=60):
@@ -131,6 +133,67 @@ def _app_apply(payload):
         lock.release()
 
 
+# What app-apply reads from systemd, in one "systemctl show" after the units were written, to skip
+# the calls that would change nothing (H10, docs/UI-REDESIGN.md section 7.10): "systemctl enable"
+# and "daemon-reload" each make systemd reload its whole configuration, a tenth of a second or more
+# per call, which a live save (restart: false, start: false) cannot afford.
+APPLY_UNIT_PROPS = ["UnitFileState", "ActiveState", "NeedDaemonReload"]
+
+
+def apply_unit_facts(units):
+    """unit_show() of the units an app-apply acts on (called after write_units())."""
+    return unit_show(list(dict.fromkeys(units)), APPLY_UNIT_PROPS)
+
+
+def reload_units(changed, facts):
+    """daemon-reload when write_units() changed a unit file or systemd still has an older copy of
+    one of the units (NeedDaemonReload: e.g. an earlier writer that ended before its reload).
+    Returns True when it reloaded."""
+    if changed or any((info or {}).get("NeedDaemonReload") == "yes" for info in facts.values()):
+        systemctl("daemon-reload", check=True)
+        return True
+    return False
+
+
+def unit_enabled_in(facts, unit):
+    return (facts.get(unit) or {}).get("UnitFileState") in ("enabled", "enabled-runtime")
+
+
+def units_to_stop(units, facts):
+    """The units of `units` that "disable --now" would change: enabled, or neither inactive nor
+    failed (a unit without facts counts as one to stop)."""
+    return [unit for unit in units if unit_enabled_in(facts, unit)
+            or (facts.get(unit) or {}).get("ActiveState") not in ("inactive", "failed")]
+
+
+def sync_trigger_watchers(state, changed=(), facts=None):
+    """Brings the trigger watchers of an application (one .path unit per trigger file) in line
+    with its state: enabled and watching while it is enabled, not suspended and has automatic
+    deployments on, else disabled and stopped. Only what is not so already is done (H10): a watcher
+    is enabled when it is not, and restarted only when its unit file changed (`changed`) or it is
+    not active, after a reset of its failed state and start counter (every save used to restart
+    it, and five saves within ten seconds made systemd give up on it: "start-limit-hit"). `facts`:
+    unit_show() of the watchers with UnitFileState and ActiveState (read here when absent).
+    Returns the watchers that were (re)started."""
+    domain_id = state["domain_id"]
+    units = trigger_units(domain_id)
+    if facts is None:
+        facts = unit_show(units, ["UnitFileState", "ActiveState"])
+    if state["enabled"] and not state["suspended"] and state["auto_deploy"]:
+        enable = [unit for unit in units if unit in changed or not unit_enabled_in(facts, unit)]
+        if enable:
+            systemctl("enable", *enable, check=True)
+        restart = [unit for unit in units if unit in changed or (facts.get(unit) or {}).get("ActiveState") != "active"]
+        if restart:
+            systemctl("reset-failed", *restart)
+            systemctl("restart", *restart)
+        return restart
+    stop = units_to_stop(trigger_unit_files(domain_id), facts)
+    if stop:
+        systemctl("disable", "--now", *stop)
+    return []
+
+
 def _classic_app_apply(state, pw, restart, start, resume):
     domain_id = state["domain_id"]
     ensure_layout()
@@ -150,23 +213,22 @@ def _classic_app_apply(state, pw, restart, start, resume):
         write_json(app_state_path(domain_id), state)
     if not previous or previous.get("app_dir") != state["app_dir"]:
         write_json(app_triggers_path(domain_id), trigger_mtimes(pw, state["app_dir"]))
-    write_units(state, pw)
+    changed = write_units(state, pw)
     if state["listen"] != "unix":
         remove_socket_dir(domain_id)
-    systemctl("daemon-reload", check=True)
-    app_unit, path_unit = UNIT_APP % domain_id, UNIT_PATH % domain_id
+    app_unit = UNIT_APP % domain_id
+    facts = apply_unit_facts([app_unit] + trigger_units(domain_id))
+    reload_units(changed, facts)
     if state["enabled"] and not state["suspended"]:
-        if state["auto_deploy"]:
-            systemctl("enable", path_unit, check=True)
-            systemctl("restart", path_unit)
-        else:
-            systemctl("disable", "--now", path_unit)
+        sync_trigger_watchers(state, changed, facts)
         if state["stopped"]:
             # Stopped by the user (or contained by Runway): enabled for builds, but not running.
-            systemctl("disable", "--now", app_unit, timeout=120)
+            if units_to_stop([app_unit], facts):
+                systemctl("disable", "--now", app_unit, timeout=120)
             processes_stop(domain_id)
         else:
-            systemctl("enable", app_unit, check=True)
+            if app_unit in changed or not unit_enabled_in(facts, app_unit):
+                systemctl("enable", app_unit, check=True)
             if start and (restart or not unit_is_active(app_unit)):
                 prepare_start(state, pw)
                 systemctl("reset-failed", app_unit)
@@ -176,7 +238,9 @@ def _classic_app_apply(state, pw, restart, start, resume):
             processes_start(state, pw, restart=restart, start=start)
     else:
         # Stop triggers first, then any running build (its cgroup is killed), then the app.
-        systemctl("disable", "--now", path_unit)
+        watchers = trigger_unit_files(domain_id)
+        if watchers:
+            systemctl("disable", "--now", *watchers)
         systemctl("stop", UNIT_DEPLOY % domain_id, timeout=150)
         systemctl("disable", "--now", app_unit)
         processes_stop(domain_id)
@@ -232,7 +296,7 @@ def _zd_app_apply(state, pw, restart, start, resume, actor="system"):
         state = retire_slots(state, pw)
     if zd_has_slots(state):
         ensure_converge_unit()
-    write_units(state, pw)
+    changed = write_units(state, pw)
     if pointer_wanted(state):
         if write_pointer(state, pw, live):
             web_unit, web_kind = web_traffic_server()
@@ -246,25 +310,26 @@ def _zd_app_apply(state, pw, restart, start, resume, actor="system"):
     if state["listen"] != "unix":
         remove_socket_dir(domain_id)
         remove_quietly(tmpfiles_path(domain_id))
-    systemctl("daemon-reload", check=True)
-    path_unit = UNIT_PATH % domain_id
     live_unit = app_unit(domain_id, live)
-    others = [unit for unit in existing_app_units(domain_id) if unit != live_unit]
+    apps = existing_app_units(domain_id)
+    others = [unit for unit in apps if unit != live_unit]
+    facts = apply_unit_facts([live_unit] + apps + trigger_units(domain_id))
+    reload_units(changed, facts)
     job = None
     if active:
-        if state["auto_deploy"]:
-            systemctl("enable", path_unit, check=True)
-            systemctl("restart", path_unit)
-        else:
-            systemctl("disable", "--now", path_unit)
+        sync_trigger_watchers(state, changed, facts)
         if state["stopped"]:
             # Stopped by the user (or contained by Runway): enabled for builds, but not running.
-            systemctl("disable", "--now", *existing_app_units(domain_id), timeout=120)
+            stop = units_to_stop(apps, facts)
+            if stop:
+                systemctl("disable", "--now", *stop, timeout=120)
             processes_stop(domain_id)
         else:
-            if others:
-                systemctl("disable", "--now", *others, timeout=120)
-            systemctl("enable", live_unit, check=True)
+            stop = units_to_stop(others, facts)
+            if stop:
+                systemctl("disable", "--now", *stop, timeout=120)
+            if live_unit in changed or not unit_enabled_in(facts, live_unit):
+                systemctl("enable", live_unit, check=True)
             running = unit_is_active(live_unit)
             if start and restart and running and not state["restart_plain"] and zd_switchable(state) and zd_target(state) is not None:
                 job = start_deploy_job(domain_id, "restart", False, actor=actor)["job"]
@@ -294,7 +359,7 @@ def remove_app(domain_id, force=False):
     and run records (the ports are free with the state file). The removal
     waits up to LOCK_TIMEOUT for the deploy lock (its holders are short once the deploy unit is
     stopped); force (uninstall) removes everything also when another operation keeps it longer."""
-    units = [UNIT_PATH % domain_id, UNIT_DEPLOY % domain_id] + [
+    units = trigger_unit_files(domain_id) + [UNIT_DEPLOY % domain_id] + [
         unit for unit in all_app_units(domain_id)
         if unit == UNIT_APP % domain_id or os.path.exists(os.path.join(UNIT_DIR, unit))]
     units += [unit for unit in (UNIT_PUBLIC_FILES_TIMER % domain_id, UNIT_PUBLIC_FILES % domain_id)
@@ -314,8 +379,8 @@ def remove_app(domain_id, force=False):
                           code="operation_in_progress")
     try:
         # A writer may have completed while removal waited; drain any newly created slots too.
-        units = list(dict.fromkeys(units + existing_app_units(domain_id) + schedule_unit_files(domain_id)
-                                   + process_unit_files(domain_id)))
+        units = list(dict.fromkeys(units + trigger_unit_files(domain_id) + existing_app_units(domain_id)
+                                   + schedule_unit_files(domain_id) + process_unit_files(domain_id)))
         systemctl("disable", "--now", *units, timeout=120)
         _remove_app_files(domain_id, units)
     finally:
@@ -323,6 +388,8 @@ def remove_app(domain_id, force=False):
 
 
 def _remove_app_files(domain_id, units):
+    # Both trigger watchers, also the one whose file appeared after the list was made.
+    units = list(dict.fromkeys(list(units) + trigger_units(domain_id)))
     for unit in units:
         remove_quietly(os.path.join(UNIT_DIR, unit))
     for slot in ("",) + SLOTS:

@@ -8,16 +8,18 @@ RERENDER_LOCK_WAIT = 10
 def reapply_app_locked(state, pw):
     """Re-renders the units and environment files of one application and, while in use, its
     pointer (an interrupted switch is settled first). The caller holds the deploy lock and read
-    `state` under it. Returns the state and the password entry."""
+    `state` under it. Returns the state, the password entry and the units whose file changed
+    (write_units()): after its daemon-reload the caller brings the trigger watchers in line
+    (sync_trigger_watchers(); the upgrade to 1.6.0 adds the watcher of tmp/restart.txt)."""
     if zd_has_slots(state):
         ensure_converge_unit()
         if state["switch"]:
             zd_converge_locked(state, pw)
             state, pw = load_app_state(state["domain_id"])
-    write_units(state, pw)
+    changed = write_units(state, pw)
     if pointer_wanted(state):
         write_pointer(state, pw, state["slot"])
-    return state, pw
+    return state, pw, changed
 
 
 def rerender_marker_path(domain_id):
@@ -57,7 +59,7 @@ def internal_rerender(domain_id):
         except HelperError:
             remove_quietly(rerender_marker_path(domain_id))
             return
-        state, pw = reapply_app_locked(state, pw)
+        state, pw, changed = reapply_app_locked(state, pw)
         if _read_marker(domain_id) == token:
             # A request that came meanwhile (e.g. another upgrade) keeps its marker: Reconcile
             # schedules it again, with the code installed then.
@@ -65,6 +67,7 @@ def internal_rerender(domain_id):
     finally:
         lock.release()
     systemctl("daemon-reload")
+    sync_trigger_watchers(state, changed)
     if state["listen"] == "unix":
         ensure_socket_dir(domain_id, pw)
     sync_public_files_units(state)
@@ -110,6 +113,9 @@ def cmd_reapply_all(_payload):
     ensure_layout()
     count = 0
     errors = []
+    # (state, units whose file changed) of every re-rendered application: their trigger watchers
+    # follow after the daemon-reload below.
+    rendered = []
     for raw in list(iter_app_states()):
         domain_id = raw.get("domain_id")
         try:
@@ -129,7 +135,8 @@ def cmd_reapply_all(_payload):
                 continue
             try:
                 state, pw = load_app_state(state["domain_id"])
-                state, pw = reapply_app_locked(state, pw)
+                state, pw, changed = reapply_app_locked(state, pw)
+                rendered.append((state, changed))
                 # Scheduled tasks: timers of enabled tasks enabled and active, others removed.
                 try:
                     schedule_sync_units(state)
@@ -152,6 +159,13 @@ def cmd_reapply_all(_payload):
     except Exception as exc:  # noqa: BLE001 - reapply-all reports per item
         errors.append("scheduled tasks: %s" % exc)
     systemctl("daemon-reload")
+    for state, changed in rendered:
+        # Enabled and watching while automatic deployments are on, restarted where the unit file
+        # changed (the upgrade from one watcher for both files to one per file, Q16).
+        try:
+            sync_trigger_watchers(state, changed)
+        except Exception as exc:  # noqa: BLE001 - reapply-all reports per item
+            errors.append("#%s: trigger files: %s" % (state.get("domain_id"), exc))
     sync_health_units()
     sync_metrics_units()
     return {"count": count, "errors": errors}
@@ -204,7 +218,8 @@ def cmd_uninstall(payload):
     return {"removed_apps": removed, "errors": errors}
 
 
-RE_APP_UNIT_FILE = re.compile(r"^runway-(?:app-\d+(?:-[ab])?\.service|deploy-\d+\.(?:service|path)|public-files-\d+\.(?:service|timer)"
+RE_APP_UNIT_FILE = re.compile(r"^runway-(?:app-\d+(?:-[ab])?\.service|deploy-\d+\.(?:service|path)|deploy-\d+-restart\.path"
+                              r"|public-files-\d+\.(?:service|timer)"
                               r"|task-\d+-\d+\.(?:service|timer)|app-\d+-proc-[a-z][a-z0-9-]{0,29}\.service)$")
 
 

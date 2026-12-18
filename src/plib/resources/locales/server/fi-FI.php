@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Sovelluksella voi olla enintään %%max%% lisäprosessia.',
     'errorWorkerName' => 'Nimen on alettava pienellä kirjaimella, ja se saa sisältää vain pieniä kirjaimia, numeroita ja yhdysmerkkejä (enintään %%max%% merkkiä).',
     'errorWorkerNameDuplicate' => 'Toisella prosessilla on jo tämä nimi.',
+    'errorWorkerNameReserved' => 'Nimi "%%name%%" on varattu itse sovellukselle. Valitse toinen nimi.',
     'errorWorkerCmd' => 'Anna prosessin komento: yksi rivi ilman ohjausmerkkejä (enintään %%max%% merkkiä).',
     'errorProxyTimeout' => 'Välityspalvelimen aikakatkaisun on oltava 0 tai kokonaisluku sekunteina välillä %%min%%–%%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Listaa verkkotunnuksen säilytetyt julkaisut: --releases <verkkotunnus> [-json]',
     'cli.commands.rollback' => 'Palauta verkkotunnus säilytettyyn julkaisuun ja odota tulosta: --rollback <verkkotunnus> <julkaisu> [-no-wait]',
     'cli.commands.task' => 'Suorittaa rajatun kertaluonteisen komennon sovellusympäristössä: --task <verkkotunnus> -cmd=<komento> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Tallennettu. Muutokset ovat voimassa.',
+    'messageSavedPendingRestart' => 'Tallennettu. Muutokset tulevat voimaan seuraavassa uudelleenkäynnistyksessä.',
+    'messageSavedPendingBuild' => 'Tallennettu. Muutokset tulevat voimaan seuraavassa käyttöönotossa.',
+    'messageSavedStopped' => 'Tallennettu. Sovellus ei ole käynnissä. Muutokset otetaan käyttöön, kun se käynnistyy.',
+    'messageSavedBuildingStopped' => 'Tallennettu. Sovellusta koostetaan, ja se pysyy pysäytettynä.',
+    'errorApplyMode' => 'Tuntematon muutosten käyttöönottotapa.',
+    'errorApplyDefer' => 'Nämä muutokset eivät voi odottaa. Tallenna ja ota ne käyttöön nyt.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Tuntematon asetus tai arvo.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Sovelluksen juurihakemisto ja sen polun kansiot eivät saa olla symbolisia linkkejä. Anna kansio, johon linkki osoittaa.',
 ];

@@ -684,20 +684,30 @@ def build_limit_lines(state):
     return lines
 
 
-def render_deploy_path(state):
+def render_deploy_paths(state):
+    """The trigger watchers of an application: [(unit name, unit file text)], one .path unit per
+    trigger file, each starting the deploy unit (which tells the files apart by their mtimes).
+    One unit with a PathChanged= line per file lost most touches of one file while the other did
+    not exist: systemd watches the directory of a missing file, the touch of its neighbour wakes
+    that watch too, and when its event is handled first the unit re-creates all of its watches and
+    drops the event of the touched file (docs/UI-REDESIGN.md, Q16). Separate units do not share
+    their watches."""
     domain_id = state["domain_id"]
     root = state["app_dir"]
-    return "\n".join([
-        "# Managed by the Plesk Runway extension. Manual changes will be overwritten.",
-        "[Unit]",
-        "Description=Runway deploy trigger #%d (%s)" % (domain_id, sanitize_description(state["domain"])),
-        "",
-        "[Path]",
-        "PathChanged=%s/%s" % (root, TRIGGER_DEPLOY),
-        "PathChanged=%s/%s" % (root, TRIGGER_RESTART),
-        "Unit=%s" % (UNIT_DEPLOY % domain_id),
-        "",
-        "[Install]",
-        "WantedBy=multi-user.target",
-        "",
-    ])
+    units = []
+    for unit, trigger, label in ((UNIT_PATH % domain_id, TRIGGER_DEPLOY, "deploy"),
+                                 (UNIT_PATH_RESTART % domain_id, TRIGGER_RESTART, "restart")):
+        units.append((unit, "\n".join([
+            "# Managed by the Plesk Runway extension. Manual changes will be overwritten.",
+            "[Unit]",
+            "Description=Runway %s trigger #%d (%s)" % (label, domain_id, sanitize_description(state["domain"])),
+            "",
+            "[Path]",
+            "PathChanged=%s/%s" % (root, trigger),
+            "Unit=%s" % (UNIT_DEPLOY % domain_id),
+            "",
+            "[Install]",
+            "WantedBy=multi-user.target",
+            "",
+        ])))
+    return units

@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Aplikace může mít nejvýše %%max%% dalších procesů.',
     'errorWorkerName' => 'Název musí začínat malým písmenem a obsahovat pouze malá písmena, číslice a pomlčky (nejvýše %%max%% znaků).',
     'errorWorkerNameDuplicate' => 'Tento název už má jiný proces.',
+    'errorWorkerNameReserved' => 'Název „%%name%%“ je vyhrazen pro samotnou aplikaci. Zvolte jiný název.',
     'errorWorkerCmd' => 'Zadejte příkaz procesu: jeden řádek bez řídicích znaků (max. %%max%% znaků).',
     'errorProxyTimeout' => 'Časový limit proxy musí být 0 nebo celé číslo v sekundách mezi %%min%% a %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Vypíše uchovaná vydání pro doménu: --releases <doména> [-json]',
     'cli.commands.rollback' => 'Vrátí doménu na uchované vydání a počká na výsledek: --rollback <doména> <vydání> [-no-wait]',
     'cli.commands.task' => 'Spustí omezený jednorázový příkaz v prostředí aplikace: --task <doména> -cmd=<příkaz> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Uloženo. Změny jsou účinné.',
+    'messageSavedPendingRestart' => 'Uloženo. Změny se projeví při příštím restartu.',
+    'messageSavedPendingBuild' => 'Uloženo. Změny se projeví při příštím nasazení.',
+    'messageSavedStopped' => 'Uloženo. Aplikace neběží. Změny se použijí při jejím spuštění.',
+    'messageSavedBuildingStopped' => 'Uloženo. Aplikace se sestavuje a zůstane zastavená.',
+    'errorApplyMode' => 'Neznámý režim použití změn.',
+    'errorApplyDefer' => 'Tyto změny nemohou počkat. Uložte je a použijte hned.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Neznámá předvolba nebo hodnota.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Kořenový adresář aplikace ani složky na jeho cestě nesmí být symbolické odkazy. Zadejte složku, na kterou odkaz ukazuje.',
 ];

@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => '애플리케이션당 추가 프로세스는 최대 %%max%%개입니다.',
     'errorWorkerName' => '이름은 소문자로 시작해야 하며 소문자, 숫자, 하이픈만 포함할 수 있습니다(최대 %%max%%자).',
     'errorWorkerNameDuplicate' => '다른 프로세스가 이미 이 이름을 사용하고 있습니다.',
+    'errorWorkerNameReserved' => '"%%name%%" 이름은 애플리케이션 자체를 위해 예약되어 있습니다. 다른 이름을 선택하십시오.',
     'errorWorkerCmd' => '프로세스의 명령을 입력하세요: 제어 문자가 없는 한 줄(최대 %%max%%자).',
     'errorProxyTimeout' => '프록시 제한 시간은 0 또는 %%min%%~%%max%% 사이의 정수(초)여야 합니다.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => '도메인의 보존된 릴리스 목록 표시: --releases <도메인> [-json]',
     'cli.commands.rollback' => '도메인을 보존된 릴리스로 롤백하고 결과 대기: --rollback <도메인> <릴리스> [-no-wait]',
     'cli.commands.task' => '애플리케이션 환경에서 제한된 일회성 명령을 실행합니다: --task <도메인> -cmd=<명령> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => '저장되었습니다. 변경 사항이 적용되었습니다.',
+    'messageSavedPendingRestart' => '저장되었습니다. 변경 사항은 다음 재시작 시 적용됩니다.',
+    'messageSavedPendingBuild' => '저장되었습니다. 변경 사항은 다음 배포 시 적용됩니다.',
+    'messageSavedStopped' => '저장되었습니다. 애플리케이션이 실행 중이 아닙니다. 변경 사항은 시작할 때 적용됩니다.',
+    'messageSavedBuildingStopped' => '저장되었습니다. 애플리케이션을 빌드하는 중이며 중지된 상태로 유지됩니다.',
+    'errorApplyMode' => '알 수 없는 변경 적용 모드입니다.',
+    'errorApplyDefer' => '이 변경 사항은 보류할 수 없습니다. 지금 저장하고 적용하십시오.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => '알 수 없는 환경 설정 또는 값입니다.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => '애플리케이션 루트와 그 경로에 있는 폴더는 심볼릭 링크일 수 없습니다. 링크가 가리키는 폴더를 입력하세요.',
 ];

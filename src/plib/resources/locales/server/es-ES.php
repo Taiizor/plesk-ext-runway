@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Una aplicación puede tener como máximo %%max%% procesos adicionales.',
     'errorWorkerName' => 'El nombre debe empezar por una letra minúscula y contener solo letras minúsculas, dígitos y guiones (%%max%% caracteres como máximo).',
     'errorWorkerNameDuplicate' => 'Otro proceso ya tiene este nombre.',
+    'errorWorkerNameReserved' => 'El nombre "%%name%%" está reservado para la propia aplicación. Elija otro nombre.',
     'errorWorkerCmd' => 'Introduzca el comando del proceso: una sola línea sin caracteres de control (máx. %%max%% caracteres).',
     'errorProxyTimeout' => 'El tiempo de espera del proxy debe ser 0 o un número entero de segundos entre %%min%% y %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Lista las versiones conservadas de un dominio: --releases <dominio> [-json]',
     'cli.commands.rollback' => 'Revierte un dominio a una versión conservada y espera el resultado: --rollback <dominio> <versión> [-no-wait]',
     'cli.commands.task' => 'Ejecuta un comando puntual acotado en el entorno de la aplicación: --task <dominio> -cmd=<comando> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Guardado. Los cambios ya están en vigor.',
+    'messageSavedPendingRestart' => 'Guardado. Los cambios surtirán efecto en el próximo reinicio.',
+    'messageSavedPendingBuild' => 'Guardado. Los cambios surtirán efecto con el próximo despliegue.',
+    'messageSavedStopped' => 'Guardado. La aplicación no se está ejecutando. Los cambios se aplicarán cuando se inicie.',
+    'messageSavedBuildingStopped' => 'Guardado. La aplicación se está compilando y permanecerá detenida.',
+    'errorApplyMode' => 'Modo de aplicación de los cambios desconocido.',
+    'errorApplyDefer' => 'Estos cambios no pueden esperar. Guárdelos y aplíquelos ahora.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Preferencia o valor desconocidos.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'La raíz de la aplicación y las carpetas de su ruta no pueden ser enlaces simbólicos. Introduzca la carpeta a la que apunta el enlace.',
 ];

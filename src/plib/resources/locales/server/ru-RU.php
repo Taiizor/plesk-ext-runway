@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'У приложения может быть не более %%max%% дополнительных процессов.',
     'errorWorkerName' => 'Имя должно начинаться со строчной латинской буквы и содержать только строчные латинские буквы, цифры и дефисы (не более %%max%% символов).',
     'errorWorkerNameDuplicate' => 'Другой процесс уже использует это имя.',
+    'errorWorkerNameReserved' => 'Имя «%%name%%» зарезервировано для самого приложения. Выберите другое имя.',
     'errorWorkerCmd' => 'Введите команду процесса: одна строка без управляющих символов (не более %%max%% символов).',
     'errorProxyTimeout' => 'Таймаут прокси должен быть 0 или целым числом секунд от %%min%% до %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Список сохранённых релизов для домена: --releases <домен> [-json]',
     'cli.commands.rollback' => 'Откатить домен на сохранённый релиз и дождаться результата: --rollback <домен> <релиз> [-no-wait]',
     'cli.commands.task' => 'Выполнить ограниченную разовую команду в среде приложения: --task <домен> -cmd=<команда> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Сохранено. Изменения вступили в силу.',
+    'messageSavedPendingRestart' => 'Сохранено. Изменения вступят в силу при следующем перезапуске.',
+    'messageSavedPendingBuild' => 'Сохранено. Изменения вступят в силу при следующем развёртывании.',
+    'messageSavedStopped' => 'Сохранено. Приложение не запущено. Изменения будут применены при его запуске.',
+    'messageSavedBuildingStopped' => 'Сохранено. Приложение собирается и останется остановленным.',
+    'errorApplyMode' => 'Неизвестный режим применения изменений.',
+    'errorApplyDefer' => 'Эти изменения нельзя отложить. Сохраните и примените их сейчас.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Неизвестный параметр или значение.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Корневой каталог приложения и папки на пути к нему не должны быть символическими ссылками. Укажите папку, на которую указывает ссылка.',
 ];

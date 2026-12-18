@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'O aplicație poate avea cel mult %%max%% procese suplimentare.',
     'errorWorkerName' => 'Numele trebuie să înceapă cu o literă mică și să conțină doar litere mici, cifre și cratime (cel mult %%max%% caractere).',
     'errorWorkerNameDuplicate' => 'Un alt proces are deja acest nume.',
+    'errorWorkerNameReserved' => 'Numele „%%name%%” este rezervat pentru aplicația însăși. Alegeți alt nume.',
     'errorWorkerCmd' => 'Introduceți comanda procesului: o singură linie fără caractere de control (max. %%max%% caractere).',
     'errorProxyTimeout' => 'Timpul limită proxy trebuie să fie 0 sau un număr întreg de secunde între %%min%% și %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Listează versiunile păstrate pentru un domeniu: --releases <domeniu> [-json]',
     'cli.commands.rollback' => 'Revine cu un domeniu la o versiune păstrată și așteaptă rezultatul: --rollback <domeniu> <versiune> [-no-wait]',
     'cli.commands.task' => 'Rulează o comandă punctuală limitată în mediul aplicației: --task <domeniu> -cmd=<comandă> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Salvat. Modificările sunt în vigoare.',
+    'messageSavedPendingRestart' => 'Salvat. Modificările intră în vigoare la următoarea repornire.',
+    'messageSavedPendingBuild' => 'Salvat. Modificările intră în vigoare la următoarea implementare.',
+    'messageSavedStopped' => 'Salvat. Aplicația nu rulează. Modificările se aplică la pornirea ei.',
+    'messageSavedBuildingStopped' => 'Salvat. Aplicația se compilează și rămâne oprită.',
+    'errorApplyMode' => 'Mod necunoscut de aplicare a modificărilor.',
+    'errorApplyDefer' => 'Aceste modificări nu pot aștepta. Salvați-le și aplicați-le acum.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Preferință sau valoare necunoscută.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Rădăcina aplicației și folderele de pe calea ei nu pot fi legături simbolice. Introduceți folderul spre care indică legătura.',
 ];

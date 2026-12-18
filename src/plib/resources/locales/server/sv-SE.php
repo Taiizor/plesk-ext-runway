@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'En applikation kan ha högst %%max%% extra processer.',
     'errorWorkerName' => 'Namnet måste börja med en liten bokstav och får bara innehålla små bokstäver, siffror och bindestreck (högst %%max%% tecken).',
     'errorWorkerNameDuplicate' => 'En annan process har redan det här namnet.',
+    'errorWorkerNameReserved' => 'Namnet "%%name%%" är reserverat för själva applikationen. Välj ett annat namn.',
     'errorWorkerCmd' => 'Ange processens kommando: en rad utan kontrolltecken (högst %%max%% tecken).',
     'errorProxyTimeout' => 'Proxy-tidsgränsen måste vara 0 eller ett heltal sekunder mellan %%min%% och %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Lista sparade utgåvor för en domän: --releases <domän> [-json]',
     'cli.commands.rollback' => 'Återställ en domän till en sparad utgåva och vänta på resultatet: --rollback <domän> <utgåva> [-no-wait]',
     'cli.commands.task' => 'Kör ett avgränsat engångskommando i applikationsmiljön: --task <domän> -cmd=<kommando> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Sparat. Ändringarna har trätt i kraft.',
+    'messageSavedPendingRestart' => 'Sparat. Ändringarna träder i kraft vid nästa omstart.',
+    'messageSavedPendingBuild' => 'Sparat. Ändringarna träder i kraft vid nästa driftsättning.',
+    'messageSavedStopped' => 'Sparat. Applikationen körs inte. Ändringarna gäller när den startar.',
+    'messageSavedBuildingStopped' => 'Sparat. Applikationen byggs och förblir stoppad.',
+    'errorApplyMode' => 'Okänt läge för att tillämpa ändringarna.',
+    'errorApplyDefer' => 'De här ändringarna kan inte vänta. Spara och tillämpa dem nu.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Okänd inställning eller okänt värde.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Applikationsroten och mapparna i dess sökväg får inte vara symboliska länkar. Ange mappen som länken pekar på.',
 ];

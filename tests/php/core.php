@@ -10,7 +10,15 @@ class pm_Settings
 }
 class pm_Locale
 {
-    public static function lmsg($key, $params = []) { return $key; }
+    /** @var array key => the parameters of its last message with parameters */
+    public static $params = [];
+    public static function lmsg($key, $params = [])
+    {
+        if ($params) {
+            self::$params[$key] = $params;
+        }
+        return $key;
+    }
     public static function getCode() { return 'en-US'; }
 }
 class pm_Exception extends Exception {}
@@ -62,11 +70,11 @@ class pm_WebServer
 {
     public function updateDomainConfiguration($domain) {}
 }
-class Modules_Runway_Exception extends Exception {}
 class Modules_Runway_Runtime
 {
     const TOOLCHAIN_NONE = 'none';
     public static function keys() { return ['go', 'rust', 'bun', 'java', 'dotnet', 'python', 'ruby', 'php', 'binary']; }
+    public static function knownKeys() { return []; }
     public static function get($runtime) { return ['default_listen' => 'tcp']; }
     public static function toolchainKind($runtime) { return self::TOOLCHAIN_NONE; }
     public static function isValidVersion($runtime, $version) { return true; }
@@ -76,6 +84,7 @@ class Modules_Runway_Log
 {
     public static function info($message) {}
     public static function debug($message) {}
+    public static function warn($message) {}
     public static function err($message) {}
 }
 class Modules_Runway_Helper
@@ -89,7 +98,7 @@ class Modules_Runway_Helper
 }
 
 $root = dirname(__DIR__, 2) . '/src/plib/library/';
-foreach (['ValidationException.php', 'Settings.php', 'Access.php', 'Policies.php', 'WebConfig.php', 'App.php'] as $file) {
+foreach (['Text.php', 'Exception.php', 'ValidationException.php', 'Settings.php', 'Access.php', 'Policies.php', 'WebConfig.php', 'App.php'] as $file) {
     require $root . $file;
 }
 
@@ -106,9 +115,10 @@ $denied = false;
 try {
     Modules_Runway_Access::requireAdmin();
 } catch (pm_Exception $e) {
-    $denied = true;
+    // The refusal names its kind for the client ("code" of the error envelope).
+    $denied = $e instanceof Modules_Runway_Exception && $e->getApiCode() === 'access_denied' && $e->getApiParams() === [];
 }
-assert_true($denied, 'requireAdmin must reject non-admin clients');
+assert_true($denied, 'requireAdmin must reject non-admin clients with the code access_denied');
 pm_Session::getClient()->admin = true;
 Modules_Runway_Access::requireAdmin();
 
@@ -263,6 +273,11 @@ foreach (['', '   ', str_repeat('x', 1001), "a\tb"] as $command) {
 }
 assert_true(isset($app->update(['workers' => [['name' => 'a', 'command' => 'x', 'enabled' => 'maybe']]], false)['workers[0][enabled]']),
     'A non-boolean enabled flag must be refused');
+// "web" names the application's own process where one process is chosen (api/app/logs?process=web).
+assert_true($app->update(['workers' => [['name' => 'web', 'command' => 'x']]], false) === ['workers[0][name]' => ['errorWorkerNameReserved']],
+    'The name of the web process must be refused for an additional process');
+assert_true($app->update(['workers' => [['name' => 'web-2', 'command' => 'x']]], false) === [], 'Names that only start with it must pass');
+assert_true($app->update(['workers' => $valid], false) === [], 'The valid processes must be back for the checks below');
 $six = array_map(function ($i) { return ['name' => 'p' . $i, 'command' => 'x']; }, range(1, 6));
 assert_true(isset($app->update(['workers' => $six], false)['workers']), 'At most five processes are allowed');
 assert_true(isset($app->update(['workers' => 'queue'], false)['workers']), 'A non-list value must be refused');
@@ -277,5 +292,33 @@ $app->save();
 $stored = json_decode($domain->getSetting(Modules_Runway_App::SETTING_KEY), true);
 assert_true(!array_key_exists('workers', $stored), 'An application without processes stores no workers key');
 assert_true($app->payload()['workers'] === [], 'The payload of an application without processes sends an empty list');
+
+// Server texts (docs/UI-REDESIGN.md section 11.2, rule 1): every parameter of a message is isolated (U+2068 ...
+// U+2069), so that a path keeps its order in Arabic and Hebrew; the terminal prints the messages without them.
+$fsi = "\u{2068}";
+$pdi = "\u{2069}";
+assert_true(Modules_Runway_Text::isolate('/assets') === $fsi . '/assets' . $pdi, 'isolate() wraps a value in U+2068 ... U+2069');
+assert_true(Modules_Runway_Text::isolate(2048) === $fsi . '2048' . $pdi, 'isolate() takes numbers as text');
+assert_true(Modules_Runway_Text::isolate('') === '' && Modules_Runway_Text::isolate(null) === '', 'An empty value stays empty');
+assert_true(Modules_Runway_Text::lmsg('errorEnvKey', ['key' => '_X', 'line' => 3]) === 'errorEnvKey', 'lmsg() returns the message');
+assert_true(pm_Locale::$params['errorEnvKey'] === ['key' => $fsi . '_X' . $pdi, 'line' => $fsi . '3' . $pdi], 'lmsg() isolates every parameter by name');
+assert_true(Modules_Runway_Text::plain("a \u{2066}/b\u{2069} \u{2068}c\u{2069}\u{2067}d") === 'a /b cd', 'plain() removes the isolates');
+pm_Locale::$params = [];
+$errors = $app->update(['staticPaths' => ['/ok', 'bad path'], 'mountPath' => '/plesk-stat'], false);
+assert_true(isset($errors['staticPaths']) && $errors['staticPaths'][0] === 'errorStaticPath', 'An invalid static path must be refused');
+$shown = pm_Locale::$params['errorStaticPath']['path'];
+assert_true(strpos($shown, $fsi) === 0 && substr($shown, -strlen($pdi)) === $pdi && strpos($shown, 'bad path') !== false,
+    'The refused static path is isolated in the message');
+assert_true(isset($errors['mountPath']) && $errors['mountPath'][0] === 'errorMountPathReserved'
+    && pm_Locale::$params['errorMountPathReserved']['path'] === $fsi . '/plesk-stat' . $pdi, 'A reserved mount path is isolated in the message');
+$appSource = file_get_contents($root . 'App.php') . file_get_contents(dirname(__DIR__, 2) . '/src/plib/controllers/ApiController.php');
+assert_true(preg_match("/pm_Locale::lmsg\\('(errorStaticPath|errorMountPathReserved|errorDocumentRootOutside|errorDocumentRootNotDir|messageDocumentRoot\\w+)'/", $appSource) === 0,
+    'The messages with a path use Modules_Runway_Text::lmsg()');
+assert_true(strpos(file_get_contents($root . 'Log.php'), '\'[runway] \' . Modules_Runway_Text::plain($message)') !== false,
+    'panel.log gets the messages without isolates');
+require $root . 'Cli.php';
+$cli = new Modules_Runway_Cli();
+assert_true($cli->execute("\u{2066}nope\u{2069}", []) === Modules_Runway_Cli::EXIT_USAGE, 'An unknown command is a usage error');
+assert_true($cli->output() === "Unknown command: nope\n", 'The terminal gets the message without isolates');
 
 echo "PHP core contracts passed.\n";

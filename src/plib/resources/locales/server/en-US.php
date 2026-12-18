@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'An application can have at most %%max%% additional processes.',
     'errorWorkerName' => 'The name must start with a lowercase letter and contain only lowercase letters, digits and hyphens (at most %%max%% characters).',
     'errorWorkerNameDuplicate' => 'Another process already has this name.',
+    'errorWorkerNameReserved' => 'The name "%%name%%" is reserved for the application itself. Choose another name.',
     'errorWorkerCmd' => 'Enter the command of the process: a single line without control characters (max. %%max%% characters).',
     'errorProxyTimeout' => 'The proxy timeout must be 0 or a whole number of seconds between %%min%% and %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'List preserved releases for a domain: --releases <domain> [-json]',
     'cli.commands.rollback' => 'Roll back a domain to a preserved release and wait for the result: --rollback <domain> <release> [-no-wait]',
     'cli.commands.task' => 'Run a bounded one-off command in the application environment: --task <domain> -cmd=<command> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Saved. The changes are in effect.',
+    'messageSavedPendingRestart' => 'Saved. The changes take effect at the next restart.',
+    'messageSavedPendingBuild' => 'Saved. The changes take effect with the next deployment.',
+    'messageSavedStopped' => 'Saved. The application is not running. The changes apply when it starts.',
+    'messageSavedBuildingStopped' => 'Saved. The application is being built and stays stopped.',
+    'errorApplyMode' => 'Unknown apply mode.',
+    'errorApplyDefer' => 'These changes cannot wait. Save and apply them now.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Unknown preference or value.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'The application root and the folders on its path must not be symbolic links. Enter the folder the link points to.',
 ];

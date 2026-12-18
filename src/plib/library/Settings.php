@@ -69,6 +69,16 @@ class Modules_Runway_Settings
         'clear_notification_secret', 'notification_events'];
     const SERVER_NOTIFICATION_TEST_KEYS = ['notification_url', 'notification_format', 'notification_secret',
         'clear_notification_secret'];
+    /**
+     * The number options of Optional operations (the template opsDefaults and api/app/operations;
+     * the helper's ops_validate() checks the same ranges): key => [min, max].
+     */
+    const OPS_RANGES = [
+        'history_limit' => [1, 200],
+        'min_free_mb' => [0, 1048576],
+        'release_limit' => [2, 20],
+        'release_max_mb' => [1, 1048576],
+    ];
 
     /**
      * @param string $key
@@ -183,7 +193,7 @@ class Modules_Runway_Settings
             }
             $raw = is_scalar($values[$key]) && !is_bool($values[$key]) ? trim((string)$values[$key]) : 'x';
             if (!ctype_digit($raw) || (int)$raw < $range[0] || (int)$raw > $range[1]) {
-                $errors[$key][] = pm_Locale::lmsg('errorSettingRange', ['min' => $range[0], 'max' => $range[1]]);
+                $errors[$key][] = Modules_Runway_Text::lmsg('errorSettingRange', ['min' => $range[0], 'max' => $range[1]]);
                 continue;
             }
             $new[$key] = (int)$raw;
@@ -227,7 +237,9 @@ class Modules_Runway_Settings
             // The helper validates and stores the webhook (root-only, write-only secret) before any
             // other setting changes, so a rejected webhook leaves every setting as it was.
             try {
-                Modules_Runway_Helper::call('server-notifications', ['action' => 'save', 'options' => $serverNotifications]);
+                self::rememberServerWebhook(
+                    Modules_Runway_Helper::call('server-notifications', ['action' => 'save', 'options' => $serverNotifications])
+                );
             } catch (Modules_Runway_Exception $e) {
                 $field = stripos($e->getMessage(), 'secret') !== false ? 'srv_notification_secret' : 'srv_notification_url';
                 $errors[$field][] = $e->getMessage();
@@ -266,19 +278,13 @@ class Modules_Runway_Settings
             }
             $result[$key] = $bool;
         }
-        $intRanges = [
-            'history_limit' => [1, 200],
-            'min_free_mb' => [0, 1048576],
-            'release_limit' => [2, 20],
-            'release_max_mb' => [1, 1048576],
-        ];
-        foreach ($intRanges as $key => $range) {
+        foreach (self::OPS_RANGES as $key => $range) {
             if (!array_key_exists($key, $values) || $values[$key] === null) {
                 continue;
             }
             $raw = is_scalar($values[$key]) && !is_bool($values[$key]) ? trim((string)$values[$key]) : 'x';
             if (!ctype_digit($raw) || (int)$raw < $range[0] || (int)$raw > $range[1]) {
-                $errors['ops_' . $key][] = pm_Locale::lmsg('errorSettingRange', ['min' => $range[0], 'max' => $range[1]]);
+                $errors['ops_' . $key][] = Modules_Runway_Text::lmsg('errorSettingRange', ['min' => $range[0], 'max' => $range[1]]);
                 continue;
             }
             $result[$key] = (int)$raw;
@@ -385,10 +391,62 @@ class Modules_Runway_Settings
     public static function serverNotifications()
     {
         try {
-            return Modules_Runway_Helper::call('server-notifications', ['action' => 'status']);
+            $result = Modules_Runway_Helper::call('server-notifications', ['action' => 'status']);
+            self::rememberServerWebhook($result);
+            return $result;
         } catch (Exception $e) {
             Modules_Runway_Log::err('server-notifications status: ' . $e->getMessage());
             return null;
+        }
+    }
+
+    /** Panel setting with the helper's last answer to "is the server-wide webhook on" ('1' or '0'). */
+    const SERVER_WEBHOOK_KEY = 'serverWebhook';
+
+    /** Panel setting: when serverWebhookEnabled() last asked the helper (epoch seconds). */
+    const SERVER_WEBHOOK_ASKED_KEY = 'serverWebhookAsked';
+
+    /** Seconds before serverWebhookEnabled() asks a helper again that could not answer. */
+    const SERVER_WEBHOOK_RETRY = 300;
+
+    /**
+     * Whether the server-wide webhook is on ("serverWebhook" of api/app, docs/DESIGN.md section 6).
+     * The helper owns the webhook; every answer of its server-notifications command (status and
+     * save, which only this class calls) is remembered in a panel setting, so that the domain page
+     * does not start the helper once more for one boolean. Unknown (never asked): asks once. A
+     * helper that cannot answer is asked again after SERVER_WEBHOOK_RETRY seconds at the earliest,
+     * not with every request of the page (each attempt costs a helper start and an error line).
+     *
+     * @return bool False also when the helper cannot answer
+     */
+    public static function serverWebhookEnabled()
+    {
+        $known = pm_Settings::get(self::SERVER_WEBHOOK_KEY, null);
+        if ($known === null || $known === '') {
+            $now = time();
+            $asked = (int)pm_Settings::get(self::SERVER_WEBHOOK_ASKED_KEY, 0);
+            // A time in the future (the clock was set back) does not silence the question.
+            if ($asked <= 0 || $asked > $now || $now - $asked >= self::SERVER_WEBHOOK_RETRY) {
+                // Written first: requests that arrive while the helper is slow do not ask as well.
+                pm_Settings::set(self::SERVER_WEBHOOK_ASKED_KEY, (string)$now);
+                self::serverNotifications();
+                $known = pm_Settings::get(self::SERVER_WEBHOOK_KEY, null);
+            }
+        }
+        return (string)$known === '1';
+    }
+
+    /**
+     * @param mixed $result Answer of the helper's server-notifications status or save: {options, last}
+     */
+    private static function rememberServerWebhook($result)
+    {
+        if (!is_array($result) || !isset($result['options']) || !is_array($result['options'])) {
+            return;
+        }
+        $value = !empty($result['options']['notifications']) ? '1' : '0';
+        if ((string)pm_Settings::get(self::SERVER_WEBHOOK_KEY, '') !== $value) {
+            pm_Settings::set(self::SERVER_WEBHOOK_KEY, $value);
         }
     }
 

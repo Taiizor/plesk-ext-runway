@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'Aplikacja może mieć najwyżej %%max%% dodatkowych procesów.',
     'errorWorkerName' => 'Nazwa musi zaczynać się od małej litery i zawierać tylko małe litery, cyfry i łączniki (najwyżej %%max%% znaków).',
     'errorWorkerNameDuplicate' => 'Inny proces ma już tę nazwę.',
+    'errorWorkerNameReserved' => 'Nazwa „%%name%%” jest zarezerwowana dla samej aplikacji. Wybierz inną nazwę.',
     'errorWorkerCmd' => 'Wprowadź polecenie procesu: jedna linia bez znaków sterujących (maks. %%max%% znaków).',
     'errorProxyTimeout' => 'Limit czasu proxy musi wynosić 0 lub liczbę całkowitą sekund od %%min%% do %%max%%.',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'Wyświetla zachowane wydania dla domeny: --releases <domena> [-json]',
     'cli.commands.rollback' => 'Cofa domenę do zachowanego wydania i czeka na wynik: --rollback <domena> <wydanie> [-no-wait]',
     'cli.commands.task' => 'Uruchamia ograniczone jednorazowe polecenie w środowisku aplikacji: --task <domena> -cmd=<polecenie> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => 'Zapisano. Zmiany obowiązują.',
+    'messageSavedPendingRestart' => 'Zapisano. Zmiany zaczną obowiązywać przy następnym ponownym uruchomieniu.',
+    'messageSavedPendingBuild' => 'Zapisano. Zmiany zaczną obowiązywać przy następnym wdrożeniu.',
+    'messageSavedStopped' => 'Zapisano. Aplikacja nie jest uruchomiona. Zmiany zostaną zastosowane po jej uruchomieniu.',
+    'messageSavedBuildingStopped' => 'Zapisano. Aplikacja jest kompilowana i pozostanie zatrzymana.',
+    'errorApplyMode' => 'Nieznany tryb zastosowania zmian.',
+    'errorApplyDefer' => 'Te zmiany nie mogą czekać. Zapisz je i zastosuj teraz.',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => 'Nieznana preferencja lub wartość.',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'Katalog główny aplikacji ani foldery na jego ścieżce nie mogą być dowiązaniami symbolicznymi. Wpisz folder, na który wskazuje dowiązanie.',
 ];

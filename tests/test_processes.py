@@ -41,6 +41,8 @@ class ProcessTests(unittest.TestCase):
         self.systemctl = self.stack.enter_context(mock.patch.object(
             self.h, "systemctl", return_value=SimpleNamespace(returncode=0, stdout="", stderr="")))
         self.active = self.stack.enter_context(mock.patch.object(self.h, "unit_is_active", return_value=False))
+        # systemctl show (app-apply asks it which calls are needed): systemd knows none of the units.
+        self.stack.enter_context(mock.patch.object(self.h, "unit_show", return_value={}))
         self.stack.enter_context(mock.patch.object(self.h, "cached_systemd_version", return_value=255))
         self.stack.enter_context(mock.patch.object(self.h.grp, "getgrgid", return_value=SimpleNamespace(gr_name="psacln")))
         self.stack.enter_context(mock.patch.object(self.h, "ops_event"))
@@ -307,6 +309,8 @@ class ProcessTests(unittest.TestCase):
                 mock.patch.object(self.h, "record_app_metric_sample"):
             status = self.h.app_status(17, dict(state))
         self.assertEqual(["queue", "tick", "off"], [item["name"] for item in status["processes"]])
+        # The application's own unit, for the "Technical details" of the console (administrators only).
+        self.assertEqual("runway-app-17.service", status["service"]["unit"])
         self.assertEqual({"name", "enabled", "unit", "active_state", "sub_state", "pid", "memory_bytes", "memory_used_bytes",
                           "memory_cache_bytes", "restarts", "started_iso"}, set(status["processes"][0]))
         with mock.patch.object(self.h, "unit_show", return_value=shown), mock.patch.object(self.h, "reconcile_paused", return_value=False):

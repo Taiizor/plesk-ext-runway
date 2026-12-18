@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => '每個應用程式最多可有 %%max%% 個附加處理程序。',
     'errorWorkerName' => '名稱必須以小寫字母開頭，且只能包含小寫字母、數字與連字號（最多 %%max%% 個字元）。',
     'errorWorkerNameDuplicate' => '已有其他處理程序使用此名稱。',
+    'errorWorkerNameReserved' => '名稱「%%name%%」已保留給應用程式本身。請選擇其他名稱。',
     'errorWorkerCmd' => '請輸入處理程序的命令：不含控制字元的單行（最多 %%max%% 個字元）。',
     'errorProxyTimeout' => '代理逾時必須為 0 或 %%min%% 至 %%max%% 之間的整數秒。',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => '列出網域保留的釋出版本：--releases <網域> [-json]',
     'cli.commands.rollback' => '將網域復原至保留的版本並等待結果：--rollback <網域> <版本> [-no-wait]',
     'cli.commands.task' => '在應用程式環境中執行受限的單次命令：--task <網域> -cmd=<命令> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => '已儲存。變更已生效。',
+    'messageSavedPendingRestart' => '已儲存。變更將在下次重新啟動時生效。',
+    'messageSavedPendingBuild' => '已儲存。變更將在下次部署時生效。',
+    'messageSavedStopped' => '已儲存。應用程式目前未執行。變更會在其啟動時套用。',
+    'messageSavedBuildingStopped' => '已儲存。應用程式正在建置，並會保持停止狀態。',
+    'errorApplyMode' => '未知的變更套用方式。',
+    'errorApplyDefer' => '這些變更無法延後。請立即儲存並套用。',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => '未知的偏好設定或值。',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => '應用程式根目錄及其路徑上的資料夾不能是符號連結。請輸入連結所指向的資料夾。',
 ];

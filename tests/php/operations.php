@@ -12,6 +12,7 @@ class pm_Locale
 {
     public static function lmsg($key, $params = []) { return $key; }
 }
+class pm_Exception extends Exception {}
 class pm_Domain
 {
     public $settings = [];
@@ -41,18 +42,15 @@ abstract class pm_Hook_Backup_Domain
 class Modules_Runway_Runtime
 {
     const TOOLCHAIN_NONE = 'none';
-    public static function keys() { return ['go', 'rust', 'bun', 'java', 'dotnet', 'python', 'ruby', 'php', 'binary']; }
+    /** @var string[] What the helper reports now (keys()) and what it reported last (knownKeys()) */
+    public static $keys = ['go', 'rust', 'bun', 'java', 'dotnet', 'python', 'ruby', 'php', 'binary'];
+    public static $known = [];
+    public static function keys() { return self::$keys; }
+    public static function knownKeys() { return self::$known; }
     public static function get($runtime) { return ['default_listen' => 'tcp']; }
     public static function toolchainKind($runtime) { return self::TOOLCHAIN_NONE; }
     public static function isValidVersion($runtime, $version) { return true; }
     public static function unixSupported($runtime, $version) { return true; }
-}
-class Modules_Runway_Exception extends Exception {}
-class Modules_Runway_ValidationException extends Modules_Runway_Exception
-{
-    private $errors;
-    public function __construct(array $errors) { $this->errors = $errors; parent::__construct('validation'); }
-    public function getErrors() { return $this->errors; }
 }
 class Modules_Runway_Access
 {
@@ -69,6 +67,7 @@ class Modules_Runway_Log
 {
     public static function info($message) {}
     public static function debug($message) {}
+    public static function warn($message) {}
     public static function err($message) {}
 }
 class Modules_Runway_Helper
@@ -121,7 +120,8 @@ class Modules_Runway_Helper
 }
 
 $root = dirname(__DIR__, 2) . '/src/plib/';
-foreach (['library/Settings.php', 'library/Policies.php', 'library/App.php', 'library/Operations.php', 'library/Reconcile.php',
+foreach (['library/Text.php', 'library/Exception.php', 'library/ValidationException.php',
+             'library/Settings.php', 'library/Policies.php', 'library/App.php', 'library/Operations.php', 'library/Reconcile.php',
              'library/Schedules.php',
              'hooks/Limits.php', 'hooks/Permissions.php', 'hooks/Backup/Domain.php'] as $file) {
     require $root . $file;
@@ -183,6 +183,27 @@ $limits = (new Modules_Runway_Limits())->getLimits();
 check(count($limits) === 4 && $limits['app_count']['default'] === false, 'Plesk limits must default unlimited');
 $permissions = (new Modules_Runway_Permissions())->getPermissions();
 check(count($permissions) === 10 && $permissions['runtime_dotnet']['default'] === true, 'Runtime permissions should preserve existing plan access');
+// The runtime list of the plan permissions follows the helper (docs/UI-REDESIGN.md section 4.3): a
+// runtime it adds later ("zig" does not exist) gets its permission, instead of being "not in your
+// plan" for every customer. The hook reads the keys the helper reported last and never asks it;
+// the nine built-in permissions stay declared whatever that list says.
+Modules_Runway_Runtime::$known = ['go', 'zig'];
+$permissions = (new Modules_Runway_Permissions())->getPermissions();
+check(count($permissions) === 11 && $permissions['runtime_zig']['default'] === true
+    && $permissions['runtime_zig']['name'] === 'permissionRuntime', 'A runtime the helper added must get its plan permission');
+check(array_keys($permissions) === ['manage_runway_apps', 'runtime_go', 'runtime_zig', 'runtime_rust', 'runtime_bun', 'runtime_java',
+    'runtime_dotnet', 'runtime_python', 'runtime_ruby', 'runtime_php', 'runtime_binary'], 'The helper\'s runtimes come first, the built-in ones follow');
+Modules_Runway_Runtime::$known = [];
+check(count((new Modules_Runway_Permissions())->getPermissions()) === 10, 'Without a reported list the built-in permissions remain');
+Modules_Runway_Runtime::$keys[] = 'zig';
+Modules_Runway_Settings::set('planPolicies', true);
+check(Modules_Runway_Policies::runtimes() === ['go', 'rust', 'bun', 'java', 'dotnet', 'python', 'ruby', 'php', 'binary', 'zig'],
+    'Policies must take its runtime list from the runtime metadata');
+$domain->permissions = ['runtime_zig' => true, 'runtime_go' => true];
+check(Modules_Runway_Policies::describe($domain)['allowedRuntimes'] === ['go', 'zig'], 'The plan policy must name an allowed runtime the helper added');
+check(Modules_Runway_Policies::allows($domain, 'zig') && !Modules_Runway_Policies::allows($domain, 'rust'), 'allows() follows the permission of any runtime key');
+$domain->permissions = ['runtime_binary' => false];
+array_pop(Modules_Runway_Runtime::$keys);
 $customerOps = Modules_Runway_Operations::call($app, ['action' => 'status']);
 check(array_key_exists('serverDefaults', $customerOps) && $customerOps['serverDefaults'] === null, 'Customer operations status must hide admin serverDefaults');
 
@@ -208,6 +229,21 @@ try {
     throw new RuntimeException('Invalid recovery bundle accepted');
 } catch (Modules_Runway_Exception $expected) {
     check(count(Modules_Runway_Helper::$calls) === 1, 'Invalid bundle must fail before applying settings');
+}
+// The size limit counts UTF-8 bytes, as the helper's export limit does: an export full of
+// non-ASCII values (300 KB here, 900 KB with json_encode's \u escapes) restores.
+$large = ['schema' => 1, 'operations' => ['backup' => true, 'restore_start' => false],
+    'application' => (new Modules_Runway_App($domain))->config(), 'environment' => ['NOTE' => str_repeat("\u{015F}", 150000)]];
+Modules_Runway_Helper::$calls = [];
+Modules_Runway_Operations::restore(new Modules_Runway_App($domain), $large, false, true);
+check(count(Modules_Runway_Helper::$calls) > 1, 'A large non-ASCII export within the helper limit must restore');
+$large['environment']['NOTE'] = str_repeat('a', 520 * 1024);
+Modules_Runway_Helper::$calls = [];
+try {
+    Modules_Runway_Operations::restore(new Modules_Runway_App($domain), $large, false, true);
+    throw new RuntimeException('Oversized recovery bundle accepted');
+} catch (Modules_Runway_Exception $expected) {
+    check(!Modules_Runway_Helper::$calls, 'An oversized bundle must fail before the helper is called');
 }
 
 $hook = new Modules_Runway_Backup_Domain();

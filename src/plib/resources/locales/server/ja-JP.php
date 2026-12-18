@@ -95,6 +95,7 @@ return [
     'errorWorkersCount' => 'アプリケーションごとの追加プロセスは最大 %%max%% 個です。',
     'errorWorkerName' => '名前は英小文字で始め、英小文字、数字、ハイフンのみを使用してください（最大 %%max%% 文字）。',
     'errorWorkerNameDuplicate' => 'この名前は別のプロセスで使われています。',
+    'errorWorkerNameReserved' => '名前「%%name%%」はアプリケーション自体のために予約されています。別の名前を指定してください。',
     'errorWorkerCmd' => 'プロセスのコマンドを入力してください: 制御文字を含まない 1 行（最大 %%max%% 文字）。',
     'errorProxyTimeout' => 'プロキシタイムアウトは0または%%min%%〜%%max%%の整数（秒）で指定してください。',
 
@@ -144,4 +145,16 @@ return [
     'cli.commands.releases' => 'ドメインの保存済みリリース一覧を表示: --releases <ドメイン> [-json]',
     'cli.commands.rollback' => 'ドメインを保存済みリリースにロールバックして結果を待機: --rollback <ドメイン> <リリース> [-no-wait]',
     'cli.commands.task' => 'アプリケーション環境で制限付きの単発コマンドを実行: --task <ドメイン> -cmd=<コマンド> [-timeout=N] [-json]',
+    // UI redesign (docs/UI-REDESIGN.md section 11.4). Save and apply: messageSaved*, errorApply* (section 7.5).
+    'messageSavedLive' => '保存しました。変更は有効になっています。',
+    'messageSavedPendingRestart' => '保存しました。変更は次回の再起動時に有効になります。',
+    'messageSavedPendingBuild' => '保存しました。変更は次回のデプロイ時に有効になります。',
+    'messageSavedStopped' => '保存しました。アプリケーションは実行されていません。変更は起動時に適用されます。',
+    'messageSavedBuildingStopped' => '保存しました。アプリケーションをビルド中です。停止したままになります。',
+    'errorApplyMode' => '変更の適用モードが不明です。',
+    'errorApplyDefer' => 'これらの変更は保留できません。今すぐ保存して適用してください。',
+    // Preferences: errorPrefs (docs/UI-REDESIGN.md section 7.6).
+    'errorPrefs' => '不明な設定項目または値です。',
+    // Folder inspection: errorAppRootLink (docs/UI-REDESIGN.md section 7.4, A5).
+    'errorAppRootLink' => 'アプリケーションルートとそのパス上のフォルダーにシンボリックリンクは使用できません。リンク先のフォルダーを入力してください。',
 ];

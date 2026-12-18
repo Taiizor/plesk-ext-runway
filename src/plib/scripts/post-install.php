@@ -19,6 +19,14 @@ foreach (isset($result['errors']) && is_array($result['errors']) ? $result['erro
     Modules_Runway_Log::err('Re-applying an application after the installation failed: ' . $error);
 }
 
+// The plan permissions of the runtimes (hooks/Permissions.php) follow the helper's list: remember
+// it now, so a runtime that this version adds has its permission before anybody opens Runway.
+try {
+    Modules_Runway_Runtime::all();
+} catch (Exception $e) {
+    Modules_Runway_Log::debug('The runtime list could not be read after the installation: ' . $e->getMessage());
+}
+
 // Periodic reconcile as a safety net for missed domain events (suspension, deletion, ...).
 // Registered first and on its own, so a failing step below can never leave it out.
 try {

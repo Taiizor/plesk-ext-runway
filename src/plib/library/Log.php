@@ -3,7 +3,8 @@
 
 /**
  * Logging to /var/log/plesk/panel.log. Uses the PSR-3 logger from the Plesk
- * container when available (pm_Log is deprecated) and falls back to pm_Log.
+ * container when available (pm_Log is deprecated) and falls back to pm_Log. A message written
+ * for the user interface loses its isolates (Modules_Runway_Text::plain()): the log is plain text.
  */
 class Modules_Runway_Log
 {
@@ -32,7 +33,7 @@ class Modules_Runway_Log
 
     private static function write($psrMethod, $legacyMethod, $message)
     {
-        $message = '[runway] ' . $message;
+        $message = '[runway] ' . Modules_Runway_Text::plain($message);
         if (self::$logger === null) {
             self::$logger = false;
             try {
