@@ -1,0 +1,371 @@
+{
+  "about": "State rows shared by tests/php/saveapply.php (Modules_Runway_App::uiState(), the state of the home's rows) and the frontend status model (lib/appStatus.js). config: the stored configuration of the domain (null: no application); helper: the helper's entry for the application (an apps-list row; app-status carries the same facts as enabled, suspended, tampered, stopped and service.active_state; null: the helper does not know the application); state: the display state both sides have to answer. The first matching rule wins, in the order of docs/UI-REDESIGN.md section 5.2; the client adds \"deploying\" from the job state, which the list does not have. Rows may carry \"deploy\" (the state of the application's deploy job) and \"pageState\": the state the application page answers with that job, where it differs from \"state\" (the server and the list ignore both keys).",
+  "rows": [
+    {
+      "name": "no application",
+      "config": null,
+      "helper": null,
+      "state": "notConfigured"
+    },
+    {
+      "name": "no application, a service is left over",
+      "config": null,
+      "helper": {
+        "active_state": "active"
+      },
+      "state": "notConfigured"
+    },
+    {
+      "name": "disabled",
+      "config": {
+        "enabled": false
+      },
+      "helper": {
+        "active_state": "inactive"
+      },
+      "state": "disabled"
+    },
+    {
+      "name": "disabled on a suspended domain",
+      "config": {
+        "enabled": false
+      },
+      "helper": {
+        "suspended": true,
+        "active_state": "inactive"
+      },
+      "state": "disabled"
+    },
+    {
+      "name": "disabled while its unit still stops",
+      "config": {
+        "enabled": false
+      },
+      "helper": {
+        "active_state": "deactivating"
+      },
+      "state": "disabled"
+    },
+    {
+      "name": "disabled, never applied",
+      "config": {
+        "enabled": false
+      },
+      "helper": null,
+      "state": "disabled"
+    },
+    {
+      "name": "suspended",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "suspended": true,
+        "active_state": "inactive"
+      },
+      "state": "suspended"
+    },
+    {
+      "name": "suspended wins over stopped for safety",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "suspended": true,
+        "tampered": true,
+        "stopped": true,
+        "active_state": "inactive"
+      },
+      "state": "suspended"
+    },
+    {
+      "name": "stopped for safety",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "tampered": true,
+        "stopped": true,
+        "active_state": "inactive"
+      },
+      "state": "tampered"
+    },
+    {
+      "name": "stopped for safety wins over failed",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "tampered": true,
+        "active_state": "failed"
+      },
+      "state": "tampered"
+    },
+    {
+      "name": "starting",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "activating"
+      },
+      "state": "starting"
+    },
+    {
+      "name": "reloading counts as starting",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "reloading"
+      },
+      "state": "starting"
+    },
+    {
+      "name": "stopping",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "deactivating"
+      },
+      "state": "stopping"
+    },
+    {
+      "name": "failed",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "failed",
+        "result": "exit-code"
+      },
+      "state": "failed"
+    },
+    {
+      "name": "failed wins over stopped by the user",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "stopped": true,
+        "active_state": "failed"
+      },
+      "state": "failed"
+    },
+    {
+      "name": "stopped by the user",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "stopped": true,
+        "active_state": "inactive"
+      },
+      "state": "stopped"
+    },
+    {
+      "name": "not running, without a reason",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "inactive"
+      },
+      "state": "stopped"
+    },
+    {
+      "name": "unknown to the helper",
+      "config": {
+        "enabled": true
+      },
+      "helper": null,
+      "state": "stopped"
+    },
+    {
+      "name": "a unit state nobody maps",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "maintenance"
+      },
+      "state": "stopped"
+    },
+    {
+      "name": "running",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "active"
+      },
+      "state": "running"
+    },
+    {
+      "name": "running, an additional process failed",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "active",
+        "processes": [
+          {
+            "name": "queue",
+            "enabled": true,
+            "active_state": "failed"
+          }
+        ]
+      },
+      "state": "running"
+    },
+    {
+      "name": "running while a deployment is queued",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "active"
+      },
+      "state": "running",
+      "deploy": "queued",
+      "pageState": "deploying"
+    },
+    {
+      "name": "running while a deployment runs",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "active"
+      },
+      "state": "running",
+      "deploy": "running",
+      "pageState": "deploying"
+    },
+    {
+      "name": "failed while a deployment runs",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "failed",
+        "result": "exit-code"
+      },
+      "state": "failed",
+      "deploy": "running",
+      "pageState": "deploying"
+    },
+    {
+      "name": "stopped by the user while a deployment runs",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "stopped": true,
+        "active_state": "inactive"
+      },
+      "state": "stopped",
+      "deploy": "running",
+      "pageState": "deploying"
+    },
+    {
+      "name": "stopped for safety while a deployment runs",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "tampered": true,
+        "stopped": true,
+        "active_state": "inactive"
+      },
+      "state": "tampered",
+      "deploy": "running",
+      "pageState": "deploying"
+    },
+    {
+      "name": "starting while a deployment runs",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "activating"
+      },
+      "state": "starting",
+      "deploy": "running",
+      "pageState": "deploying"
+    },
+    {
+      "name": "suspended wins over a running deployment",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "suspended": true,
+        "active_state": "inactive"
+      },
+      "state": "suspended",
+      "deploy": "running",
+      "pageState": "suspended"
+    },
+    {
+      "name": "disabled wins over a running deployment",
+      "config": {
+        "enabled": false
+      },
+      "helper": {
+        "active_state": "inactive"
+      },
+      "state": "disabled",
+      "deploy": "running",
+      "pageState": "disabled"
+    },
+    {
+      "name": "no application wins over a job that is left over",
+      "config": null,
+      "helper": {
+        "active_state": "inactive"
+      },
+      "state": "notConfigured",
+      "deploy": "running",
+      "pageState": "notConfigured"
+    },
+    {
+      "name": "running after a deployment that succeeded",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "active"
+      },
+      "state": "running",
+      "deploy": "succeeded",
+      "pageState": "running"
+    },
+    {
+      "name": "running after a deployment that failed",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "active"
+      },
+      "state": "running",
+      "deploy": "failed",
+      "pageState": "running"
+    },
+    {
+      "name": "failed after a deployment that failed",
+      "config": {
+        "enabled": true
+      },
+      "helper": {
+        "active_state": "failed",
+        "result": "exit-code"
+      },
+      "state": "failed",
+      "deploy": "failed",
+      "pageState": "failed"
+    }
+  ]
+}

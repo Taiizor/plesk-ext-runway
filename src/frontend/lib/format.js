@@ -1,9 +1,14 @@
 // Copyright 2026 Taiizor. Licensed under the MIT License.
 
+import { dateTime, parseTime } from './fmt';
+
 /**
- * Formatting helpers shared by the pages. Everything tolerates missing values (the backend
- * may omit fields), returning null so callers can render a dash.
+ * Helpers shared by the pages: the runtime defaults of api/app, the isolation of names and paths in
+ * right-to-left text, and the texts the helper produces (hints, job titles, runtime names). Every
+ * number, size, time and duration is formatted by lib/fmt.js in the panel's locale.
  */
+
+export { parseTime };
 
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -45,115 +50,13 @@ export const unixPossible = (defaults, runtime, installed) => {
     return unixSupported(defaults, runtime, '');
 };
 
-export const formatBytes = value => {
-    const bytes = Number(value);
-    if (value === null || value === undefined || value === '' || !isFinite(bytes) || bytes < 0) {
-        return null;
-    }
-    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-    let size = bytes;
-    let unit = 0;
-    while (size >= 1024 && unit < units.length - 1) {
-        size /= 1024;
-        unit++;
-    }
-    return `${unit === 0 ? size : size.toFixed(size < 10 ? 1 : 0)} ${units[unit]}`;
-};
-
-export const formatByteRate = value => {
-    const bytes = typeof value === 'number' && Number.isFinite(value) && value >= 0
-        ? formatBytes(Number(value.toFixed(2)))
-        : null;
-    return bytes === null ? '—' : `${bytes}/s`;
-};
-
 /**
- * Parses ISO 8601 times of the helper ("2026-11-11T14:27:27+00:00") and systemd timestamps
- * ("Wed 2026-11-11 14:27:27 UTC"). Returns a Date or null.
+ * Date and time of a moment (a time string of the helper or of systemd) in the panel's language,
+ * with seconds; a value that is not a time is returned as it is.
  */
-export const parseTime = value => {
-    if (!value || typeof value !== 'string') {
-        return null;
-    }
-    let text = value.trim();
-    const systemd = text.match(/^(?:[A-Za-z]{3} )?(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(?: (UTC|GMT))?$/);
-    if (systemd) {
-        text = `${systemd[1]}T${systemd[2]}${systemd[3] ? 'Z' : ''}`;
-    }
-    const time = Date.parse(text);
-    return isNaN(time) ? null : new Date(time);
-};
-
 export const formatTime = value => {
-    const date = parseTime(value);
-    if (!date) {
-        return value ? String(value) : null;
-    }
-    try {
-        return date.toLocaleString();
-    } catch (_e) {
-        return date.toISOString();
-    }
-};
-
-/**
- * Application state of the domain page from api/app/status (same rules as the overview,
- * App::uiState): notConfigured, disabled, suspended, tampered, running, starting, stopping,
- * failed or stopped.
- */
-export const appState = (status, configured) => {
-    if (!configured || !status || status.configured === false) {
-        return 'notConfigured';
-    }
-    if (status.enabled === false) {
-        return 'disabled';
-    }
-    if (status.suspended) {
-        return 'suspended';
-    }
-    if (status.tampered) {
-        return 'tampered';
-    }
-    const map = {
-        active: 'running',
-        activating: 'starting',
-        reloading: 'starting',
-        deactivating: 'stopping',
-        failed: 'failed',
-    };
-    const active = status.service && status.service.active_state;
-    return map[active] || 'stopped';
-};
-
-/** Label intent of an application state. */
-export const stateIntent = state => ({
-    running: 'success',
-    starting: 'info',
-    stopping: 'info',
-    failed: 'danger',
-    tampered: 'danger',
-    stopped: 'warning',
-    suspended: 'warning',
-    disabled: 'inactive',
-    notConfigured: 'inactive',
-})[state] || 'inactive';
-
-/** Label intent of a background job state. */
-export const jobIntent = state => ({
-    queued: 'info',
-    running: 'info',
-    succeeded: 'success',
-    failed: 'danger',
-})[state] || 'inactive';
-
-/** First non-empty string of the arguments (or null). */
-export const firstString = (...values) => {
-    for (let i = 0; i < values.length; i++) {
-        if (typeof values[i] === 'string' && values[i] !== '') {
-            return values[i];
-        }
-    }
-    return null;
+    const text = dateTime(value, { seconds: true });
+    return text === null ? (value ? String(value) : null) : text;
 };
 
 /**
@@ -185,10 +88,25 @@ export const helperText = (translate, key, params, fallback) => {
     return (typeof text === 'string' && text !== key) || Array.isArray(text) ? text : (fallback || '');
 };
 
+/**
+ * Whether the locale has a text for `key`, a key built from a code of the helper (listener_code,
+ * health_code) that the locale may not know: the panel's translate() answers a missing key with
+ * the fallback it is given (here '') or, without one, with "[key]"; the tests' stand-in answers
+ * with the key itself. Where it is false the caller shows its general sentence, never "[key]".
+ */
+export const hasText = (translate, key, params) => {
+    if (!key || typeof translate !== 'function') {
+        return false;
+    }
+    const text = translate(key, params, '');
+    return Array.isArray(text) || (typeof text === 'string' && text !== '' && text !== key && text !== `[${key}]`);
+};
+
 /** Title of a job in the user's language (helper title_key + title_params, English title as fallback). */
 // i18n-keys: Common.jobTitle.install Common.jobTitle.update Common.jobTitle.build_deps Common.jobTitle.isolation_deps
 // i18n-keys: Common.jobTitle.deploy_build Common.jobTitle.deploy_restart Common.jobTitle.deploy_fetch
 // i18n-keys: Common.jobTitle.deploy_build_only Common.jobTitle.deploy_restart_skipped Common.jobTitle.deploy_fetch_only
+// i18n-keys: Common.jobTitle.deploy_rollback Common.jobTitle.deploy_rollback_only
 // i18n-keys: Common.jobTitle.self_update
 export const jobTitle = (translate, job) => (
     job && job.title_key ? helperText(translate, `Common.jobTitle.${job.title_key}`, job.title_params, job.title || '') : ((job && job.title) || '')

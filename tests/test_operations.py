@@ -8,6 +8,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -63,6 +64,21 @@ class OperationsTests(unittest.TestCase):
         self.assertEqual(self.state, self.h.ops_execution_state(self.state))
         self.h.ops_preflight(self.state, self.pw, options)
         self.assertFalse((self.root / "ops").exists())
+
+    def test_frontend_mirrors_the_defaults_a_restore_falls_back_to(self):
+        # "Restore recovery settings" shows what a file changes before it asks; an option the file
+        # leaves out becomes the helper's default (ops_check_import() validates on top of them), so
+        # the frontend keeps a copy of them (OPERATION_DEFAULTS of src/frontend/lib/operations.js).
+        path = Path(__file__).resolve().parents[1] / "src/frontend/lib/operations.js"
+        source = path.read_text(encoding="utf-8")
+        start = source.index("export const OPERATION_DEFAULTS = Object.freeze({")
+        body = source[source.index("{", start):source.index("});", start) + 1]
+        body = re.sub(r"^(\s*)(\w+):", r'\1"\2":', body, flags=re.M).replace("'", '"')
+        body = re.sub(r",(\s*[}\]])", r"\1", body)
+        self.assertEqual(json.loads(body), self.h.ops_defaults())
+        # An omitted option is the default after validation, as the frontend assumes.
+        config, _env = self.h.ops_check_import({"schema": 1, "operations": {"history": True}}, False)
+        self.assertEqual(config, dict(self.h.ops_defaults(), history=True))
 
     def test_settings_validate_bounds_paths_secret_and_default_off(self):
         previous = self.options(notification_secret="abcdefghijklmnop")
@@ -211,6 +227,22 @@ class OperationsTests(unittest.TestCase):
             self.h.ops_finish(self.state, next_record, True, "", "deploy-17")
         self.assertEqual(1, len(self.h.ops_history(17)))
         self.assertFalse(Path(self.h.ops_dir(17), record["id"] + ".log").exists())
+
+    def test_history_records_whether_the_application_was_stopped(self):
+        # The panel titles a record like its job: "Build (application stopped)", "Restart skipped".
+        self.h.ops_save(17, {"history": True})
+        self.h.ensure_dir(str(self.root / "jobs"), 0o700)
+        self.h.write_file_atomic(self.h.job_paths("deploy-17")[1], "build", 0o600)
+        with mock.patch.object(self.h, "ops_event"):
+            for stopped in (False, True):
+                self.state["stopped"] = stopped
+                record = self.h.ops_begin(self.state, "build", "panel", "admin")
+                self.h.ops_finish(self.state, record, True, "", "deploy-17")
+            self.state.pop("stopped")
+            record = self.h.ops_begin(self.state, "restart", "panel", "admin")
+            self.h.ops_finish(self.state, record, True, "", "deploy-17")
+        self.assertEqual([(False, "restart"), (True, "build"), (False, "build")],
+                         [(entry["stopped"], entry["mode"]) for entry in self.h.ops_history(17)])
 
     def test_recovery_secrets_require_both_export_and_import_opt_in(self):
         options = self.options(backup=True, notifications=True, notification_url="https://example.com/hook", notification_secret="abcdefghijklmnop")

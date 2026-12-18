@@ -1,0 +1,3345 @@
+{
+  "about": "The API answers an administrator gets. Captured by scripts/refresh-fixtures.ts from the demo data of the Plesk test container; do not edit by hand. apps.running, apps.stopped and apps.failed are the three demo applications; apps.notSetUp and its row of the list are a domain without an application, carried over from the last refresh when the panel listed none. Volatile values (times, PIDs, memory) change with every refresh and are never asserted.",
+  "context": {
+    "isAdmin": true,
+    "locale": "en-US",
+    "runtimes": [
+      {
+        "default_listen": "tcp",
+        "detected_only": false,
+        "docs_url": "https://go.dev/doc/",
+        "hint": "Official go.dev release archives, verified with SHA-256.",
+        "hint_key": "Runtime.go.hint",
+        "install_help": "",
+        "install_help_key": "",
+        "key": "go",
+        "label": "Go",
+        "supports_build": true,
+        "toolchain": "managed",
+        "unix_toolchain_re": "",
+        "version_re": "^1\\.\\d{1,3}(\\.\\d{1,3})?((rc|beta)\\d{1,2})?$"
+      },
+      {
+        "default_listen": "tcp",
+        "detected_only": false,
+        "docs_url": "https://doc.rust-lang.org/cargo/",
+        "hint": "Installed with rustup (minimal profile). Channels (stable, beta, nightly) can be updated later.",
+        "hint_key": "Runtime.rust.hint",
+        "install_help": "Rust needs a C linker: install the build dependencies once.",
+        "install_help_key": "Runtime.rust.installHelp",
+        "key": "rust",
+        "label": "Rust",
+        "supports_build": true,
+        "toolchain": "managed",
+        "unix_toolchain_re": "",
+        "version_re": "^(stable|beta|nightly(-\\d{4}-\\d{2}-\\d{2})?|1\\.\\d{1,3}(\\.\\d{1,3})?)$"
+      },
+      {
+        "default_listen": "tcp",
+        "detected_only": false,
+        "docs_url": "https://bun.sh/docs",
+        "hint": "Official oven-sh/bun releases from GitHub, verified with SHASUMS256.txt. 'latest' is a channel that can be updated later.",
+        "hint_key": "Runtime.bun.hint",
+        "install_help": "",
+        "install_help_key": "",
+        "key": "bun",
+        "label": "Bun",
+        "supports_build": true,
+        "toolchain": "managed",
+        "unix_toolchain_re": "",
+        "version_re": "^(latest|\\d+\\.\\d+\\.\\d+)$"
+      },
+      {
+        "default_listen": "tcp",
+        "detected_only": false,
+        "docs_url": "https://adoptium.net/docs/",
+        "hint": "Eclipse Temurin JDK builds from the Adoptium API, verified with SHA-256. Install a major (17, 21, 25) to get its latest build.",
+        "hint_key": "Runtime.java.hint",
+        "install_help": "",
+        "install_help_key": "",
+        "key": "java",
+        "label": "Java",
+        "supports_build": true,
+        "toolchain": "managed",
+        "unix_toolchain_re": "",
+        "version_re": "^\\d{1,2}(\\.\\d+){0,5}(\\+\\d+)?$"
+      },
+      {
+        "default_listen": "tcp",
+        "detected_only": false,
+        "docs_url": "https://learn.microsoft.com/dotnet/core/",
+        "hint": "Official .NET SDKs from Microsoft's release metadata, verified with SHA-512. All SDKs share /opt/runway/dotnet; a global.json in the project selects a specific SDK.",
+        "hint_key": "Runtime.dotnet.hint",
+        "install_help": "",
+        "install_help_key": "",
+        "key": "dotnet",
+        "label": ".NET",
+        "supports_build": true,
+        "toolchain": "managed",
+        "unix_toolchain_re": "",
+        "version_re": "^\\d+\\.\\d+(\\.\\d{3})?$"
+      },
+      {
+        "default_listen": "tcp",
+        "detected_only": false,
+        "docs_url": "https://docs.astral.sh/uv/",
+        "hint": "CPython builds installed with uv (astral-sh/uv from GitHub, verified with SHA-256). Apps use a .venv in the application root.",
+        "hint_key": "Runtime.python.hint",
+        "install_help": "",
+        "install_help_key": "",
+        "key": "python",
+        "label": "Python",
+        "supports_build": true,
+        "toolchain": "managed",
+        "unix_toolchain_re": "",
+        "version_re": "^3\\.\\d{1,2}(\\.\\d{1,2})?$"
+      },
+      {
+        "default_listen": "tcp",
+        "detected_only": true,
+        "docs_url": "https://www.ruby-lang.org/en/documentation/",
+        "hint": "Uses the Ruby versions of the Plesk Ruby extension (/opt/plesk/ruby) or the system Ruby.",
+        "hint_key": "Runtime.ruby.hint",
+        "install_help": "Runway uses the Ruby versions already on the server. Install them with the Plesk Ruby extension (plesk bin extension --install ruby) or the distribution packages (apt-get install ruby-full ruby-dev / dnf install ruby ruby-devel). Native gems also need the build dependencies.",
+        "install_help_key": "Runtime.ruby.installHelp",
+        "key": "ruby",
+        "label": "Ruby",
+        "supports_build": true,
+        "toolchain": "detected",
+        "unix_toolchain_re": "",
+        "version_re": "^(system|\\d+\\.\\d+\\.\\d+)$"
+      },
+      {
+        "default_listen": "tcp",
+        "detected_only": true,
+        "docs_url": "https://frankenphp.dev/docs/",
+        "hint": "Plesk PHP versions (php -S, Composer) are detected; FrankenPHP (static binary from GitHub, verified with SHA-256) can be installed for production servers and unix sockets.",
+        "hint_key": "Runtime.php.hint",
+        "install_help": "PHP versions come from Plesk (Tools & Settings > Updates > PHP interpreter versions). FrankenPHP versions can be installed here.",
+        "install_help_key": "Runtime.php.installHelp",
+        "key": "php",
+        "label": "PHP",
+        "supports_build": true,
+        "toolchain": "detected",
+        "unix_toolchain_re": "^frankenphp-",
+        "version_re": "^(system|plesk-\\d+\\.\\d+|frankenphp-\\d+\\.\\d+\\.\\d+)$"
+      },
+      {
+        "default_listen": "tcp",
+        "detected_only": false,
+        "docs_url": "",
+        "hint": "Upload an executable compiled for Linux (or fetch it from a URL) and set the start command.",
+        "hint_key": "Runtime.binary.hint",
+        "install_help": "",
+        "install_help_key": "",
+        "key": "binary",
+        "label": "Prebuilt binary",
+        "supports_build": false,
+        "toolchain": "none",
+        "unix_toolchain_re": "",
+        "version_re": ""
+      }
+    ],
+    "urls": {
+      "base": "/modules/runway/",
+      "api": "/modules/runway/index.php/api",
+      "overview": "/modules/runway/index.php/overview",
+      "toolchains": "/modules/runway/index.php/toolchains",
+      "settings": "/modules/runway/index.php/settings",
+      "domain": "/modules/runway/index.php/domain",
+      "logo": "/modules/runway/images/logo.png"
+    },
+    "limits": {
+      "maxStaticPaths": 20
+    },
+    "saveModel": {
+      "version": 1,
+      "levels": [
+        "none",
+        "live",
+        "restart",
+        "build"
+      ],
+      "effects": {
+        "enabled": "build",
+        "runtime": "build",
+        "toolchain": "build",
+        "appRoot": "build",
+        "buildCmd": "build",
+        "startCmd": "restart",
+        "env": "restart",
+        "workers": "restart",
+        "listen": "restart",
+        "mode": "live",
+        "mode:worker": "restart",
+        "mountPath": "live",
+        "staticPaths": "live",
+        "proxyTimeout": "live",
+        "proxyBuffering": "live",
+        "documentRoot": "live",
+        "healthPath": "live",
+        "healthMatch": "live",
+        "healthWatch": "live",
+        "healthWatchInterval": "live",
+        "healthWatchFailures": "live",
+        "autoDeploy": "live",
+        "zeroDowntime": "live",
+        "readyTimeout": "live",
+        "drainSeconds": "live",
+        "memoryMb": "restart",
+        "cpuPercent": "restart",
+        "tasks": "restart"
+      },
+      "deferrable": [
+        "env",
+        "startCmd",
+        "buildCmd"
+      ]
+    }
+  },
+  "overview": {
+    "server": {
+      "os": "Ubuntu 24.04.5 LTS",
+      "arch": "amd64",
+      "systemd": 255,
+      "python": "3.12.3",
+      "build_deps": {
+        "build-essential": true,
+        "c++": true,
+        "cc": true,
+        "cmake": true,
+        "git": true,
+        "libffi-dev": true,
+        "libgmp-dev": true,
+        "libssl-dev": true,
+        "libyaml-dev": true,
+        "make": true,
+        "pkg-config": true,
+        "unzip": true,
+        "zlib1g-dev": true
+      },
+      "isolationDeps": {
+        "available": true,
+        "bubblewrap": true,
+        "libseccomp": true,
+        "path": "/opt/runway/bin/bwrap",
+        "reason": "",
+        "version": "0.13.1"
+      },
+      "helperVersion": "1.6.0",
+      "selinux": null
+    },
+    "apps": [
+      {
+        "domainId": 35,
+        "domain": "api.gotest.local",
+        "displayName": "api.gotest.local",
+        "configured": true,
+        "runtime": "binary",
+        "toolchain": "",
+        "listen": "tcp",
+        "mode": "web",
+        "port": 20000,
+        "enabled": true,
+        "zeroDowntime": false,
+        "switching": false,
+        "state": "stopped",
+        "result": "success",
+        "startLimitHit": false,
+        "stopped": true,
+        "processesFailed": {
+          "count": 0,
+          "names": []
+        },
+        "pending": null,
+        "memoryBytes": null,
+        "memoryUsedBytes": null,
+        "memoryCacheBytes": null,
+        "url": "https://api.gotest.local/",
+        "appUrl": "https://api.gotest.local/"
+      },
+      {
+        "domainId": 1,
+        "domain": "gotest.local",
+        "displayName": "gotest.local",
+        "configured": true,
+        "runtime": "go",
+        "toolchain": "1.27.4",
+        "listen": "tcp",
+        "mode": "web",
+        "port": 20002,
+        "enabled": true,
+        "zeroDowntime": false,
+        "switching": false,
+        "state": "running",
+        "result": "success",
+        "startLimitHit": false,
+        "stopped": false,
+        "processesFailed": {
+          "count": 0,
+          "names": []
+        },
+        "pending": null,
+        "memoryBytes": 9990144,
+        "memoryUsedBytes": 5365760,
+        "memoryCacheBytes": 4624384,
+        "url": "https://gotest.local/",
+        "appUrl": "https://gotest.local/"
+      },
+      {
+        "domainId": 36,
+        "domain": "worker.gotest.local",
+        "displayName": "worker.gotest.local",
+        "configured": true,
+        "runtime": "php",
+        "toolchain": "plesk-8.4",
+        "listen": "none",
+        "mode": "worker",
+        "port": null,
+        "enabled": true,
+        "zeroDowntime": false,
+        "switching": false,
+        "state": "failed",
+        "result": "exit-code",
+        "startLimitHit": true,
+        "stopped": false,
+        "processesFailed": {
+          "count": 0,
+          "names": []
+        },
+        "pending": null,
+        "memoryBytes": null,
+        "memoryUsedBytes": null,
+        "memoryCacheBytes": null,
+        "url": "https://worker.gotest.local/",
+        "appUrl": null
+      },
+      {
+        "domainId": 37,
+        "domain": "fresh.gotest.local",
+        "displayName": "fresh.gotest.local",
+        "configured": false,
+        "runtime": null,
+        "toolchain": null,
+        "listen": null,
+        "mode": null,
+        "port": null,
+        "enabled": false,
+        "zeroDowntime": false,
+        "switching": false,
+        "state": "notConfigured",
+        "result": null,
+        "startLimitHit": false,
+        "stopped": false,
+        "processesFailed": {
+          "count": 0,
+          "names": []
+        },
+        "pending": null,
+        "memoryBytes": null,
+        "memoryUsedBytes": null,
+        "memoryCacheBytes": null,
+        "url": "https://fresh.gotest.local/",
+        "appUrl": null
+      }
+    ],
+    "errors": []
+  },
+  "apps": {
+    "running": {
+      "app": {
+        "domain": {
+          "id": 1,
+          "name": "gotest.local",
+          "displayName": "gotest.local",
+          "home": "/var/www/vhosts/gotest.local",
+          "sysuser": "gotestuser",
+          "active": true,
+          "documentRoot": "httpdocs"
+        },
+        "documentRoots": [
+          {
+            "domain": "gotest.local",
+            "path": "httpdocs",
+            "own": true
+          },
+          {
+            "domain": "api.gotest.local",
+            "path": "api.gotest.local",
+            "own": false
+          },
+          {
+            "domain": "worker.gotest.local",
+            "path": "worker.gotest.local",
+            "own": false
+          },
+          {
+            "domain": "fresh.gotest.local",
+            "path": "fresh.gotest.local",
+            "own": false
+          }
+        ],
+        "appRootDocumentRoot": null,
+        "defaultAppRoot": "apps/gotest.local",
+        "documentRootAllowed": true,
+        "planPolicy": null,
+        "documentRootSuggestions": {
+          "go": [],
+          "rust": [],
+          "bun": [],
+          "java": [],
+          "dotnet": [],
+          "python": [],
+          "ruby": [],
+          "php": [],
+          "binary": []
+        },
+        "configured": true,
+        "config": {
+          "enabled": true,
+          "runtime": "go",
+          "toolchain": "1.27.4",
+          "appRoot": "apps/gotest.local",
+          "listen": "tcp",
+          "mode": "web",
+          "mountPath": "",
+          "staticPaths": [],
+          "healthPath": "/",
+          "healthMatch": "",
+          "healthWatch": true,
+          "healthWatchInterval": 30,
+          "healthWatchFailures": 3,
+          "buildCmd": "go build -o bin/app .",
+          "startCmd": "./bin/app",
+          "autoDeploy": true,
+          "port": 20002,
+          "zeroDowntime": false,
+          "readyTimeout": 60,
+          "drainSeconds": 10,
+          "proxyTimeout": 0,
+          "proxyBuffering": true,
+          "switchable": false,
+          "workers": [
+            {
+              "name": "queue",
+              "command": "while true; do echo processed job; sleep 5; done",
+              "enabled": true
+            },
+            {
+              "name": "mailer",
+              "command": "while true; do echo sending digest; sleep 60; done",
+              "enabled": false
+            }
+          ]
+        },
+        "env": "",
+        "limits": {
+          "memoryMb": 0,
+          "cpuPercent": 0,
+          "tasks": 0
+        },
+        "status": {
+          "configured": true,
+          "deploy": {
+            "exit_code": 0,
+            "finished_at": "2026-12-10T16:44:23+00:00",
+            "job": "deploy-1",
+            "message": null,
+            "phase": "",
+            "phase_limit": 0,
+            "phase_started_epoch": null,
+            "queued_at": "2026-12-10T16:44:22+00:00",
+            "queued_epoch": 1796921062.0000362,
+            "slot_from": null,
+            "slot_to": null,
+            "source": "panel",
+            "started_at": "2026-12-10T16:44:22+00:00",
+            "state": "succeeded",
+            "title": "Build & restart",
+            "title_key": "deploy_build",
+            "title_params": [],
+            "updated_at": "2026-12-10T16:44:23+00:00"
+          },
+          "drain_seconds": 10,
+          "enabled": true,
+          "health": "healthy",
+          "health_code": "http",
+          "health_detail": "HTTP 200 from /",
+          "health_match": "",
+          "health_params": {
+            "code": 200,
+            "path": "/"
+          },
+          "health_path": "/",
+          "health_watch": {
+            "checked_iso": "2026-12-10T16:47:30+00:00",
+            "code": "http",
+            "detail": "HTTP 200 from /",
+            "failures": 0,
+            "failures_limit": 3,
+            "interval": 30,
+            "max_restarts": 3,
+            "params": {
+              "code": 200,
+              "path": "/"
+            },
+            "paused": false,
+            "restart_code": "",
+            "restart_detail": "",
+            "restart_params": [],
+            "restarted_iso": null,
+            "restarts_last_hour": 0,
+            "result": "healthy"
+          },
+          "listen_mode": "tcp",
+          "listener": "ok",
+          "listener_code": "ok",
+          "listener_detail": "127.0.0.1:20002",
+          "listener_params": {
+            "endpoint": "127.0.0.1:20002"
+          },
+          "listening": true,
+          "mode": "web",
+          "mount_path": "",
+          "port": 20002,
+          "processes": [
+            {
+              "active_state": "active",
+              "enabled": true,
+              "memory_bytes": 1155072,
+              "memory_cache_bytes": 8192,
+              "memory_used_bytes": 1146880,
+              "name": "queue",
+              "pid": 222600,
+              "restarts": 0,
+              "started_iso": "2026-12-10T16:44:23+00:00",
+              "sub_state": "running",
+              "unit": "runway-app-1-proc-queue.service"
+            },
+            {
+              "active_state": "inactive",
+              "enabled": false,
+              "memory_bytes": null,
+              "memory_cache_bytes": null,
+              "memory_used_bytes": null,
+              "name": "mailer",
+              "pid": 0,
+              "restarts": 0,
+              "started_iso": null,
+              "sub_state": "dead",
+              "unit": "runway-app-1-proc-mailer.service"
+            }
+          ],
+          "ready_timeout": 60,
+          "restart_plain": false,
+          "service": {
+            "active_state": "active",
+            "enabled": "enabled",
+            "load_state": "loaded",
+            "main_pid": 222548,
+            "memory_bytes": 9158656,
+            "memory_cache_bytes": 4603904,
+            "memory_used_bytes": 4554752,
+            "restarts": 0,
+            "result": "success",
+            "started_at": "Thu 2026-12-10 16:44:23 UTC",
+            "started_iso": "2026-12-10T16:44:23+00:00",
+            "sub_state": "running"
+          },
+          "slot": "",
+          "static_paths": [],
+          "stopped": false,
+          "suspended": false,
+          "switch": null,
+          "switchable": false,
+          "switched_at": null,
+          "tampered": false,
+          "watcher": {
+            "active_state": "active",
+            "enabled": "enabled"
+          },
+          "zero_downtime": false,
+          "pending": null
+        },
+        "pending": null,
+        "appLimit": {
+          "max": null,
+          "used": null
+        },
+        "serverWebhook": true,
+        "policyDrift": false,
+        "inspect": {
+          "binary": null,
+          "bun": null,
+          "document_root": null,
+          "dotnet": null,
+          "entries": [
+            "README.md",
+            "bin",
+            "go.mod",
+            "main.go",
+            "tmp"
+          ],
+          "entry_count": 5,
+          "exists": true,
+          "go": {
+            "go": "1.22",
+            "has_cmd": false,
+            "has_main": true,
+            "module": "example.com/go-hello",
+            "toolchain": null
+          },
+          "home": "/var/www/vhosts/gotest.local",
+          "java": null,
+          "more": false,
+          "path": "/var/www/vhosts/gotest.local/apps/gotest.local",
+          "php": null,
+          "public_dirs": {
+            "binary": [],
+            "bun": [],
+            "dotnet": [],
+            "go": [],
+            "java": [],
+            "php": [],
+            "python": [],
+            "ruby": [],
+            "rust": []
+          },
+          "python": null,
+          "ruby": null,
+          "rust": null,
+          "triggers": {
+            "deploy": false,
+            "restart": true
+          }
+        },
+        "toolchains": {
+          "go": [
+            {
+              "id": "1.27.4",
+              "label": "Go 1.27.4",
+              "path": "/opt/runway/go/1.27.4"
+            }
+          ],
+          "rust": [],
+          "bun": [],
+          "java": [],
+          "dotnet": [],
+          "python": [],
+          "ruby": [],
+          "php": [
+            {
+              "id": "plesk-8.4",
+              "kind": "detected",
+              "label": "PHP 8.4.28 (Plesk)",
+              "path": "/opt/plesk/php/8.4/bin/php"
+            },
+            {
+              "id": "plesk-8.3",
+              "kind": "detected",
+              "label": "PHP 8.3.37 (Plesk)",
+              "path": "/opt/plesk/php/8.3/bin/php"
+            }
+          ],
+          "binary": []
+        },
+        "defaults": {
+          "go": {
+            "build_cmd": "go build -o bin/app .",
+            "listen": "tcp",
+            "start_cmd": "./bin/app",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "go build -o bin/app .",
+                "start_cmd": "./bin/app",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "go build -o bin/app .",
+                "start_cmd": "./bin/app",
+                "unix_supported": true
+              }
+            }
+          },
+          "rust": {
+            "build_cmd": "cargo build --release",
+            "listen": "tcp",
+            "start_cmd": "./target/release/app",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "cargo build --release",
+                "start_cmd": "./target/release/app",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "cargo build --release",
+                "start_cmd": "./target/release/app",
+                "unix_supported": true
+              }
+            }
+          },
+          "bun": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "bun run index.ts",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "bun run index.ts",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "bun run index.ts",
+                "unix_supported": true
+              }
+            }
+          },
+          "java": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "java -XX:MaxRAMPercentage=75 -jar app.jar",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "java -XX:MaxRAMPercentage=75 -jar app.jar",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "java -XX:MaxRAMPercentage=75 -jar app.jar",
+                "unix_supported": true
+              }
+            }
+          },
+          "dotnet": {
+            "build_cmd": "dotnet publish -c Release -o publish --nologo",
+            "listen": "tcp",
+            "start_cmd": "",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "dotnet publish -c Release -o publish --nologo",
+                "start_cmd": "",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "dotnet publish -c Release -o publish --nologo",
+                "start_cmd": "",
+                "unix_supported": true
+              }
+            }
+          },
+          "python": {
+            "build_cmd": "uv venv --allow-existing .venv",
+            "listen": "tcp",
+            "start_cmd": ".venv/bin/python app.py",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "uv venv --allow-existing .venv",
+                "start_cmd": ".venv/bin/python app.py",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "uv venv --allow-existing .venv",
+                "start_cmd": ".venv/bin/python app.py",
+                "unix_supported": true
+              }
+            }
+          },
+          "ruby": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "ruby app.rb",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "ruby app.rb",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "ruby app.rb",
+                "unix_supported": true
+              }
+            }
+          },
+          "php": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "php -S $HOST:$PORT -t public",
+            "unix_supported": false,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "tcp|plesk-8.3": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "tcp|plesk-8.4": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "unix|plesk-8.3": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "unix|plesk-8.4": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              }
+            }
+          },
+          "binary": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "./app",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "./app",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "./app",
+                "unix_supported": true
+              }
+            }
+          }
+        },
+        "buildDeps": {
+          "build-essential": true,
+          "c++": true,
+          "cc": true,
+          "cmake": true,
+          "git": true,
+          "libffi-dev": true,
+          "libgmp-dev": true,
+          "libssl-dev": true,
+          "libyaml-dev": true,
+          "make": true,
+          "pkg-config": true,
+          "unzip": true,
+          "zlib1g-dev": true
+        },
+        "appUrl": "https://gotest.local/",
+        "isAdmin": true,
+        "zeroDowntimeAllowed": true,
+        "zeroDowntimeCaps": {
+          "ready": 120,
+          "drain": 30
+        },
+        "pageError": null
+      },
+      "status": {
+        "configured": true,
+        "deploy": {
+          "exit_code": 0,
+          "finished_at": "2026-12-10T16:44:23+00:00",
+          "job": "deploy-1",
+          "message": null,
+          "phase": "",
+          "phase_limit": 0,
+          "phase_started_epoch": null,
+          "queued_at": "2026-12-10T16:44:22+00:00",
+          "queued_epoch": 1796921062.0000362,
+          "slot_from": null,
+          "slot_to": null,
+          "source": "panel",
+          "started_at": "2026-12-10T16:44:22+00:00",
+          "state": "succeeded",
+          "title": "Build & restart",
+          "title_key": "deploy_build",
+          "title_params": [],
+          "updated_at": "2026-12-10T16:44:23+00:00"
+        },
+        "drain_seconds": 10,
+        "enabled": true,
+        "health": "healthy",
+        "health_code": "http",
+        "health_detail": "HTTP 200 from /",
+        "health_match": "",
+        "health_params": {
+          "code": 200,
+          "path": "/"
+        },
+        "health_path": "/",
+        "health_watch": {
+          "checked_iso": "2026-12-10T16:47:30+00:00",
+          "code": "http",
+          "detail": "HTTP 200 from /",
+          "failures": 0,
+          "failures_limit": 3,
+          "interval": 30,
+          "max_restarts": 3,
+          "params": {
+            "code": 200,
+            "path": "/"
+          },
+          "paused": false,
+          "restart_code": "",
+          "restart_detail": "",
+          "restart_params": [],
+          "restarted_iso": null,
+          "restarts_last_hour": 0,
+          "result": "healthy"
+        },
+        "listen_mode": "tcp",
+        "listener": "ok",
+        "listener_code": "ok",
+        "listener_detail": "127.0.0.1:20002",
+        "listener_params": {
+          "endpoint": "127.0.0.1:20002"
+        },
+        "listening": true,
+        "mode": "web",
+        "mount_path": "",
+        "port": 20002,
+        "processes": [
+          {
+            "active_state": "active",
+            "enabled": true,
+            "memory_bytes": 819200,
+            "memory_cache_bytes": 8192,
+            "memory_used_bytes": 811008,
+            "name": "queue",
+            "pid": 222600,
+            "restarts": 0,
+            "started_iso": "2026-12-10T16:44:23+00:00",
+            "sub_state": "running",
+            "unit": "runway-app-1-proc-queue.service"
+          },
+          {
+            "active_state": "inactive",
+            "enabled": false,
+            "memory_bytes": null,
+            "memory_cache_bytes": null,
+            "memory_used_bytes": null,
+            "name": "mailer",
+            "pid": 0,
+            "restarts": 0,
+            "started_iso": null,
+            "sub_state": "dead",
+            "unit": "runway-app-1-proc-mailer.service"
+          }
+        ],
+        "ready_timeout": 60,
+        "restart_plain": false,
+        "service": {
+          "active_state": "active",
+          "enabled": "enabled",
+          "load_state": "loaded",
+          "main_pid": 222548,
+          "memory_bytes": 9134080,
+          "memory_cache_bytes": 4603904,
+          "memory_used_bytes": 4530176,
+          "restarts": 0,
+          "result": "success",
+          "started_at": "Thu 2026-12-10 16:44:23 UTC",
+          "started_iso": "2026-12-10T16:44:23+00:00",
+          "sub_state": "running"
+        },
+        "slot": "",
+        "static_paths": [],
+        "stopped": false,
+        "suspended": false,
+        "switch": null,
+        "switchable": false,
+        "switched_at": null,
+        "tampered": false,
+        "watcher": {
+          "active_state": "active",
+          "enabled": "enabled"
+        },
+        "zero_downtime": false,
+        "pending": null
+      },
+      "operations": {
+        "events": [
+          {
+            "detail": {
+              "duration_seconds": 0,
+              "exit_code": 3,
+              "task": "Inventory sync",
+              "timed_out": false
+            },
+            "domain": "gotest.local",
+            "event": "schedule_failed",
+            "id": "20261210T164431-cdb1e8ac6535",
+            "time": "2026-12-10T16:44:31+00:00"
+          },
+          {
+            "detail": {
+              "actor": "admin",
+              "deployment": "20261210T164422-92b4e64d53ee",
+              "duration_seconds": 1.6,
+              "mode": "build"
+            },
+            "domain": "gotest.local",
+            "event": "deploy_succeeded",
+            "id": "20261210T164423-48b580b2ec39",
+            "time": "2026-12-10T16:44:23+00:00"
+          },
+          {
+            "detail": {
+              "actor": "admin",
+              "deployment": "20261210T164422-92b4e64d53ee",
+              "mode": "build"
+            },
+            "domain": "gotest.local",
+            "event": "deploy_started",
+            "id": "20261210T164422-b60679c53014",
+            "time": "2026-12-10T16:44:22+00:00"
+          },
+          {
+            "detail": {
+              "actor": "admin",
+              "deployment": "20261210T164417-8fd914ac6901",
+              "duration_seconds": 0.08,
+              "mode": "build"
+            },
+            "domain": "gotest.local",
+            "event": "deploy_failed",
+            "id": "20261210T164417-8527cde25991",
+            "time": "2026-12-10T16:44:17+00:00"
+          },
+          {
+            "detail": {
+              "actor": "admin",
+              "deployment": "20261210T164417-8fd914ac6901",
+              "mode": "build"
+            },
+            "domain": "gotest.local",
+            "event": "deploy_started",
+            "id": "20261210T164417-9f6306fa6dec",
+            "time": "2026-12-10T16:44:17+00:00"
+          },
+          {
+            "detail": {
+              "actor": "admin",
+              "deployment": "20261210T164411-e5cbdedbd20d",
+              "duration_seconds": 1.38,
+              "mode": "build"
+            },
+            "domain": "gotest.local",
+            "event": "deploy_succeeded",
+            "id": "20261210T164412-02b7bdac17aa",
+            "time": "2026-12-10T16:44:12+00:00"
+          },
+          {
+            "detail": {
+              "actor": "admin",
+              "deployment": "20261210T164411-e5cbdedbd20d",
+              "mode": "build"
+            },
+            "domain": "gotest.local",
+            "event": "deploy_started",
+            "id": "20261210T164411-e4c677972c53",
+            "time": "2026-12-10T16:44:11+00:00"
+          },
+          {
+            "detail": {
+              "actor": "admin",
+              "deployment": "20261210T164405-4ade917407bd",
+              "duration_seconds": 1.54,
+              "mode": "build"
+            },
+            "domain": "gotest.local",
+            "event": "deploy_succeeded",
+            "id": "20261210T164407-6ef66fd34a24",
+            "time": "2026-12-10T16:44:07+00:00"
+          },
+          {
+            "detail": {
+              "actor": "admin",
+              "deployment": "20261210T164405-4ade917407bd",
+              "mode": "build"
+            },
+            "domain": "gotest.local",
+            "event": "deploy_started",
+            "id": "20261210T164405-b88e3ce69500",
+            "time": "2026-12-10T16:44:05+00:00"
+          },
+          {
+            "detail": {
+              "actor": "admin",
+              "deployment": "20261210T164400-0c36c468c1c9",
+              "duration_seconds": 1.58,
+              "mode": "build"
+            },
+            "domain": "gotest.local",
+            "event": "deploy_succeeded",
+            "id": "20261210T164401-c7960f8cb937",
+            "time": "2026-12-10T16:44:01+00:00"
+          },
+          {
+            "detail": {
+              "actor": "admin",
+              "deployment": "20261210T164400-0c36c468c1c9",
+              "mode": "build"
+            },
+            "domain": "gotest.local",
+            "event": "deploy_started",
+            "id": "20261210T164400-e22892ebf936",
+            "time": "2026-12-10T16:44:00+00:00"
+          },
+          {
+            "detail": {
+              "actor": "admin",
+              "deployment": "20261210T164353-a65c6f680951",
+              "duration_seconds": 1.82,
+              "mode": "build"
+            },
+            "domain": "gotest.local",
+            "event": "deploy_succeeded",
+            "id": "20261210T164355-2ccabdb26422",
+            "time": "2026-12-10T16:43:55+00:00"
+          },
+          {
+            "detail": {
+              "actor": "admin",
+              "deployment": "20261210T164353-a65c6f680951",
+              "mode": "build"
+            },
+            "domain": "gotest.local",
+            "event": "deploy_started",
+            "id": "20261210T164353-79bcb7a37ef4",
+            "time": "2026-12-10T16:43:53+00:00"
+          }
+        ],
+        "history": [
+          {
+            "actor": "admin",
+            "duration_seconds": 1.6,
+            "finished_at": "2026-12-10T16:44:23+00:00",
+            "id": "20261210T164422-92b4e64d53ee",
+            "message": "",
+            "mode": "build",
+            "release": "20261210T164422-92b4e64d53ee",
+            "runtime": "go",
+            "source": "request",
+            "started_at": "2026-12-10T16:44:22+00:00",
+            "state": "succeeded",
+            "toolchain": "1.27.4"
+          },
+          {
+            "actor": "admin",
+            "duration_seconds": 0.08,
+            "finished_at": "2026-12-10T16:44:17+00:00",
+            "id": "20261210T164417-8fd914ac6901",
+            "message": "Build failed with exit code 1; the running application was left untouched.",
+            "mode": "build",
+            "release": "20261210T164417-8fd914ac6901",
+            "runtime": "go",
+            "source": "request",
+            "started_at": "2026-12-10T16:44:17+00:00",
+            "state": "failed",
+            "toolchain": "1.27.4"
+          },
+          {
+            "actor": "admin",
+            "duration_seconds": 1.38,
+            "finished_at": "2026-12-10T16:44:12+00:00",
+            "id": "20261210T164411-e5cbdedbd20d",
+            "message": "",
+            "mode": "build",
+            "release": "20261210T164411-e5cbdedbd20d",
+            "runtime": "go",
+            "source": "request",
+            "started_at": "2026-12-10T16:44:11+00:00",
+            "state": "succeeded",
+            "toolchain": "1.27.4"
+          },
+          {
+            "actor": "admin",
+            "duration_seconds": 1.54,
+            "finished_at": "2026-12-10T16:44:07+00:00",
+            "id": "20261210T164405-4ade917407bd",
+            "message": "",
+            "mode": "build",
+            "release": "20261210T164405-4ade917407bd",
+            "runtime": "go",
+            "source": "request",
+            "started_at": "2026-12-10T16:44:05+00:00",
+            "state": "succeeded",
+            "toolchain": "1.27.4"
+          },
+          {
+            "actor": "admin",
+            "duration_seconds": 1.58,
+            "finished_at": "2026-12-10T16:44:01+00:00",
+            "id": "20261210T164400-0c36c468c1c9",
+            "message": "",
+            "mode": "build",
+            "release": "20261210T164400-0c36c468c1c9",
+            "runtime": "go",
+            "source": "request",
+            "started_at": "2026-12-10T16:44:00+00:00",
+            "state": "succeeded",
+            "toolchain": "1.27.4"
+          },
+          {
+            "actor": "admin",
+            "duration_seconds": 1.82,
+            "finished_at": "2026-12-10T16:43:55+00:00",
+            "id": "20261210T164353-a65c6f680951",
+            "message": "",
+            "mode": "build",
+            "release": "20261210T164353-a65c6f680951",
+            "runtime": "go",
+            "source": "request",
+            "started_at": "2026-12-10T16:43:53+00:00",
+            "state": "succeeded",
+            "toolchain": "1.27.4"
+          }
+        ],
+        "notification": {
+          "attempts": 1,
+          "epoch": 1796921071.9883463,
+          "error": "HelperError",
+          "event": "schedule_failed",
+          "state": "failed",
+          "status": null,
+          "time": "2026-12-10T16:44:31+00:00"
+        },
+        "options": {
+          "backup": false,
+          "backup_secrets": false,
+          "diagnostics": true,
+          "exclude_paths": [
+            ".git",
+            ".runway"
+          ],
+          "has_notification_secret": true,
+          "history": true,
+          "history_limit": 20,
+          "min_free_mb": 256,
+          "notification_events": [
+            "deploy_started",
+            "deploy_succeeded",
+            "deploy_failed",
+            "health_restart",
+            "health_paused",
+            "app_crashed",
+            "schedule_failed"
+          ],
+          "notification_format": "generic",
+          "notification_secret": "",
+          "notification_url": "https://localhost/runway-demo-hook",
+          "notifications": true,
+          "preflight": false,
+          "release_limit": 5,
+          "release_max_mb": 2048,
+          "releases": true,
+          "restore_start": false,
+          "shared_paths": []
+        },
+        "releases": [
+          {
+            "active": true,
+            "created_at": "2026-12-10T16:44:23+00:00",
+            "id": "20261210T164422-92b4e64d53ee",
+            "runtime": "go",
+            "size_bytes": 8706528,
+            "start_hash": "196059417c1da719754121582bc363732516474298853868324e171985e2504a",
+            "state": "ready",
+            "toolchain": "1.27.4"
+          },
+          {
+            "active": false,
+            "created_at": "2026-12-10T16:44:12+00:00",
+            "id": "20261210T164411-e5cbdedbd20d",
+            "runtime": "go",
+            "size_bytes": 8706528,
+            "start_hash": "196059417c1da719754121582bc363732516474298853868324e171985e2504a",
+            "state": "ready",
+            "toolchain": "1.27.4"
+          },
+          {
+            "active": false,
+            "created_at": "2026-12-10T16:44:07+00:00",
+            "id": "20261210T164405-4ade917407bd",
+            "runtime": "go",
+            "size_bytes": 8706528,
+            "start_hash": "196059417c1da719754121582bc363732516474298853868324e171985e2504a",
+            "state": "ready",
+            "toolchain": "1.27.4"
+          },
+          {
+            "active": false,
+            "created_at": "2026-12-10T16:44:01+00:00",
+            "id": "20261210T164400-0c36c468c1c9",
+            "runtime": "go",
+            "size_bytes": 8706528,
+            "start_hash": "196059417c1da719754121582bc363732516474298853868324e171985e2504a",
+            "state": "ready",
+            "toolchain": "1.27.4"
+          },
+          {
+            "active": false,
+            "created_at": "2026-12-10T16:43:55+00:00",
+            "id": "20261210T164353-a65c6f680951",
+            "runtime": "go",
+            "size_bytes": 8706528,
+            "start_hash": "196059417c1da719754121582bc363732516474298853868324e171985e2504a",
+            "state": "ready",
+            "toolchain": "1.27.4"
+          }
+        ],
+        "policy": null,
+        "serverDefaults": {
+          "history": true,
+          "history_limit": 30,
+          "diagnostics": true,
+          "preflight": false,
+          "min_free_mb": 512,
+          "releases": true,
+          "release_limit": 5,
+          "release_max_mb": 2048,
+          "notifications": false,
+          "notification_format": "generic",
+          "notification_url": "",
+          "notification_events": [
+            "deploy_failed",
+            "health_restart",
+            "health_paused"
+          ],
+          "backup": true,
+          "restore_start": false
+        }
+      },
+      "schedules": {
+        "limit": 10,
+        "next": [
+          "2026-12-10T16:50:00+00:00",
+          "2026-12-10T17:00:00+00:00",
+          null
+        ],
+        "running": [
+          false,
+          false,
+          false
+        ],
+        "runs": [
+          {
+            "actor": null,
+            "duration_seconds": 0.01,
+            "error": null,
+            "exit_code": 0,
+            "finished_at": "2026-12-10T16:45:00+00:00",
+            "id": 1,
+            "name": "Heartbeat log",
+            "ok": true,
+            "skipped": null,
+            "started_at": "2026-12-10T16:45:00+00:00",
+            "timed_out": false,
+            "trigger": "timer",
+            "truncated": false
+          },
+          {
+            "actor": "admin",
+            "duration_seconds": 0,
+            "error": null,
+            "exit_code": 3,
+            "finished_at": "2026-12-10T16:44:31+00:00",
+            "id": 2,
+            "name": "Inventory sync",
+            "ok": false,
+            "skipped": null,
+            "started_at": "2026-12-10T16:44:31+00:00",
+            "timed_out": false,
+            "trigger": "manual",
+            "truncated": false
+          },
+          null
+        ],
+        "schedules": [
+          {
+            "command": "mkdir -p tmp && date | tee -a tmp/demo-schedule.log",
+            "enabled": true,
+            "id": 1,
+            "name": "Heartbeat log",
+            "schedule": "*:0/5",
+            "timeout": 60
+          },
+          {
+            "command": "echo \"sync: fetching 128 products\"; echo \"sync: upstream answered HTTP 503\" >&2; exit 3",
+            "enabled": true,
+            "id": 2,
+            "name": "Inventory sync",
+            "schedule": "hourly",
+            "timeout": 300
+          },
+          {
+            "command": "find tmp -name '*.cache' -mtime +7 -delete",
+            "enabled": false,
+            "id": 3,
+            "name": "Nightly cleanup",
+            "schedule": "*-*-* 03:30:00",
+            "timeout": 900
+          }
+        ],
+        "canEdit": true
+      },
+      "isolation": {
+        "available": true,
+        "detected_sockets": [
+          "/run/mysqld/mysqld.sock"
+        ],
+        "options": {
+          "enabled": false,
+          "network": "shared",
+          "socket_paths": [],
+          "writable_paths": [
+            "tmp",
+            "logs",
+            "storage",
+            "uploads"
+          ]
+        },
+        "reason": "",
+        "canEdit": true
+      }
+    },
+    "stopped": {
+      "app": {
+        "domain": {
+          "id": 35,
+          "name": "api.gotest.local",
+          "displayName": "api.gotest.local",
+          "home": "/var/www/vhosts/gotest.local",
+          "sysuser": "gotestuser",
+          "active": true,
+          "documentRoot": "api.gotest.local"
+        },
+        "documentRoots": [
+          {
+            "domain": "api.gotest.local",
+            "path": "api.gotest.local",
+            "own": true
+          },
+          {
+            "domain": "gotest.local",
+            "path": "httpdocs",
+            "own": false
+          },
+          {
+            "domain": "worker.gotest.local",
+            "path": "worker.gotest.local",
+            "own": false
+          },
+          {
+            "domain": "fresh.gotest.local",
+            "path": "fresh.gotest.local",
+            "own": false
+          }
+        ],
+        "appRootDocumentRoot": null,
+        "defaultAppRoot": "apps/api.gotest.local",
+        "documentRootAllowed": true,
+        "planPolicy": null,
+        "documentRootSuggestions": {
+          "go": [],
+          "rust": [],
+          "bun": [],
+          "java": [],
+          "dotnet": [],
+          "python": [],
+          "ruby": [],
+          "php": [],
+          "binary": []
+        },
+        "configured": true,
+        "config": {
+          "enabled": true,
+          "runtime": "binary",
+          "toolchain": "",
+          "appRoot": "apps/api.gotest.local",
+          "listen": "tcp",
+          "mode": "web",
+          "mountPath": "",
+          "staticPaths": [],
+          "healthPath": "/healthz",
+          "healthMatch": "",
+          "healthWatch": false,
+          "healthWatchInterval": 30,
+          "healthWatchFailures": 3,
+          "buildCmd": "",
+          "startCmd": "./app",
+          "autoDeploy": true,
+          "port": 20000,
+          "zeroDowntime": false,
+          "readyTimeout": 60,
+          "drainSeconds": 10,
+          "proxyTimeout": 0,
+          "proxyBuffering": true,
+          "switchable": false,
+          "workers": []
+        },
+        "env": "",
+        "limits": {
+          "memoryMb": 0,
+          "cpuPercent": 0,
+          "tasks": 0
+        },
+        "status": {
+          "configured": true,
+          "deploy": {
+            "job": "deploy-35",
+            "state": "none"
+          },
+          "drain_seconds": 10,
+          "enabled": true,
+          "health": "unknown",
+          "health_code": "not_listening",
+          "health_detail": "The application is not listening",
+          "health_match": "",
+          "health_params": [],
+          "health_path": "/healthz",
+          "health_watch": null,
+          "listen_mode": "tcp",
+          "listener": "none",
+          "listener_code": "none",
+          "listener_detail": "127.0.0.1:20000",
+          "listener_params": {
+            "endpoint": "127.0.0.1:20000"
+          },
+          "listening": false,
+          "mode": "web",
+          "mount_path": "",
+          "port": 20000,
+          "processes": [],
+          "ready_timeout": 60,
+          "restart_plain": false,
+          "service": {
+            "active_state": "inactive",
+            "enabled": "disabled",
+            "load_state": "loaded",
+            "main_pid": 0,
+            "memory_bytes": null,
+            "memory_cache_bytes": null,
+            "memory_used_bytes": null,
+            "restarts": 0,
+            "result": "success",
+            "started_at": null,
+            "started_iso": null,
+            "sub_state": "dead"
+          },
+          "slot": "",
+          "static_paths": [],
+          "stopped": true,
+          "suspended": false,
+          "switch": null,
+          "switchable": false,
+          "switched_at": null,
+          "tampered": false,
+          "watcher": {
+            "active_state": "active",
+            "enabled": "enabled"
+          },
+          "zero_downtime": false,
+          "pending": null
+        },
+        "pending": null,
+        "appLimit": {
+          "max": null,
+          "used": null
+        },
+        "serverWebhook": true,
+        "policyDrift": false,
+        "inspect": {
+          "binary": {
+            "executables": [
+              "app"
+            ]
+          },
+          "bun": null,
+          "document_root": null,
+          "dotnet": null,
+          "entries": [
+            "app",
+            "tmp"
+          ],
+          "entry_count": 2,
+          "exists": true,
+          "go": null,
+          "home": "/var/www/vhosts/gotest.local",
+          "java": null,
+          "more": false,
+          "path": "/var/www/vhosts/gotest.local/apps/api.gotest.local",
+          "php": null,
+          "public_dirs": {
+            "binary": [],
+            "bun": [],
+            "dotnet": [],
+            "go": [],
+            "java": [],
+            "php": [],
+            "python": [],
+            "ruby": [],
+            "rust": []
+          },
+          "python": null,
+          "ruby": null,
+          "rust": null,
+          "triggers": {
+            "deploy": false,
+            "restart": false
+          }
+        },
+        "toolchains": {
+          "go": [
+            {
+              "id": "1.27.4",
+              "label": "Go 1.27.4",
+              "path": "/opt/runway/go/1.27.4"
+            }
+          ],
+          "rust": [],
+          "bun": [],
+          "java": [],
+          "dotnet": [],
+          "python": [],
+          "ruby": [],
+          "php": [
+            {
+              "id": "plesk-8.4",
+              "kind": "detected",
+              "label": "PHP 8.4.28 (Plesk)",
+              "path": "/opt/plesk/php/8.4/bin/php"
+            },
+            {
+              "id": "plesk-8.3",
+              "kind": "detected",
+              "label": "PHP 8.3.37 (Plesk)",
+              "path": "/opt/plesk/php/8.3/bin/php"
+            }
+          ],
+          "binary": []
+        },
+        "defaults": {
+          "go": {
+            "build_cmd": "go build -o bin/app .",
+            "listen": "tcp",
+            "start_cmd": "./bin/app",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "go build -o bin/app .",
+                "start_cmd": "./bin/app",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "go build -o bin/app .",
+                "start_cmd": "./bin/app",
+                "unix_supported": true
+              }
+            }
+          },
+          "rust": {
+            "build_cmd": "cargo build --release",
+            "listen": "tcp",
+            "start_cmd": "./target/release/app",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "cargo build --release",
+                "start_cmd": "./target/release/app",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "cargo build --release",
+                "start_cmd": "./target/release/app",
+                "unix_supported": true
+              }
+            }
+          },
+          "bun": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "bun run index.ts",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "bun run index.ts",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "bun run index.ts",
+                "unix_supported": true
+              }
+            }
+          },
+          "java": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "java -XX:MaxRAMPercentage=75 -jar app.jar",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "java -XX:MaxRAMPercentage=75 -jar app.jar",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "java -XX:MaxRAMPercentage=75 -jar app.jar",
+                "unix_supported": true
+              }
+            }
+          },
+          "dotnet": {
+            "build_cmd": "dotnet publish -c Release -o publish --nologo",
+            "listen": "tcp",
+            "start_cmd": "",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "dotnet publish -c Release -o publish --nologo",
+                "start_cmd": "",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "dotnet publish -c Release -o publish --nologo",
+                "start_cmd": "",
+                "unix_supported": true
+              }
+            }
+          },
+          "python": {
+            "build_cmd": "uv venv --allow-existing .venv",
+            "listen": "tcp",
+            "start_cmd": ".venv/bin/python app.py",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "uv venv --allow-existing .venv",
+                "start_cmd": ".venv/bin/python app.py",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "uv venv --allow-existing .venv",
+                "start_cmd": ".venv/bin/python app.py",
+                "unix_supported": true
+              }
+            }
+          },
+          "ruby": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "ruby app.rb",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "ruby app.rb",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "ruby app.rb",
+                "unix_supported": true
+              }
+            }
+          },
+          "php": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "php -S $HOST:$PORT -t public",
+            "unix_supported": false,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "tcp|plesk-8.3": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "tcp|plesk-8.4": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "unix|plesk-8.3": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "unix|plesk-8.4": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              }
+            }
+          },
+          "binary": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "./app",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "./app",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "./app",
+                "unix_supported": true
+              }
+            }
+          }
+        },
+        "buildDeps": {
+          "build-essential": true,
+          "c++": true,
+          "cc": true,
+          "cmake": true,
+          "git": true,
+          "libffi-dev": true,
+          "libgmp-dev": true,
+          "libssl-dev": true,
+          "libyaml-dev": true,
+          "make": true,
+          "pkg-config": true,
+          "unzip": true,
+          "zlib1g-dev": true
+        },
+        "appUrl": "https://api.gotest.local/",
+        "isAdmin": true,
+        "zeroDowntimeAllowed": true,
+        "zeroDowntimeCaps": {
+          "ready": 120,
+          "drain": 30
+        },
+        "pageError": null
+      },
+      "status": {
+        "configured": true,
+        "deploy": {
+          "job": "deploy-35",
+          "state": "none"
+        },
+        "drain_seconds": 10,
+        "enabled": true,
+        "health": "unknown",
+        "health_code": "not_listening",
+        "health_detail": "The application is not listening",
+        "health_match": "",
+        "health_params": [],
+        "health_path": "/healthz",
+        "health_watch": null,
+        "listen_mode": "tcp",
+        "listener": "none",
+        "listener_code": "none",
+        "listener_detail": "127.0.0.1:20000",
+        "listener_params": {
+          "endpoint": "127.0.0.1:20000"
+        },
+        "listening": false,
+        "mode": "web",
+        "mount_path": "",
+        "port": 20000,
+        "processes": [],
+        "ready_timeout": 60,
+        "restart_plain": false,
+        "service": {
+          "active_state": "inactive",
+          "enabled": "disabled",
+          "load_state": "loaded",
+          "main_pid": 0,
+          "memory_bytes": null,
+          "memory_cache_bytes": null,
+          "memory_used_bytes": null,
+          "restarts": 0,
+          "result": "success",
+          "started_at": null,
+          "started_iso": null,
+          "sub_state": "dead"
+        },
+        "slot": "",
+        "static_paths": [],
+        "stopped": true,
+        "suspended": false,
+        "switch": null,
+        "switchable": false,
+        "switched_at": null,
+        "tampered": false,
+        "watcher": {
+          "active_state": "active",
+          "enabled": "enabled"
+        },
+        "zero_downtime": false,
+        "pending": null
+      },
+      "operations": {
+        "events": [],
+        "history": [],
+        "notification": null,
+        "options": {
+          "backup": false,
+          "backup_secrets": false,
+          "diagnostics": false,
+          "exclude_paths": [
+            ".git",
+            ".runway"
+          ],
+          "has_notification_secret": false,
+          "history": false,
+          "history_limit": 20,
+          "min_free_mb": 256,
+          "notification_events": [
+            "deploy_failed",
+            "health_restart",
+            "health_paused"
+          ],
+          "notification_format": "generic",
+          "notification_secret": "",
+          "notification_url": "",
+          "notifications": false,
+          "preflight": false,
+          "release_limit": 3,
+          "release_max_mb": 2048,
+          "releases": false,
+          "restore_start": false,
+          "shared_paths": []
+        },
+        "releases": [],
+        "policy": null,
+        "serverDefaults": {
+          "history": true,
+          "history_limit": 30,
+          "diagnostics": true,
+          "preflight": false,
+          "min_free_mb": 512,
+          "releases": true,
+          "release_limit": 5,
+          "release_max_mb": 2048,
+          "notifications": false,
+          "notification_format": "generic",
+          "notification_url": "",
+          "notification_events": [
+            "deploy_failed",
+            "health_restart",
+            "health_paused"
+          ],
+          "backup": true,
+          "restore_start": false
+        }
+      },
+      "schedules": {
+        "limit": 10,
+        "next": [],
+        "running": [],
+        "runs": [],
+        "schedules": [],
+        "canEdit": true
+      },
+      "isolation": {
+        "available": true,
+        "detected_sockets": [
+          "/run/mysqld/mysqld.sock"
+        ],
+        "options": {
+          "enabled": false,
+          "network": "shared",
+          "socket_paths": [],
+          "writable_paths": [
+            "tmp",
+            "logs",
+            "storage",
+            "uploads"
+          ]
+        },
+        "reason": "",
+        "canEdit": true
+      }
+    },
+    "failed": {
+      "app": {
+        "domain": {
+          "id": 36,
+          "name": "worker.gotest.local",
+          "displayName": "worker.gotest.local",
+          "home": "/var/www/vhosts/gotest.local",
+          "sysuser": "gotestuser",
+          "active": true,
+          "documentRoot": "worker.gotest.local"
+        },
+        "documentRoots": [
+          {
+            "domain": "worker.gotest.local",
+            "path": "worker.gotest.local",
+            "own": true
+          },
+          {
+            "domain": "gotest.local",
+            "path": "httpdocs",
+            "own": false
+          },
+          {
+            "domain": "api.gotest.local",
+            "path": "api.gotest.local",
+            "own": false
+          },
+          {
+            "domain": "fresh.gotest.local",
+            "path": "fresh.gotest.local",
+            "own": false
+          }
+        ],
+        "appRootDocumentRoot": null,
+        "defaultAppRoot": "apps/worker.gotest.local",
+        "documentRootAllowed": true,
+        "planPolicy": null,
+        "documentRootSuggestions": {
+          "go": [],
+          "rust": [],
+          "bun": [],
+          "java": [],
+          "dotnet": [],
+          "python": [],
+          "ruby": [],
+          "php": [],
+          "binary": []
+        },
+        "configured": true,
+        "config": {
+          "enabled": true,
+          "runtime": "php",
+          "toolchain": "plesk-8.4",
+          "appRoot": "apps/worker.gotest.local",
+          "listen": "none",
+          "mode": "worker",
+          "mountPath": "",
+          "staticPaths": [],
+          "healthPath": "",
+          "healthMatch": "",
+          "healthWatch": false,
+          "healthWatchInterval": 30,
+          "healthWatchFailures": 3,
+          "buildCmd": "",
+          "startCmd": "php artisan queue:work --tries=3",
+          "autoDeploy": true,
+          "port": 20001,
+          "zeroDowntime": false,
+          "readyTimeout": 60,
+          "drainSeconds": 10,
+          "proxyTimeout": 0,
+          "proxyBuffering": true,
+          "switchable": false,
+          "workers": []
+        },
+        "env": "",
+        "limits": {
+          "memoryMb": 0,
+          "cpuPercent": 0,
+          "tasks": 0
+        },
+        "status": {
+          "configured": true,
+          "deploy": {
+            "job": "deploy-36",
+            "state": "none"
+          },
+          "drain_seconds": 10,
+          "enabled": true,
+          "health": "unknown",
+          "health_code": "no_path",
+          "health_detail": "No health check path configured",
+          "health_match": "",
+          "health_params": [],
+          "health_path": "",
+          "health_watch": null,
+          "listen_mode": "none",
+          "listener": "worker",
+          "listener_code": "worker",
+          "listener_detail": "workers are not checked for a listener",
+          "listener_params": [],
+          "listening": false,
+          "mode": "worker",
+          "mount_path": "",
+          "port": 20001,
+          "processes": [],
+          "ready_timeout": 60,
+          "restart_plain": false,
+          "service": {
+            "active_state": "failed",
+            "enabled": "enabled",
+            "load_state": "loaded",
+            "main_pid": 0,
+            "memory_bytes": null,
+            "memory_cache_bytes": null,
+            "memory_used_bytes": null,
+            "restarts": 10,
+            "result": "exit-code",
+            "started_at": "Thu 2026-12-10 16:45:22 UTC",
+            "started_iso": "2026-12-10T16:45:22+00:00",
+            "sub_state": "failed"
+          },
+          "slot": "",
+          "static_paths": [],
+          "stopped": false,
+          "suspended": false,
+          "switch": null,
+          "switchable": false,
+          "switched_at": null,
+          "tampered": false,
+          "watcher": {
+            "active_state": "active",
+            "enabled": "enabled"
+          },
+          "zero_downtime": false,
+          "pending": null
+        },
+        "pending": null,
+        "appLimit": {
+          "max": null,
+          "used": null
+        },
+        "serverWebhook": true,
+        "policyDrift": false,
+        "inspect": {
+          "binary": null,
+          "bun": null,
+          "document_root": null,
+          "dotnet": null,
+          "entries": [
+            "tmp"
+          ],
+          "entry_count": 1,
+          "exists": true,
+          "go": null,
+          "home": "/var/www/vhosts/gotest.local",
+          "java": null,
+          "more": false,
+          "path": "/var/www/vhosts/gotest.local/apps/worker.gotest.local",
+          "php": null,
+          "public_dirs": {
+            "binary": [],
+            "bun": [],
+            "dotnet": [],
+            "go": [],
+            "java": [],
+            "php": [],
+            "python": [],
+            "ruby": [],
+            "rust": []
+          },
+          "python": null,
+          "ruby": null,
+          "rust": null,
+          "triggers": {
+            "deploy": false,
+            "restart": false
+          }
+        },
+        "toolchains": {
+          "go": [
+            {
+              "id": "1.27.4",
+              "label": "Go 1.27.4",
+              "path": "/opt/runway/go/1.27.4"
+            }
+          ],
+          "rust": [],
+          "bun": [],
+          "java": [],
+          "dotnet": [],
+          "python": [],
+          "ruby": [],
+          "php": [
+            {
+              "id": "plesk-8.4",
+              "kind": "detected",
+              "label": "PHP 8.4.28 (Plesk)",
+              "path": "/opt/plesk/php/8.4/bin/php"
+            },
+            {
+              "id": "plesk-8.3",
+              "kind": "detected",
+              "label": "PHP 8.3.37 (Plesk)",
+              "path": "/opt/plesk/php/8.3/bin/php"
+            }
+          ],
+          "binary": []
+        },
+        "defaults": {
+          "go": {
+            "build_cmd": "go build -o bin/app .",
+            "listen": "none",
+            "start_cmd": "./bin/app",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "go build -o bin/app .",
+                "start_cmd": "./bin/app",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "go build -o bin/app .",
+                "start_cmd": "./bin/app",
+                "unix_supported": true
+              }
+            }
+          },
+          "rust": {
+            "build_cmd": "cargo build --release",
+            "listen": "none",
+            "start_cmd": "./target/release/app",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "cargo build --release",
+                "start_cmd": "./target/release/app",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "cargo build --release",
+                "start_cmd": "./target/release/app",
+                "unix_supported": true
+              }
+            }
+          },
+          "bun": {
+            "build_cmd": "",
+            "listen": "none",
+            "start_cmd": "bun run index.ts",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "bun run index.ts",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "bun run index.ts",
+                "unix_supported": true
+              }
+            }
+          },
+          "java": {
+            "build_cmd": "",
+            "listen": "none",
+            "start_cmd": "java -XX:MaxRAMPercentage=75 -jar app.jar",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "java -XX:MaxRAMPercentage=75 -jar app.jar",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "java -XX:MaxRAMPercentage=75 -jar app.jar",
+                "unix_supported": true
+              }
+            }
+          },
+          "dotnet": {
+            "build_cmd": "dotnet publish -c Release -o publish --nologo",
+            "listen": "none",
+            "start_cmd": "",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "dotnet publish -c Release -o publish --nologo",
+                "start_cmd": "",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "dotnet publish -c Release -o publish --nologo",
+                "start_cmd": "",
+                "unix_supported": true
+              }
+            }
+          },
+          "python": {
+            "build_cmd": "uv venv --allow-existing .venv",
+            "listen": "none",
+            "start_cmd": ".venv/bin/python app.py",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "uv venv --allow-existing .venv",
+                "start_cmd": ".venv/bin/python app.py",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "uv venv --allow-existing .venv",
+                "start_cmd": ".venv/bin/python app.py",
+                "unix_supported": true
+              }
+            }
+          },
+          "ruby": {
+            "build_cmd": "",
+            "listen": "none",
+            "start_cmd": "ruby app.rb",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "ruby app.rb",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "ruby app.rb",
+                "unix_supported": true
+              }
+            }
+          },
+          "php": {
+            "build_cmd": "",
+            "listen": "none",
+            "start_cmd": "php -S $HOST:$PORT -t public",
+            "unix_supported": false,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "tcp|plesk-8.3": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "tcp|plesk-8.4": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "unix|plesk-8.3": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "unix|plesk-8.4": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              }
+            }
+          },
+          "binary": {
+            "build_cmd": "",
+            "listen": "none",
+            "start_cmd": "./app",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "./app",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "./app",
+                "unix_supported": true
+              }
+            }
+          }
+        },
+        "buildDeps": {
+          "build-essential": true,
+          "c++": true,
+          "cc": true,
+          "cmake": true,
+          "git": true,
+          "libffi-dev": true,
+          "libgmp-dev": true,
+          "libssl-dev": true,
+          "libyaml-dev": true,
+          "make": true,
+          "pkg-config": true,
+          "unzip": true,
+          "zlib1g-dev": true
+        },
+        "appUrl": null,
+        "isAdmin": true,
+        "zeroDowntimeAllowed": true,
+        "zeroDowntimeCaps": {
+          "ready": 120,
+          "drain": 30
+        },
+        "pageError": null
+      },
+      "status": {
+        "configured": true,
+        "deploy": {
+          "job": "deploy-36",
+          "state": "none"
+        },
+        "drain_seconds": 10,
+        "enabled": true,
+        "health": "unknown",
+        "health_code": "no_path",
+        "health_detail": "No health check path configured",
+        "health_match": "",
+        "health_params": [],
+        "health_path": "",
+        "health_watch": null,
+        "listen_mode": "none",
+        "listener": "worker",
+        "listener_code": "worker",
+        "listener_detail": "workers are not checked for a listener",
+        "listener_params": [],
+        "listening": false,
+        "mode": "worker",
+        "mount_path": "",
+        "port": 20001,
+        "processes": [],
+        "ready_timeout": 60,
+        "restart_plain": false,
+        "service": {
+          "active_state": "failed",
+          "enabled": "enabled",
+          "load_state": "loaded",
+          "main_pid": 0,
+          "memory_bytes": null,
+          "memory_cache_bytes": null,
+          "memory_used_bytes": null,
+          "restarts": 10,
+          "result": "exit-code",
+          "started_at": "Thu 2026-12-10 16:45:22 UTC",
+          "started_iso": "2026-12-10T16:45:22+00:00",
+          "sub_state": "failed"
+        },
+        "slot": "",
+        "static_paths": [],
+        "stopped": false,
+        "suspended": false,
+        "switch": null,
+        "switchable": false,
+        "switched_at": null,
+        "tampered": false,
+        "watcher": {
+          "active_state": "active",
+          "enabled": "enabled"
+        },
+        "zero_downtime": false,
+        "pending": null
+      },
+      "operations": {
+        "events": [],
+        "history": [],
+        "notification": null,
+        "options": {
+          "backup": false,
+          "backup_secrets": false,
+          "diagnostics": false,
+          "exclude_paths": [
+            ".git",
+            ".runway"
+          ],
+          "has_notification_secret": false,
+          "history": false,
+          "history_limit": 20,
+          "min_free_mb": 256,
+          "notification_events": [
+            "deploy_failed",
+            "health_restart",
+            "health_paused"
+          ],
+          "notification_format": "generic",
+          "notification_secret": "",
+          "notification_url": "",
+          "notifications": false,
+          "preflight": false,
+          "release_limit": 3,
+          "release_max_mb": 2048,
+          "releases": false,
+          "restore_start": false,
+          "shared_paths": []
+        },
+        "releases": [],
+        "policy": null,
+        "serverDefaults": {
+          "history": true,
+          "history_limit": 30,
+          "diagnostics": true,
+          "preflight": false,
+          "min_free_mb": 512,
+          "releases": true,
+          "release_limit": 5,
+          "release_max_mb": 2048,
+          "notifications": false,
+          "notification_format": "generic",
+          "notification_url": "",
+          "notification_events": [
+            "deploy_failed",
+            "health_restart",
+            "health_paused"
+          ],
+          "backup": true,
+          "restore_start": false
+        }
+      },
+      "schedules": {
+        "limit": 10,
+        "next": [],
+        "running": [],
+        "runs": [],
+        "schedules": [],
+        "canEdit": true
+      },
+      "isolation": {
+        "available": true,
+        "detected_sockets": [
+          "/run/mysqld/mysqld.sock"
+        ],
+        "options": {
+          "enabled": false,
+          "network": "shared",
+          "socket_paths": [],
+          "writable_paths": [
+            "tmp",
+            "logs",
+            "storage",
+            "uploads"
+          ]
+        },
+        "reason": "",
+        "canEdit": true
+      }
+    },
+    "notSetUp": {
+      "app": {
+        "domain": {
+          "id": 37,
+          "name": "fresh.gotest.local",
+          "displayName": "fresh.gotest.local",
+          "home": "/var/www/vhosts/gotest.local",
+          "sysuser": "gotestuser",
+          "active": true,
+          "documentRoot": "fresh.gotest.local"
+        },
+        "documentRoots": [
+          {
+            "domain": "fresh.gotest.local",
+            "path": "fresh.gotest.local",
+            "own": true
+          },
+          {
+            "domain": "gotest.local",
+            "path": "httpdocs",
+            "own": false
+          },
+          {
+            "domain": "api.gotest.local",
+            "path": "api.gotest.local",
+            "own": false
+          },
+          {
+            "domain": "worker.gotest.local",
+            "path": "worker.gotest.local",
+            "own": false
+          }
+        ],
+        "appRootDocumentRoot": null,
+        "defaultAppRoot": "apps/fresh.gotest.local",
+        "documentRootAllowed": true,
+        "planPolicy": null,
+        "documentRootSuggestions": {
+          "go": [],
+          "rust": [],
+          "bun": [],
+          "java": [],
+          "dotnet": [],
+          "python": [],
+          "ruby": [],
+          "php": [],
+          "binary": []
+        },
+        "configured": false,
+        "config": {
+          "enabled": false,
+          "runtime": "go",
+          "toolchain": "",
+          "appRoot": "apps/fresh.gotest.local",
+          "listen": "tcp",
+          "mode": "web",
+          "mountPath": "",
+          "staticPaths": [],
+          "healthPath": "",
+          "healthMatch": "",
+          "healthWatch": false,
+          "healthWatchInterval": 30,
+          "healthWatchFailures": 3,
+          "buildCmd": "go build -o bin/app .",
+          "startCmd": "./bin/app",
+          "autoDeploy": true,
+          "port": 0,
+          "zeroDowntime": false,
+          "readyTimeout": 60,
+          "drainSeconds": 10,
+          "proxyTimeout": 0,
+          "proxyBuffering": true,
+          "switchable": false,
+          "workers": []
+        },
+        "env": "",
+        "limits": {
+          "memoryMb": 0,
+          "cpuPercent": 0,
+          "tasks": 0
+        },
+        "status": {
+          "configured": false,
+          "deploy": {
+            "job": "deploy-37",
+            "state": "none"
+          },
+          "service": {
+            "active_state": "inactive",
+            "enabled": "",
+            "load_state": "not-found",
+            "main_pid": 0,
+            "memory_bytes": null,
+            "memory_cache_bytes": null,
+            "memory_used_bytes": null,
+            "restarts": 0,
+            "result": "success",
+            "started_at": null,
+            "started_iso": null,
+            "sub_state": "dead"
+          },
+          "watcher": {
+            "active_state": "inactive",
+            "enabled": ""
+          },
+          "pending": null
+        },
+        "pending": null,
+        "appLimit": {
+          "max": null,
+          "used": null
+        },
+        "serverWebhook": true,
+        "policyDrift": false,
+        "inspect": {
+          "binary": null,
+          "bun": null,
+          "document_root": null,
+          "dotnet": null,
+          "entries": [],
+          "exists": false,
+          "go": null,
+          "home": "/var/www/vhosts/gotest.local",
+          "java": null,
+          "path": "/var/www/vhosts/gotest.local/apps/fresh.gotest.local",
+          "php": null,
+          "public_dirs": {
+            "binary": [],
+            "bun": [],
+            "dotnet": [],
+            "go": [],
+            "java": [],
+            "php": [],
+            "python": [],
+            "ruby": [],
+            "rust": []
+          },
+          "python": null,
+          "ruby": null,
+          "rust": null,
+          "triggers": {
+            "deploy": false,
+            "restart": false
+          }
+        },
+        "toolchains": {
+          "go": [
+            {
+              "id": "1.27.4",
+              "label": "Go 1.27.4",
+              "path": "/opt/runway/go/1.27.4"
+            }
+          ],
+          "rust": [],
+          "bun": [],
+          "java": [],
+          "dotnet": [],
+          "python": [],
+          "ruby": [],
+          "php": [
+            {
+              "id": "plesk-8.4",
+              "kind": "detected",
+              "label": "PHP 8.4.28 (Plesk)",
+              "path": "/opt/plesk/php/8.4/bin/php"
+            },
+            {
+              "id": "plesk-8.3",
+              "kind": "detected",
+              "label": "PHP 8.3.37 (Plesk)",
+              "path": "/opt/plesk/php/8.3/bin/php"
+            }
+          ],
+          "binary": []
+        },
+        "defaults": {
+          "go": {
+            "build_cmd": "go build -o bin/app .",
+            "listen": "tcp",
+            "start_cmd": "./bin/app",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "go build -o bin/app .",
+                "start_cmd": "./bin/app",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "go build -o bin/app .",
+                "start_cmd": "./bin/app",
+                "unix_supported": true
+              }
+            }
+          },
+          "rust": {
+            "build_cmd": "cargo build --release",
+            "listen": "tcp",
+            "start_cmd": "./target/release/app",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "cargo build --release",
+                "start_cmd": "./target/release/app",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "cargo build --release",
+                "start_cmd": "./target/release/app",
+                "unix_supported": true
+              }
+            }
+          },
+          "bun": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "bun run index.ts",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "bun run index.ts",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "bun run index.ts",
+                "unix_supported": true
+              }
+            }
+          },
+          "java": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "java -XX:MaxRAMPercentage=75 -jar app.jar",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "java -XX:MaxRAMPercentage=75 -jar app.jar",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "java -XX:MaxRAMPercentage=75 -jar app.jar",
+                "unix_supported": true
+              }
+            }
+          },
+          "dotnet": {
+            "build_cmd": "dotnet publish -c Release -o publish --nologo",
+            "listen": "tcp",
+            "start_cmd": "",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "dotnet publish -c Release -o publish --nologo",
+                "start_cmd": "",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "dotnet publish -c Release -o publish --nologo",
+                "start_cmd": "",
+                "unix_supported": true
+              }
+            }
+          },
+          "python": {
+            "build_cmd": "uv venv --allow-existing .venv",
+            "listen": "tcp",
+            "start_cmd": ".venv/bin/python app.py",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "uv venv --allow-existing .venv",
+                "start_cmd": ".venv/bin/python app.py",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "uv venv --allow-existing .venv",
+                "start_cmd": ".venv/bin/python app.py",
+                "unix_supported": true
+              }
+            }
+          },
+          "ruby": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "ruby app.rb",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "ruby app.rb",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "ruby app.rb",
+                "unix_supported": true
+              }
+            }
+          },
+          "php": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "php -S $HOST:$PORT -t public",
+            "unix_supported": false,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "tcp|plesk-8.3": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "tcp|plesk-8.4": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "unix|plesk-8.3": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              },
+              "unix|plesk-8.4": {
+                "build_cmd": "",
+                "start_cmd": "php -S $HOST:$PORT -t public",
+                "unix_supported": false
+              }
+            }
+          },
+          "binary": {
+            "build_cmd": "",
+            "listen": "tcp",
+            "start_cmd": "./app",
+            "unix_supported": true,
+            "variants": {
+              "tcp|": {
+                "build_cmd": "",
+                "start_cmd": "./app",
+                "unix_supported": true
+              },
+              "unix|": {
+                "build_cmd": "",
+                "start_cmd": "./app",
+                "unix_supported": true
+              }
+            }
+          }
+        },
+        "buildDeps": {
+          "build-essential": true,
+          "c++": true,
+          "cc": true,
+          "cmake": true,
+          "git": true,
+          "libffi-dev": true,
+          "libgmp-dev": true,
+          "libssl-dev": true,
+          "libyaml-dev": true,
+          "make": true,
+          "pkg-config": true,
+          "unzip": true,
+          "zlib1g-dev": true
+        },
+        "appUrl": null,
+        "isAdmin": true,
+        "zeroDowntimeAllowed": true,
+        "zeroDowntimeCaps": {
+          "ready": 120,
+          "drain": 30
+        },
+        "pageError": null
+      }
+    }
+  },
+  "overviewPoll": {
+    "server": null,
+    "apps": [
+      {
+        "domainId": 35,
+        "domain": "api.gotest.local",
+        "displayName": "api.gotest.local",
+        "configured": true,
+        "runtime": "binary",
+        "toolchain": "",
+        "listen": "tcp",
+        "mode": "web",
+        "port": 20000,
+        "enabled": true,
+        "zeroDowntime": false,
+        "switching": false,
+        "state": "stopped",
+        "result": "success",
+        "startLimitHit": false,
+        "stopped": true,
+        "processesFailed": {
+          "count": 0,
+          "names": []
+        },
+        "pending": null,
+        "memoryBytes": null,
+        "memoryUsedBytes": null,
+        "memoryCacheBytes": null,
+        "url": "https://api.gotest.local/",
+        "appUrl": "https://api.gotest.local/"
+      },
+      {
+        "domainId": 1,
+        "domain": "gotest.local",
+        "displayName": "gotest.local",
+        "configured": true,
+        "runtime": "go",
+        "toolchain": "1.27.4",
+        "listen": "tcp",
+        "mode": "web",
+        "port": 20002,
+        "enabled": true,
+        "zeroDowntime": false,
+        "switching": false,
+        "state": "running",
+        "result": "success",
+        "startLimitHit": false,
+        "stopped": false,
+        "processesFailed": {
+          "count": 0,
+          "names": []
+        },
+        "pending": null,
+        "memoryBytes": 10158080,
+        "memoryUsedBytes": 5574656,
+        "memoryCacheBytes": 4583424,
+        "url": "https://gotest.local/",
+        "appUrl": "https://gotest.local/"
+      },
+      {
+        "domainId": 36,
+        "domain": "worker.gotest.local",
+        "displayName": "worker.gotest.local",
+        "configured": true,
+        "runtime": "php",
+        "toolchain": "plesk-8.4",
+        "listen": "none",
+        "mode": "worker",
+        "port": null,
+        "enabled": true,
+        "zeroDowntime": false,
+        "switching": false,
+        "state": "failed",
+        "result": "exit-code",
+        "startLimitHit": true,
+        "stopped": false,
+        "processesFailed": {
+          "count": 0,
+          "names": []
+        },
+        "pending": null,
+        "memoryBytes": null,
+        "memoryUsedBytes": null,
+        "memoryCacheBytes": null,
+        "url": "https://worker.gotest.local/",
+        "appUrl": null
+      },
+      {
+        "domainId": 37,
+        "domain": "fresh.gotest.local",
+        "displayName": "fresh.gotest.local",
+        "configured": false,
+        "runtime": null,
+        "toolchain": null,
+        "listen": null,
+        "mode": null,
+        "port": null,
+        "enabled": false,
+        "zeroDowntime": false,
+        "switching": false,
+        "state": "notConfigured",
+        "result": null,
+        "startLimitHit": false,
+        "stopped": false,
+        "processesFailed": {
+          "count": 0,
+          "names": []
+        },
+        "pending": null,
+        "memoryBytes": null,
+        "memoryUsedBytes": null,
+        "memoryCacheBytes": null,
+        "url": "https://fresh.gotest.local/",
+        "appUrl": null
+      }
+    ],
+    "errors": []
+  },
+  "serverOnly": {
+    "server": {
+      "os": "Ubuntu 24.04.5 LTS",
+      "arch": "amd64",
+      "systemd": 255,
+      "python": "3.12.3",
+      "build_deps": {
+        "build-essential": true,
+        "c++": true,
+        "cc": true,
+        "cmake": true,
+        "git": true,
+        "libffi-dev": true,
+        "libgmp-dev": true,
+        "libssl-dev": true,
+        "libyaml-dev": true,
+        "make": true,
+        "pkg-config": true,
+        "unzip": true,
+        "zlib1g-dev": true
+      },
+      "isolationDeps": {
+        "available": true,
+        "bubblewrap": true,
+        "libseccomp": true,
+        "path": "/opt/runway/bin/bwrap",
+        "reason": "",
+        "version": "0.13.1"
+      },
+      "helperVersion": "1.6.0",
+      "selinux": null
+    },
+    "errors": []
+  },
+  "toolchains": {
+    "runtimes": {
+      "go": {
+        "installed": [
+          {
+            "id": "1.27.4",
+            "label": "Go 1.27.4",
+            "path": "/opt/runway/go/1.27.4"
+          }
+        ],
+        "available": [],
+        "availableError": null,
+        "inUse": {
+          "1.27.4": [
+            "gotest.local"
+          ]
+        },
+        "toolchainKind": "managed"
+      },
+      "rust": {
+        "installed": [],
+        "available": [],
+        "availableError": null,
+        "inUse": {},
+        "toolchainKind": "managed"
+      },
+      "bun": {
+        "installed": [],
+        "available": [],
+        "availableError": null,
+        "inUse": {},
+        "toolchainKind": "managed"
+      },
+      "java": {
+        "installed": [],
+        "available": [],
+        "availableError": null,
+        "inUse": {},
+        "toolchainKind": "managed"
+      },
+      "dotnet": {
+        "installed": [],
+        "available": [],
+        "availableError": null,
+        "inUse": {},
+        "toolchainKind": "managed"
+      },
+      "python": {
+        "installed": [],
+        "available": [],
+        "availableError": null,
+        "inUse": {},
+        "toolchainKind": "managed"
+      },
+      "ruby": {
+        "installed": [],
+        "available": [],
+        "availableError": null,
+        "inUse": {},
+        "toolchainKind": "detected"
+      },
+      "php": {
+        "installed": [
+          {
+            "id": "plesk-8.4",
+            "kind": "detected",
+            "label": "PHP 8.4.28 (Plesk)",
+            "path": "/opt/plesk/php/8.4/bin/php"
+          },
+          {
+            "id": "plesk-8.3",
+            "kind": "detected",
+            "label": "PHP 8.3.37 (Plesk)",
+            "path": "/opt/plesk/php/8.3/bin/php"
+          }
+        ],
+        "available": [],
+        "availableError": null,
+        "inUse": {
+          "plesk-8.4": [
+            "worker.gotest.local"
+          ]
+        },
+        "toolchainKind": "detected"
+      },
+      "binary": {
+        "installed": [],
+        "available": [],
+        "availableError": null,
+        "inUse": {},
+        "toolchainKind": "none"
+      }
+    },
+    "buildDeps": {
+      "build-essential": true,
+      "c++": true,
+      "cc": true,
+      "cmake": true,
+      "git": true,
+      "libffi-dev": true,
+      "libgmp-dev": true,
+      "libssl-dev": true,
+      "libyaml-dev": true,
+      "make": true,
+      "pkg-config": true,
+      "unzip": true,
+      "zlib1g-dev": true
+    },
+    "isolationDeps": {
+      "available": true,
+      "bubblewrap": true,
+      "libseccomp": true,
+      "path": "/opt/runway/bin/bwrap",
+      "reason": "",
+      "version": "0.13.1"
+    },
+    "job": {
+      "code": null,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T14:23:29+00:00",
+      "job": "admin",
+      "message": null,
+      "pid": 17538,
+      "queued_at": "2026-12-09T14:23:08+00:00",
+      "queued_epoch": 1796826188.3519957,
+      "started_at": "2026-12-09T14:23:08+00:00",
+      "state": "succeeded",
+      "title": "Install isolation dependencies",
+      "title_key": "isolation_deps",
+      "title_params": [],
+      "updated_at": "2026-12-09T14:23:29+00:00",
+      "upgrades": null
+    }
+  },
+  "settings": {
+    "portMin": 20000,
+    "portMax": 29999,
+    "buildTimeout": 3600,
+    "memoryMb": 0,
+    "cpuPercent": 0,
+    "tasks": 0,
+    "buildMemoryMb": 0,
+    "buildCpuPercent": 0,
+    "buildTasks": 4096,
+    "maxAppsPerSubscription": 0,
+    "zeroDowntimeMaxReady": 120,
+    "zeroDowntimeMaxDrain": 30,
+    "updateCheck": true,
+    "updateAuto": false,
+    "zeroDowntimeCustomers": false,
+    "planPolicies": false,
+    "opsDefaults": {
+      "history": true,
+      "history_limit": 30,
+      "diagnostics": true,
+      "preflight": false,
+      "min_free_mb": 512,
+      "releases": true,
+      "release_limit": 5,
+      "release_max_mb": 2048,
+      "notifications": false,
+      "notification_format": "generic",
+      "notification_url": "",
+      "notification_events": [
+        "deploy_failed",
+        "health_restart",
+        "health_paused"
+      ],
+      "backup": true,
+      "restore_start": false
+    },
+    "serverNotifications": {
+      "last": {
+        "attempts": 1,
+        "domain": "worker.gotest.local",
+        "epoch": 1796921170.4568498,
+        "error": "HelperError",
+        "event": "app_crashed",
+        "state": "failed",
+        "status": null,
+        "time": "2026-12-10T16:46:10+00:00"
+      },
+      "options": {
+        "has_notification_secret": false,
+        "notification_events": [
+          "deploy_failed",
+          "health_paused",
+          "app_crashed",
+          "schedule_failed",
+          "disk_low"
+        ],
+        "notification_format": "generic",
+        "notification_secret": "",
+        "notification_url": "https://localhost/runway-demo-server-hook",
+        "notifications": true
+      }
+    }
+  },
+  "update": {
+    "installed": "1.6.0-1",
+    "latest": {
+      "version": "1.5.0",
+      "release": 1,
+      "full": "1.5.0-1",
+      "tag": "v1.5.0",
+      "htmlUrl": "https://github.com/Taiizor/plesk-ext-runway/releases/tag/v1.5.0",
+      "publishedAt": "2026-12-02T10:56:52Z"
+    },
+    "available": false,
+    "checkedAt": "2026-12-09T16:42:22+00:00",
+    "error": null,
+    "updateSource": null,
+    "lastFailedVersion": null,
+    "job": {
+      "code": null,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T14:23:29+00:00",
+      "job": "admin",
+      "message": null,
+      "pid": 17538,
+      "queued_at": "2026-12-09T14:23:08+00:00",
+      "queued_epoch": 1796826188.3519957,
+      "started_at": "2026-12-09T14:23:08+00:00",
+      "state": "succeeded",
+      "title": "Install isolation dependencies",
+      "title_key": "isolation_deps",
+      "title_params": [],
+      "updated_at": "2026-12-09T14:23:29+00:00",
+      "upgrades": null
+    },
+    "updateCheck": true,
+    "updateAuto": false
+  },
+  "metrics": {
+    "collection_errors": [],
+    "end_time": 1796921268,
+    "latest": {
+      "cpu_percent": 21.93,
+      "disk_read_rate": 100920.89,
+      "disk_total_bytes": 1081101176832,
+      "disk_used_bytes": 44004052992,
+      "disk_write_rate": 2635207.11,
+      "memory_total_bytes": 8327659520,
+      "memory_used_bytes": 3193257984,
+      "net_rx_rate": 562.92,
+      "net_tx_rate": 1917.33,
+      "timestamp": 1796921266
+    },
+    "metrics": [],
+    "project_summary": {
+      "cpu_percent": 0.04,
+      "disk_bytes": 17457152,
+      "disk_read_rate": 0,
+      "disk_write_rate": 0,
+      "memory_used_bytes": 5574656,
+      "net_rate": 68.17,
+      "net_rx_rate": 30.92,
+      "net_tx_rate": 37.25
+    },
+    "range": "1h",
+    "start_time": 1796917620,
+    "step": 60
+  }
+}

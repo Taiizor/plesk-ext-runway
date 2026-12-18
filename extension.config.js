@@ -14,10 +14,14 @@ module.exports = {
     routes: [
         { path: 'overview', component: 'Overview', title: 'Runway' },
         { path: 'toolchains', component: 'Toolchains', title: 'Toolchains', parent: '/overview' },
-        { path: 'settings', component: 'Settings', title: 'Runway Settings', parent: '/overview' },
+        { path: 'settings', component: 'Server', title: 'Server', parent: '/overview' },
+        // The "Add application" wizard (docs/UI-REDESIGN.md section 4): /add, or /add?site_id=<domain>
+        // with the domain given (a row's "Set up", "Use the guided setup").
+        { path: 'add', component: 'AddApplication', title: 'Add an application', parent: '/overview' },
         // The Dev Tools button of a domain (plib/hooks/CustomButtons.php, contextParams) opens
         // index.php/domain?dom_id=<subscription>&site_id=<domain>; Domain reads site_id.
-        { path: 'domain', component: 'Domain', title: 'Runway' },
+        // The parent puts "Runway" (the home) into the Plesk breadcrumb of the application page.
+        { path: 'domain', component: 'Domain', title: 'Runway', parent: '/overview' },
     ],
     webpack: (config, { isDev }) => ({
         ...config,

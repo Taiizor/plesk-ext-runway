@@ -4,12 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslate } from '@plesk/plesk-ext-sdk';
 import { createApi } from './api';
 import { isObject } from './format';
+import { POLL_BUSY_MS, POLL_GRACE_MS, POLL_IDLE_MS } from './intervals';
 
-/** Polling keeps running while the tab is hidden for this long after a user action (DESIGN section 8). */
-export const POLL_GRACE_MS = 120000;
-/** Normal status refresh interval and the faster one while a background job runs. */
-export const POLL_IDLE_MS = 6000;
-export const POLL_BUSY_MS = 2000;
+// The intervals live in lib/intervals.js; the three names stay importable from here.
+export { POLL_BUSY_MS, POLL_GRACE_MS, POLL_IDLE_MS };
 
 /** Job states that mean "still working". */
 export const BUSY_STATES = ['queued', 'running'];

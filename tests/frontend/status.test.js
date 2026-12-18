@@ -7,7 +7,8 @@ import { createRoot } from 'react-dom/client';
 import { sdkMock } from './sdk-mock';
 import { createApi } from '../../src/frontend/lib/api';
 
-// Keep the status card's markup observable without loading the SDK's panel-wide providers.
+// The status model of the page (useAppStatus, usePolling) without the SDK's panel-wide providers; the
+// stale warning of the old status card is the header's since WP5.1 (tests/frontend/console.test.js).
 mock.module('@plesk/plesk-ext-sdk', () => sdkMock({
     useTranslate: () => key => key,
     Alert: ({ children }) => createElement('div', { role: 'alert' }, children),
@@ -18,7 +19,6 @@ mock.module('@plesk/plesk-ext-sdk', () => sdkMock({
     Translate: ({ content, params }) => createElement('span', null, content, params && params.time),
 }));
 const { useAppStatus, usePolling } = await import('../../src/frontend/lib/hooks');
-const { default: StatusPanel } = await import('../../src/frontend/domain/StatusPanel');
 
 const original = {
     window: globalThis.window,
@@ -154,25 +154,6 @@ test('an unfinished request can settle safely after unmount', async () => {
     old.reject(new Error('Late failure'));
     await pending;
     expect(model.error).toBeNull();
-});
-
-test('the status card displays the stale warning and last success time, then removes the warning on recovery', async () => {
-    const card = {
-        data: { configured: true, config: { enabled: true } },
-        status: { configured: true, enabled: true, service: { active_state: 'active' } },
-        updatedAt: '2026-11-15T10:11:12Z',
-        onControl: () => {},
-        onStop: () => {},
-    };
-    await act(async () => { root.render(createElement(StatusPanel, { ...card, error: 'Server unavailable' })); });
-    expect(document.querySelector('[role="alert"]').textContent).toContain('Domain.status.refreshFailed');
-    expect(document.querySelector('[role="alert"]').textContent).toContain('Server unavailable');
-    expect(document.body.textContent).toContain('Domain.status.lastUpdated');
-    expect(document.body.textContent).toContain(new Date(card.updatedAt).toLocaleString());
-    expect(document.body.textContent).toContain('Overview.state.running');
-    await act(async () => { root.render(createElement(StatusPanel, { ...card, error: null })); });
-    expect(document.querySelector('[role="alert"]')).toBeNull();
-    expect(document.body.textContent).toContain('Domain.status.lastUpdated');
 });
 
 test('polling resumes after a real API timeout and the next response clears stale status', async () => {

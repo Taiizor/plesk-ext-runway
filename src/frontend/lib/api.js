@@ -17,15 +17,24 @@
  *   error.message      first message (for an Alert or a toast)
  *   error.messages     every message as a flat list
  *   error.fieldErrors  {field: ['message', ...]} for validation errors, otherwise null
+ *   error.code         what kind of error it is, when that is known, otherwise null: the "code" of
+ *                      the server's error envelope (for example "deployment_running",
+ *                      "access_denied"), or one of the client's own: "request_timeout",
+ *                      "unexpected_response", "request_failed". The interface uses it to choose a
+ *                      reaction, never to translate: a message with a code is already a sentence in
+ *                      the user's language (docs/UI-REDESIGN.md section 7.4, A9).
+ *   error.params       the "params" object of the envelope that belongs to the code, otherwise null
  */
 
 export class ApiError extends Error {
-    constructor(messages, fieldErrors = null, status = 0) {
+    constructor(messages, fieldErrors = null, status = 0, code = null, params = null) {
         super(messages[0] || 'Request failed');
         this.name = 'ApiError';
         this.messages = messages;
         this.fieldErrors = fieldErrors;
         this.status = status;
+        this.code = typeof code === 'string' && code ? code : null;
+        this.params = params !== null && typeof params === 'object' && !Array.isArray(params) ? params : null;
     }
 }
 
@@ -71,18 +80,20 @@ const clientMessage = (translate, key, status, fallback) => {
 
 const toApiError = (json, status, translate) => {
     const errors = json && json.errors;
+    const code = json && json.code;
+    const params = json && json.params;
     if (errors && !Array.isArray(errors) && typeof errors === 'object') {
         const messages = Object.keys(errors).reduce((list, field) => list.concat(errors[field]), []);
-        return new ApiError(messages.map(String), errors, status);
+        return new ApiError(messages.map(String), errors, status, code, params);
     }
     if (Array.isArray(errors) && errors.length) {
-        return new ApiError(errors.map(String), null, status);
+        return new ApiError(errors.map(String), null, status, code, params);
     }
     // Errors raised by Plesk itself (e.g. an invalid CSRF token) come as {"message": "..."}.
     if (json && typeof json.message === 'string' && json.message) {
         return new ApiError([json.message.split('\n')[0].replace(/#0 .*$/, '').trim()], null, status);
     }
-    return new ApiError([clientMessage(translate, 'Common.requestFailed', status, `Request failed (HTTP ${status}).`)], null, status);
+    return new ApiError([clientMessage(translate, 'Common.requestFailed', status, `Request failed (HTTP ${status}).`)], null, status, 'request_failed');
 };
 
 const request = (baseUrl, path, { method = 'GET', query, body } = {}, translate = null) => {
@@ -110,7 +121,7 @@ const request = (baseUrl, path, { method = 'GET', query, body } = {}, translate 
         timer = setTimeout(() => {
             // Reject before aborting so the deadline wins over fetch's generic AbortError.
             reject(new ApiError([clientMessage(translate, 'Common.requestTimeout', 0,
-                'The request timed out. The server may still be processing it; refresh the page before trying again.')], null, 0));
+                'The request timed out. The server may still be processing it; refresh the page before trying again.')], null, 0, 'request_timeout'));
             controller.abort();
         }, timeoutMs);
     });
@@ -122,7 +133,7 @@ const request = (baseUrl, path, { method = 'GET', query, body } = {}, translate 
             } catch (_e) {
                 // An HTML page instead of JSON: usually an expired session or a PHP fatal error.
                 throw new ApiError([clientMessage(translate, 'Common.unexpectedResponse', response.status,
-                    `Unexpected response from the server (HTTP ${response.status}). Reload the page and try again.`)], null, response.status);
+                    `Unexpected response from the server (HTTP ${response.status}). Reload the page and try again.`)], null, response.status, 'unexpected_response');
             }
             if (json && json.status === 'success') {
                 return json.data;

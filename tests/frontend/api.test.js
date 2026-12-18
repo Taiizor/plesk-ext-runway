@@ -137,3 +137,42 @@ test('synchronous fetch failures and malformed responses also clear their deadli
     expect(timers.size).toBe(0);
     expect(window.Ajax.activeRequestCount).toBe(0);
 });
+
+test('an error carries the code and the parameters of the envelope, or the client\'s own code', async () => {
+    const api = createApi('/runway');
+    const failure = async json => {
+        globalThis.fetch = mock(() => Promise.resolve(typeof json === 'string' ? { status: 502, text: () => Promise.resolve(json) } : respond(json)));
+        return api.get('app').catch(error => error);
+    };
+    // The server's refusal: a localized sentence with a code the interface reacts to.
+    let error = await failure({ status: 'error', errors: ['Bu uygulama için bir dağıtım sürüyor.'], code: 'deployment_running', params: { job: 'deploy' } });
+    expect(error).toBeInstanceOf(ApiError);
+    expect([error.message, error.code, error.params]).toEqual(['Bu uygulama için bir dağıtım sürüyor.', 'deployment_running', { job: 'deploy' }]);
+    // Field errors can carry one too.
+    error = await failure({ status: 'error', errors: { runtime: ['Not allowed by the plan.'] }, code: 'plan_runtime' });
+    expect([error.code, error.fieldErrors, error.params]).toEqual(['plan_runtime', { runtime: ['Not allowed by the plan.'] }, null]);
+    // No code (every answer of a server before the codes existed, and the helper's own texts): null.
+    error = await failure({ status: 'error', errors: ['The privileged helper failed: exit 1'] });
+    expect([error.code, error.params]).toEqual([null, null]);
+    // Anything that is not a code or a parameter object is ignored.
+    error = await failure({ status: 'error', errors: ['x'], code: 42, params: ['a'] });
+    expect([error.code, error.params]).toEqual([null, null]);
+    error = await failure({ status: 'error', errors: ['x'], code: '', params: 'a' });
+    expect([error.code, error.params]).toEqual([null, null]);
+    // Plesk's own error format has no code.
+    error = await failure({ message: 'Invalid token.\n#0 trace' });
+    expect([error.message, error.code]).toEqual(['Invalid token.', null]);
+    // The client's own messages are translated sentences: they say what kind they are.
+    error = await failure({ status: 'weird' });
+    expect(error.code).toBe('request_failed');
+    error = await failure('<html>Bad gateway</html>');
+    expect([error.code, error.status]).toEqual(['unexpected_response', 502]);
+    globalThis.fetch = mock(() => new Promise(() => {}));
+    const pending = api.get('app/status').catch(caught => caught);
+    await Promise.resolve();
+    expire();
+    expect((await pending).code).toBe('request_timeout');
+    // Built by hand (tests, other callers): the old three arguments still work.
+    error = new ApiError(['a', 'b'], null, 500);
+    expect([error.messages, error.status, error.code, error.params]).toEqual([['a', 'b'], 500, null, null]);
+});

@@ -46,7 +46,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      # The whole history: the locale check compares with the merge base of the change.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v7
         with:
@@ -101,8 +104,20 @@ jobs:
           if ($errors.Count) { exit 1 }
           Write-Host "ok scripts/plesk-dev.ps1"
 
-      - name: Locale files (keys, placeholders and line layout of every locale against en-US)
-        run: python tests/check_locales.py
+      # Against the base of the change (the target branch of a pull request, the previous tip of a
+      # push): a new key must be translated in every locale and no en-US value may change.
+      - name: Locale files (keys, placeholders and line layout against en-US; new keys translated, en-US values unchanged)
+        env:
+          LOCALE_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || '' }}
+        run: |
+          case "$LOCALE_BASE" in *[!0]*) ;; *) LOCALE_BASE="" ;; esac
+          # After a force push (or a tag moved through workflow_call) the previous tip may be in no
+          # fetched ref: the check then uses its default base instead of failing on an unknown revision.
+          if [ -n "$LOCALE_BASE" ] && ! git cat-file -e "$LOCALE_BASE^{commit}" 2>/dev/null; then
+            echo "::notice::Locale base $LOCALE_BASE is not in the fetched history; using the default base."
+            LOCALE_BASE=""
+          fi
+          python tests/check_locales.py ${LOCALE_BASE:+--base "$LOCALE_BASE"}
 
       - name: Frontend lint, tests and build (bun + plesk-ext-sdk)
         run: |
@@ -127,6 +142,8 @@ jobs:
               php tests/php/core.php || rc=1
               php tests/php/operations.php || rc=1
               php tests/php/isolation.php || rc=1
+              php tests/php/saveapply.php || rc=1
+              php tests/php/apiadditions.php || rc=1
               exit $rc'
           done
 
@@ -243,6 +260,28 @@ jobs:
 
       - name: Smoke tests (${{ matrix.suites }})
         run: bash .github/scripts/plesk-e2e.sh smoke
+
+      # The accessibility gates of the UI (docs/UI-REDESIGN.md section 11.1: contrast in the light,
+      # base and dark themes, the keyboard checks) in the runner's Chrome against this panel, read
+      # only, both to their end (scripts/a11y-gates.ts). About three minutes; the wizard needs a
+      # domain without an application, the charts two metric samples (the gates wait for them); a
+      # license without customer accounts leaves the customer's views out with a warning annotation.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: matrix.name == 'panel'
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Accessibility gates (bun run test:a11y)
+        if: matrix.name == 'panel'
+        timeout-minutes: 15
+        env:
+          PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
+        run: |
+          bun install --frozen-lockfile
+          docker exec "$CONTAINER" plesk bin subdomain --create fresh -domain gotest.local -www-root /fresh.gotest.local >/dev/null 2>&1 \
+            || echo "::notice::fresh.gotest.local could not be created: the wizard part is skipped"
+          SITE_ID=$(docker exec "$CONTAINER" plesk db -Ne "select id from domains where name='gotest.local'" | tr -d '\r\n')
+          SITE_ID="$SITE_ID" bun run test:a11y
 
       - name: Collect diagnostics
         if: failure()
