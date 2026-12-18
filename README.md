@@ -34,55 +34,71 @@ Node.js is deliberately not a Runway runtime: Plesk ships its own Node.js suppor
 
 ## Screenshots
 
-![Overview](docs/screenshots/admin-overview.png)
-![Toolchains](docs/screenshots/admin-toolchains.png)
-![Domain](docs/screenshots/admin-domain.png)
+![The Runway home: shortcuts, the applications that need attention and the list](docs/screenshots/admin-home.png)
+![An application in Simple mode: the status, its cause and the next step](docs/screenshots/admin-app-failed.png)
+![Add application: the wizard's runtime step](docs/screenshots/admin-wizard-runtime.png)
+![Advanced mode: the Settings tab with its save bar](docs/screenshots/admin-app-advanced-settings.png)
 
-More in [docs/screenshots](docs/screenshots) (dark theme, customer view, drawers); how they are
-made is described in [docs/RELEASING.md](docs/RELEASING.md#screenshots).
+More in [docs/screenshots](docs/screenshots): the dark theme, a 390 px screen, the whole Simple page,
+the card drawers (`admin-card-*`), the logs, the wizard's other steps, the console's Overview and
+Deployments tabs, Toolchains, the Server page with all policies on one page, and the customer's
+view. How they are made is described in [docs/RELEASING.md](docs/RELEASING.md#screenshots).
 
 ## Features
 
+Runway's pages follow one idea: say what state an application is in, why, and what to do next, and
+keep every setting one card away ([docs/UI-REDESIGN.md](docs/UI-REDESIGN.md)).
+
 **Administrators**
 
-- **Toolchains Hub**: interactive visual card grid per runtime showing installed versions, active
-  application counts, and one-click installation of official releases and build dependencies.
-- **Fleet dashboard**: 4 KPI metric cards displaying running services status, runtime distribution,
-  aggregated Project Load (CPU %, RAM, Disk, Net I/O of all Runway applications combined), and
-  host Server Load (CPU, RAM, Disk, Network RX/TX throughput).
-- Server-wide settings: port range, build timeout, default resource limits for applications and
-  builds, maximum number of applications per subscription, zero-downtime deployments for
-  customers and their time limits, with 1-click Preset Profiles (Low-RAM VPS, Standard Server,
-  High Performance).
-- Per-application memory, CPU and task limits that customers cannot change.
-- An overview of every application on the server with its state and host environment specifications.
+- **Applications** (the Runway home): every application of the server with its state, the cause of
+  a problem and its next step; shortcuts to add an application, see what needs attention, install a
+  runtime and open the server; counted filters, a runtime filter and a search that also finds the
+  toolchain, port and folder; bulk start, restart, build & restart and stop across pages, with
+  progress and **Cancel the rest**; the CPU and memory of all applications together.
+- **Server**: the health of the build tools, the isolation tools, Runway itself (updates), the system
+  and the load, and the policies: default resource limits for applications and builds with profiles
+  (Low-RAM VPS, Standard Server, High Performance), the port range, applications per subscription and
+  service-plan policies, zero-downtime deployments for customers and their time limits, the defaults
+  for new applications, a server-wide webhook and updates. Each policy has its own card and save, or
+  **Edit all policies on one page**.
+- **Toolchains**: one list of the runtimes with the installed versions, their location and how many
+  applications use each (a link to those applications), an install drawer that preselects the newest
+  stable release and checks any other version or channel you type, channel updates (Rust stable,
+  Bun latest) from the runtime's row, and no removal of a version an application still uses.
+- Per-application memory, CPU and task limits and an isolation sandbox that customers cannot change.
 
-**Domains** (administrators, and customers with the permission)
+**Applications** (administrators, and customers with the permission)
 
-- **Performance monitoring**: live pure SVG area and line charts for CPU (%), Memory (MiB), Disk (MiB)
-  and Network Traffic (KB/s) with 1h, 24h, and 7d view toggles, crosshair tooltips, Min/Avg/Peak
-  summary statistics, and 14-day rolling retention in SQLite.
-- **Cloud-console management view**: modern Hero Header with instant control buttons (Start, Stop,
-  Restart, Build & restart), runtime and toolchain badges, and organized tabs (Status & Metrics,
-  Settings, Project & Files, Optional operations, Scheduled tasks, Logs, Help).
-- **Visual Environment Editor**: interactive key-value table with secret masking/unmasking eye
-  toggles, inline adding/removing, and a synchronized raw `.env` editor.
+- **Add application**: a wizard that asks where the code is (your own, a sample application, or a
+  prebuilt binary or archive from an HTTPS URL with an optional SHA-256 check), which runtime runs it
+  (and installs a missing one in place for administrators), how it starts and what the domain
+  serves, shows what will happen and deploys it.
+- **Two modes**, remembered per account. **Simple** (every account's start): one status with its
+  health, the cause in plain words with the last log lines, the next step and the actions, then the
+  tasks (Deploy a new version, View logs, Run a command, Roll back, Resource usage) and the settings
+  as cards, each opening a drawer that says before saving what the save does (in effect at once, a
+  restart, a rebuild) and can let a change wait for the next restart. **Advanced**: a console with
+  the tabs Overview, Deployments, Logs, Tasks and Settings, where every setting is a section of one
+  form with one save bar.
 - Runtime, toolchain version, application directory, build and start commands with
   project-aware defaults (for example the Cargo package name or the Maven jar).
-- Environment variables, stored root-only on the server and never passed on a command line.
+- Environment variables in a table with masked values and search, or as raw `.env` text (comments
+  and order kept, a `.env` file can be imported), stored root-only on the server and never passed on
+  a command line.
 - Listen on a TCP port, on a Unix socket, or run a background worker without a proxy.
 - Proxy the whole domain or only a path prefix (for example `/api`), let the web server serve
   static folders, choose the domain's document root (for example the application's `wwwroot`, a
   Plesk setting that Runway changes through Plesk), and check a health path (optionally also the
   content of its answer, for example `{"status":"ok"}`).
-- Start, stop, restart, build and redeploy; live status (state, PID, the application's memory
-  apart from the kernel's file cache, restarts, listener check), application journal and build
-  log. **Stop persists**: a stopped application stays stopped across reboots, deployments and
-  trigger files until it is started again.
-- **Create sample app** writes a minimal application for the chosen runtime; prebuilt binaries
-  or archives can be fetched from an HTTPS URL (optional SHA-256 check).
+- Start, stop, restart, build and redeploy; live status (state, health, PID, the application's
+  memory apart from the kernel's file cache, restarts, listener check), the application log (also of
+  one process) and the build log with search and live follow. **Stop persists**: a stopped
+  application stays stopped across reboots, deployments and trigger files until it is started again.
+- **Resource usage**: CPU, memory, disk and network over 1 hour, 24 hours or 7 days, with the
+  application's limit, a table view and 14 days of history (SQLite).
 - Trigger files for Git and CI deployments.
-- **Scheduled tasks**: up to 10 commands per application on a systemd timer (every 5 minutes,
+- **Scheduled tasks**: up to 10 commands per application on a systemd timer (every few minutes,
   hourly, daily, weekly or a calendar expression) with the application's environment, toolchain
   and isolation, never overlapping, with **Run now**, the last run and its output.
 - **Additional processes**: up to 5 long-running commands next to the application (a queue
@@ -94,9 +110,12 @@ made is described in [docs/RELEASING.md](docs/RELEASING.md#screenshots).
   that hangs without crashing (a crashed one is restarted by systemd anyway).
 - Optional **deployment history, diagnostics, isolated releases and rollback, HTTPS notifications
   (also memory, CPU and disk space alerts), recovery backups and service-plan policies**. Each
-  addition starts off; configure it in the domain's Optional operations panel or the
-  administrator's Settings page. Shared paths such as a large `wwwroot` stay in place. See
+  addition starts off; turn it on in its card of the application page (**Deployment history**,
+  **Preflight checks**, **Releases and rollback**, **Notifications**, **Backup and recovery**) or on
+  the administrator's Server page. Shared paths such as a large `wwwroot` stay in place. See
   [the operations guide](docs/OPERATIONS.md).
+- Unsaved changes ask before they are lost, the open tab, card and filters are part of the address,
+  and every page works with the keyboard, in the light and the dark theme and on a 390 px screen.
 
 **Languages**: the interface follows the panel language, in all 32 languages of Plesk. English and
 Turkish are written by hand; the other 30 were machine-translated and reviewed, and corrections
@@ -115,8 +134,8 @@ from native speakers are welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
   work without it.
 - Optional application isolation requires a root-owned, non-setuid executable from
   **bubblewrap 0.10+**, the system `libseccomp2` library, and working unprivileged Linux user
-  namespaces on x86_64 or aarch64. Install it from **Toolchains > Application isolation
-  dependencies**. Runway uses a compatible `/usr/bin/bwrap` or installs its verified fallback
+  namespaces on x86_64 or aarch64. Install it from the **Isolation tools** card of the
+  **Server** page. Runway uses a compatible `/usr/bin/bwrap` or installs its verified fallback
   at `/opt/runway/bin/bwrap` when the distribution package is too old.
   AppArmor, SELinux, sysctl settings and a container host's security profile must permit it.
 - Outbound HTTPS from the server to the toolchain sources (go.dev, static.rust-lang.org,
@@ -126,8 +145,8 @@ from native speakers are welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
   denied the connection to the applications. TCP mode then needs
   `setsebool -P httpd_can_network_connect on`; Unix socket mode needs a policy that lets
   `httpd_t` connect to the sockets in `/run/runway` (for example a local module built with
-  `audit2allow` from the denials in `ausearch -m AVC -c nginx`). The overview's server facts show
-  the SELinux mode and warn when it is enforcing.
+  `audit2allow` from the denials in `ausearch -m AVC -c nginx`). The *System* card of the Server
+  page shows the SELinux mode, and the home's *Server* shortcut warns when it is enforcing.
 
 ## Installation
 
@@ -171,14 +190,15 @@ Plesk only offers updates for extensions from its catalog; Runway is distributed
 [GitHub releases](https://github.com/Taiizor/plesk-ext-runway/releases), so it updates itself:
 
 - **Built-in updater**: twice a day Runway asks GitHub for its latest release (one HTTPS request
-  to `api.github.com`, no data about the server). When a newer version exists, *Runway >
-  Overview* shows it with a link to the release notes and an **Update now** button: Runway
-  downloads the release, verifies its SHA-256 checksum and upgrades itself in a background job
-  (applications keep running), then asks you to reload the page. The *Server* panel shows the
-  installed version and the last check, with **Check now**.
-- **Settings** (*Runway > Settings > Updates*): *Check for updates twice a day* (on by default)
-  and *Install updates automatically* (off by default; installs a new release as soon as a check
-  finds it).
+  to `api.github.com`, no data about the server). When a newer version exists, the *Server*
+  shortcut of the Runway home says so, and the *Runway* card of *Runway > Server* has a link to
+  the release notes and an **Update now** button: Runway downloads the release, verifies its
+  SHA-256 checksum and upgrades itself in a background job (applications keep running), then
+  asks you to reload the page. The same card shows the installed version and the last check,
+  with **Check now**.
+- **Settings** (*Runway > Server*, card *Updates*): *Check for updates twice a day* (on by
+  default) and *Install updates automatically* (off by default; installs a new release as soon as
+  a check finds it).
 - **Command line**:
 
   ```sh
@@ -204,23 +224,24 @@ setting. The trust model of the updater is described in [SECURITY.md](SECURITY.m
 
 1. *Runway > Toolchains*: install a version of the runtime (for example Go 1.27). Runtimes that
    compile native code (Rust, Ruby gems with extensions, Python packages without wheels) also
-   need **Install build dependencies** once.
+   need the build tools once (*Runway > Server*, card *Build tools*, **Install missing**).
 2. Upload the application into the subscription. The default application directory is
    `apps/<domain>`: outside the document root (`httpdocs`, or the folder of a subdomain), whose
    files the web server serves whenever it does not pass a request to the application
    (application disabled or removed, worker mode, paths outside the URL path of `path` mode,
    static paths; a stopped or failed application answers 502 instead). An application directory
    inside a document root works, but its sources, binaries and settings files with secrets
-   (`appsettings.json`, `.env`) can then be downloaded; the domain page and
+   (`appsettings.json`, `.env`) can then be downloaded; the application page and
    `plesk ext runway --status` warn about it, also when a symbolic link puts the directory there.
    Static files of the application (an ASP.NET `wwwroot`, a Bun `dist`, Laravel's `public`) can
-   still be served by the web server: make that folder the domain's document root on the Runway
-   page (see [Static files and the document root](#static-files-and-the-document-root)).
-3. Open the domain's **Runway** page, choose runtime and version, check the build and start
-   commands (Runway suggests them from the project files), enable the application and save.
-   Runway builds it, starts the service and points the domain at it.
+   still be served by the web server: make that folder the domain's document root in the card
+   *Web access* (see [Static files and the document root](#static-files-and-the-document-root)).
+3. *Runway > Applications*: **Add application** (or **Set up** in the row of the domain, or the
+   domain's **Runway** button). The wizard shows what Runway found in the folder, suggests the
+   runtime and the build and start commands from the project files, and says what will happen;
+   **Deploy application** builds it, starts the service and points the domain at it.
 
-No application yet? **Create sample app** on the domain page, or upload one of the
+No application yet? Choose **A sample application** in the wizard's Code step, or upload one of the
 [examples](examples).
 
 ## Runtimes
@@ -311,7 +332,8 @@ use the application's memory (see [Memory](#memory)). Let's Encrypt
 The web server serves static paths from the domain's **document root**, a Plesk hosting setting
 (`httpdocs` for a new subscription, the folder of a subdomain). To keep the application's files
 and its static files apart, point the document root at the folder that holds only the static
-files: enable *Advanced > Change the Plesk document root* on the Runway page, above the static paths. For
+files: the field *Document root* of the card *Web access* (in Advanced mode its section of the
+Settings tab), above the static paths. For
 example, with the application directory `apps/example.com`, the document root
 `apps/example.com/wwwroot` and the static path `/media`, the web server serves
 `apps/example.com/wwwroot/media/...` itself and passes every other request to the application;
@@ -326,7 +348,7 @@ the document root, for example `public` with `STATIC_ROOT` set to `public/static
 - It is the same setting as in Plesk (*Websites & Domains > Hosting & DNS > Hosting*): Runway
   shows what Plesk has and changes it through Plesk (`plesk bin site --update <domain>
   -www-root`), which checks the path itself and regenerates the web server configuration. A
-  change made in Plesk shows up on the Runway page. Runway keeps a copy only to know where to make
+  change made in Plesk shows up on the application page. Runway keeps a copy only to know where to make
   the files of a build readable for the web server (see below).
 - The change checkbox starts off. Leave it off for an API without static files: Plesk's current
   root stays in place and there is no need to create an empty `wwwroot`.
@@ -344,7 +366,7 @@ the document root, for example `public` with `STATIC_ROOT` set to `public/static
   `psacln`), which the web server answers with 403. When the document root lies **inside the
   application directory**, Runway therefore makes the files and folders there readable for the web
   server after every successful build or download (before the new version starts; the deploy log
-  says how many it changed) and when the document root is changed on the Runway page (for the
+  says how many it changed) and when the document root is changed on the application page (for the
   files that exist already). Enabled web applications also get a permission check 60 seconds
   after the previous check finishes, so later uploads (including files created by a running .NET
   application) become readable without rebuilding or restarting. This is periodic: a new upload
@@ -382,10 +404,10 @@ the document root, for example `public` with `STATIC_ROOT` set to `public/static
   as `appsettings.json` or `.env` at mode 0640 or 0600, or remove the permission with
   `chmod o-x <folder>` once the document root is elsewhere.
 - Runway opens the directories from the home directory down to the application directory, and the
-  files that exist already, only when the document root is changed on the Runway page. After a
+  files that exist already, only when the document root is changed on the application page. After a
   change in Plesk's own hosting settings, a folder that Runway created on the way (mode 0750, such
   as the application directory) stops the web server (403 for the static paths): run `chmod o+x`
-  on it, or change the document root on the Runway page instead. Runway learns such a change with
+  on it, or change the document root on the application page instead. Runway learns such a change with
   its next reconcile (on Plesk's change event, at the latest within 10 minutes); from then on every
   build makes the files in the new document root readable and the folders between the application
   directory and it passable, as above.
@@ -412,13 +434,13 @@ sites and paths outside a path-mode mount need their own hosting policy.
 
 ## Application isolation
 
-The domain page's **Application isolation** panel lets an administrator confine each application
+The card **Application isolation** of the application page lets an administrator confine each application
 with the same Linux namespace boundary for **Go, Rust, Bun, Java, .NET, Python, Ruby, PHP and
 prebuilt binaries**. It covers build commands, start commands, workers and deployment slots.
 It starts disabled for compatibility. Customers can view the policy but cannot change it,
 including by removing/recreating the application or importing recovery metadata.
 
-First use **Toolchains > Application isolation dependencies > Install isolation dependencies**.
+First use **Install isolation dependencies** in the **Isolation tools** card of the **Server** page.
 The card shows the compatible bubblewrap version and libseccomp status. The administrator's
 background job installs missing system packages with apt/dnf. Compatible installed versions
 are kept even when newer releases exist, including an older compatible managed bubblewrap.
@@ -434,7 +456,7 @@ installs the compiler prerequisites and builds a private copy in `/opt/runway/bi
 Fallback builds keep the distribution executable; installation preserves application policies. Kernel/LSM/container
 permissions remain a separate prerequisite.
 
-Enable isolation in the domain settings afterwards. Runway probes the namespace setup
+Enable isolation in the card **Application isolation** afterwards. Runway probes the namespace setup
 as the subscription user before changing policy. A missing backend or rejected namespace fails
 the operation; an enabled application never falls back to an unconfined start. A policy change
 stops all old slots, rewrites their units and queues a build to populate the application's
@@ -447,7 +469,7 @@ Set `RUNWAY_E2E_ISOLATION=1` when creating it through `scripts/plesk-dev.sh up` 
 through `plesk-dev.sh`, `systempaths=unconfined`; Docker Desktop, which `plesk-dev.ps1` uses,
 does not need it). Existing
 containers retain their original profile and need a preserved-data recreation to change it.
-Install the dependencies from Toolchains inside the test panel. These are nested-container test settings,
+Install the dependencies from the Server page inside the test panel. These are nested-container test settings,
 not a recommendation to disable production security profiles.
 
 - Runtime source code is read-only. List the application-relative directories that may change
@@ -491,7 +513,7 @@ share the host kernel. Use separate VMs/hosts when that remaining trust is unacc
 
 By default a deployment restarts the application: the site answers *502 Bad Gateway* while the
 new version starts, and a version that crashes on start leaves the site down. With
-**Zero-downtime deployments** (domain settings, *Advanced*; for TCP and Unix socket applications,
+**Zero-downtime deployments** (the card of that name; for TCP and Unix socket applications,
 not for workers) a deployment, a restart, a trigger file and saving the settings work like this
 instead:
 
@@ -511,7 +533,7 @@ instead:
 A new version that exits, does not listen or fails its health check in time is stopped; the old
 version keeps serving and the deployment is reported as failed with the reason. With an expected
 response content, a new version whose answer does not contain it never gets traffic. **Restart in
-place** (a button next to *Restart*, `plesk ext runway --restart <domain> -plain`) restarts the
+place** (an action of the application page, under *More*, `plesk ext runway --restart <domain> -plain`) restarts the
 running version the classic way, for example to replace a running but broken instance or to run a
 build whose switch failed.
 
@@ -555,17 +577,18 @@ instance to slot `b` once Plesk has regenerated the domain's web server configur
 interruption (in TCP mode it may get a new port, which the panel takes over with the next
 reconcile, within 10 minutes). Changing the listen mode or the subscription's system user of an
 application that uses the setting (also while turning it off) restarts it once, in place, instead
-of switching. The status card shows the live slot, the progress of a running
-switch and both versions during it; the application log contains both slots' output (each line
+of switching. The console's Overview lists the serving instance, the progress of a
+running switch and both versions during it; the application log contains both slots' output (each line
 names `runway-app-<id>-a` or `-b`).
 
-Customers can turn it on only when the administrator allows it (*Settings*, *Zero-downtime
-deployments for customers*); the administrator also caps the readiness timeout (default 120 s)
+Customers can turn it on only when the administrator allows it (*Server*, card *Zero-downtime
+deployments*, *Zero-downtime deployments for customers*); the administrator also caps the readiness timeout (default 120 s)
 and the drain period (default 30 s) of every application.
 
 ## Memory
 
-The status card and the overview show two figures for a running application:
+The status (Technical details of the console's Overview) and the home show two figures for a
+running application:
 
 - **Memory**: the application's own memory: heap, stacks, shared memory, kernel and socket
   buffers, and the files it maps into memory (its program code and libraries, .NET assemblies,
@@ -579,15 +602,15 @@ The status card and the overview show two figures for a running application:
 
 An application that serves large static files (videos, images, downloads) can leave them to the
 web server: keep them in the document root at their URL path and add the URL prefix to **Static
-paths** (domain settings, *Advanced*). The web server (nginx, or Apache) then serves them itself,
-and their cache is charged to it instead of the application. The status card suggests this when
-the cache is large. In .NET serve files with `app.UseStaticFiles()` or return them as streams
+paths** (card *Web access*). The web server (nginx, or Apache) then serves them itself,
+and their cache is charged to it instead of the application. The Technical details of the console's Overview suggest
+this when the cache is large. In .NET serve files with `app.UseStaticFiles()` or return them as streams
 (`PhysicalFile(...)`, `Results.File(path, ...)`, a `FileStream`), not as `byte[]` or
 `MemoryStream`: those copy every file into the managed heap, which can grow by gigabytes under
 load (up to the garbage collector's heap limit, by default 75 % of the application's memory limit
 when it has one).
 
-.NET reads the memory and CPU limits of the application (*Memory*, *CPU* on the domain page) from
+.NET reads the memory and CPU limits of the application (*Memory*, *CPU* of the card *Resource limits*) from
 its cgroup and sizes its heap and the number of garbage collector heaps by them. On systemd 254
 and later (Ubuntu 24.04, Debian 13, EL 10) the unit of an application with such a limit
 therefore has `MemoryPressureWatch=off`: the memory pressure watch that systemd turns on by
@@ -613,7 +636,7 @@ the file cache. With cgroup v1 (older distributions) the file is
 
 - **It crashes or exits.** systemd starts it again after 3 seconds (`Restart=always`), whatever the
   reason, also after a clean exit; only a Stop of the panel or the command line keeps it stopped.
-  The status card counts these restarts. After 10 starts within 2 minutes (for example an
+  The status counts these restarts (*Automatic restarts*). After 10 starts within 2 minutes (for example an
   application that crashes at once because its database is not up yet after a reboot) systemd
   gives up; the scheduled reconcile starts it again within 10 minutes.
 - **The server reboots.** Every enabled application starts again, after the network and the local
@@ -627,14 +650,14 @@ the file cache. With cgroup v1 (older distributions) the file is
 - **It reaches its CPU limit.** It is slowed down, never stopped: 150 % allows one and a half cores.
 - **It reaches its task limit.** Creating a further thread or process fails; it is not stopped.
 - **It hangs without crashing** (a deadlock, an endless loop, a full thread pool). systemd does not
-  notice it. Turn on the **health watch** (domain settings, *Advanced*; it needs a health check
+  notice it. Turn on the **health watch** (card *Health check*; it needs a health check
   path): Runway then requests the path every 30 seconds (10 to 3600) and restarts the application
   in place after 3 failed checks in a row (1 to 20). A check fails when the path does not answer
   with 2xx or 3xx within 5 seconds, or nothing listens. With an **expected response content** (see
   [Domain settings](#domain-settings)) an answer without it fails too, for example an application
   that still answers 200 but no longer reports `{"status":"ok"}`. No checks in the first 60
   seconds after a start, while a deployment runs, or for stopped applications; a port held by
-  another user is not counted. After 3 restarts within an hour it only reports the failures (status card, application
+  another user is not counted. After 3 restarts within an hour it only reports the failures (the status, the application
   log) until the oldest of them is an hour ago, so a wrong health path cannot restart an
   application for ever. With zero-downtime deployments it restarts the running version in place
   too, like *Restart in place*. One timer (`runway-health.timer`, every 10 seconds) serves every
@@ -642,8 +665,10 @@ the file cache. With cgroup v1 (older distributions) the file is
 
 ## Deploying with Git
 
-Runway watches two trigger files in the application directory (a systemd path unit, active
-while the trigger option of the domain is on, which is the default):
+Runway watches two trigger files in the application directory (one systemd path unit per file,
+`runway-deploy-<domainId>.path` and `runway-deploy-<domainId>-restart.path`, active while the
+trigger option of the domain is on, which is the default; each file works on its own, the other
+one does not have to exist):
 
 | File | Effect |
 |---|---|
@@ -663,14 +688,15 @@ Any tool that can touch a file deploys: SFTP, `rsync`, SSH from a CI pipeline, o
 
 Every push (automatic deployment) or *Pull updates* (manual) then builds and restarts the
 application. The build runs in `runway-deploy-<domainId>.service` as the subscription's user;
-its log is on the domain page. When the build fails, the deployment stops before the restart.
+its log is in **View logs** (the build log, and each deployment's own log in the history). When the build fails, the deployment stops before the restart.
 A trigger file touched while a deployment runs (two quick pushes) starts another round as soon
 as the current one has finished. An application that was stopped with **Stop** is built but
 stays stopped.
 
 ## Scheduled tasks
 
-The **Scheduled tasks** tab of a configured domain runs commands on a timer, like cron, but with
+The card **Scheduled tasks** of a configured application (the **Tasks** tab in Advanced mode) runs
+commands on a timer, like cron, but with
 what Plesk's own scheduled tasks do not get: the application's environment variables, its
 toolchain on `PATH`, its `HOME` and, when the administrator enabled it, its isolation sandbox.
 Customers who may manage the application can edit them, as they can edit its start and build
@@ -686,7 +712,7 @@ commands.
 - A run never overlaps the previous one. It runs in the live code of the application (the active
   release or zero-downtime slot) and is skipped, and shown as skipped, while the application is
   disabled, suspended or stopped, or while a deployment runs.
-- **Run now** starts a task at once (also a disabled one); the tab shows the last run (time, exit
+- **Run now** starts a task at once (also a disabled one); the list shows the last run (time, exit
   code, duration, who started it), the next run and **View output**: the last 64 KiB of the
   output, with the stored environment values replaced by `[REDACTED]`.
 - As for **Run command**, a file a task writes may grow to 256 MiB; background processes a task
@@ -703,8 +729,8 @@ extension removes them. On the server: `systemctl list-timers 'runway-task-*'`.
 
 Next to its web process (or worker), an application can run up to 5 additional processes:
 long-running commands such as a queue worker (`php artisan queue:work`), a scheduler
-(`php artisan schedule:work`) or a mail sender. They are set in the **Additional processes**
-section of the domain's settings; customers who may edit the start command may edit them, and a
+(`php artisan schedule:work`) or a mail sender. They are set in the card **Additional processes**
+of the application page; customers who may edit the start command may edit them, and a
 recovery backup carries them with the other settings.
 
 - Each process has a name (a lowercase letter, then lowercase letters, digits and hyphens, at most
@@ -729,7 +755,8 @@ recovery backup carries them with the other settings.
   so they run the new version. With zero-downtime deployments the processes are not switched: once
   the new version serves, they are restarted in place, so each of them is briefly interrupted (and
   none of them runs twice). A switch that fails leaves them running.
-- The status card lists them with their state, PID, memory and automatic restarts. Their output is
+- The processes table of the console's Overview lists them with their state, PID, memory and
+  automatic restarts. Their output is
   part of the application log (the lines carry `runway-app-<id>-proc-<name>`), and the resource
   charts, Project Load and the `app_crashed` notification include them. The health watch and the
   listener checks only look at the application itself.
@@ -765,14 +792,14 @@ plesk ext runway --update                            # update Runway to it (see 
 | Enabled | build, run and proxy the application | off |
 | Runtime | `go`, `rust`, `bun`, `java`, `dotnet`, `python`, `ruby`, `php`, `binary` | |
 | Toolchain | installed version of the runtime | |
-| Application directory | relative to the subscription's home directory; keep it outside the document roots (the domain page warns) | `apps/<domain>` |
+| Application directory | relative to the subscription's home directory; keep it outside the document roots (the application page warns) | `apps/<domain>` |
 | Listen | `tcp`, `unix`, `none` | per runtime (`tcp` for most) |
 | Proxy mode | `web` (whole domain), `path` (one prefix), `worker` (= listen `none`) | `web` |
 | Mount path | URL prefix for `path` mode, for example `/api` | |
 | Document root | Plesk's document root of the domain (not stored by Runway): the folder the web server serves the static paths from (and in `path` mode the rest of the site), relative to the home directory; see [Static files and the document root](#static-files-and-the-document-root) | `httpdocs` (Plesk) |
 | Static paths | up to 20 URL prefixes the web server serves from the document root (the files must be there) | |
 | Health check path | `GET` with a 2 s timeout, shown as healthy/unhealthy: healthy is a 2xx or 3xx answer (that also contains the expected response content, when one is set) | |
-| Expected response content | optional, needs a health check path. A JSON object such as `{"status":"ok"}`: the answer must be JSON that contains these keys with equal values (spacing, key order and further keys do not matter; nested objects are compared the same way, everything else exactly and with its JSON type: `"1"` is not `1`, `true` is not `1`). Any other text such as `Healthy`: it must appear in the answer (case-sensitive). The first 64 KiB of the answer are read. The status card, the health watch and zero-downtime deployments use it (a new version whose answer does not match never gets traffic) | |
+| Expected response content | optional, needs a health check path. A JSON object such as `{"status":"ok"}`: the answer must be JSON that contains these keys with equal values (spacing, key order and further keys do not matter; nested objects are compared the same way, everything else exactly and with its JSON type: `"1"` is not `1`, `true` is not `1`). Any other text such as `Healthy`: it must appear in the answer (case-sensitive). The first 64 KiB of the answer are read. The status, the health watch and zero-downtime deployments use it (a new version whose answer does not match never gets traffic) | |
 | Health watch | restart the application in place when the health check path fails several times in a row (needs a health check path; see [When an application fails](#when-an-application-fails)) | off |
 | Check interval, failed checks | how often the health watch checks (10-3600 s) and after how many failed checks in a row it restarts (1-20) | 30 s, 3 |
 | Build command | runs with `bash -c` in the application directory as the system user | per runtime |
@@ -780,12 +807,12 @@ plesk ext runway --update                            # update Runway to it (see 
 | Additional processes | up to 5 long-running commands next to the application, each with a name and an **Enabled** switch (see [Additional processes](#additional-processes)) | none |
 | Trigger files | watch `tmp/deploy.txt` and `tmp/restart.txt` | on |
 | Environment variables | `KEY=value` lines; `PORT`, `HOST`, `LISTEN_ADDR`, `HOME`, `USER`, `LOGNAME` and the `RUNWAY_*` variables set by Runway are reserved (except `RUNWAY_SLOT` and `RUNWAY_PROCESS`, which only the units of [zero-downtime](#zero-downtime-deployments) slots and of [additional processes](#additional-processes) get: there Runway's value replaces a variable of that name); the loader variables `LD_PRELOAD`, `LD_AUDIT`, `GCONV_PATH` and `GLIBC_TUNABLES` cannot be set here (put them in the start command, e.g. `LD_PRELOAD=... ./app`) | |
-| Memory, CPU, tasks | `MemoryMax`, `CPUQuota`, `TasksMax` of the service; administrators only. Untouched, the application follows the server settings; a value changed on the domain page stays for that application | server settings |
+| Memory, CPU, tasks | `MemoryMax`, `CPUQuota`, `TasksMax` of the service; administrators only. Untouched, the application follows the server settings; a value changed on the application page stays for that application | server settings |
 | Zero-downtime deployments | start the new version next to the running one and switch when it is ready (TCP and Unix socket only, see [Zero-downtime deployments](#zero-downtime-deployments)); customers only when the server setting allows it | off |
 | Readiness timeout | seconds the new version may take to listen and pass the health check (5 up to the server's maximum) | 60 |
 | Drain period | seconds requests in flight may finish on the old version after a switch (0 up to the server's maximum) | 10 |
 
-### Server settings (*Runway > Settings*)
+### Server settings (*Runway > Server*)
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -808,7 +835,7 @@ plesk ext runway --update                            # update Runway to it (see 
 | State, job logs, caches | `/var/lib/runway/{apps,jobs,locks,cache,health,schedules}` (root, 0700); the updater's last check in `/var/lib/runway/cache/update.json`; the health watch's failures and restarts in `/var/lib/runway/health/<id>.json`; the last run and output of a scheduled task in `/var/lib/runway/schedules/<id>/<n>.json` and `.log` |
 | Environment files | `/etc/runway/env/<domainId>.env` (root, 0600); additional processes `<domainId>-proc-<name>.env` |
 | Scheduled tasks | `/etc/runway/schedules/<domainId>.json` (root, 0600) |
-| Units | `runway-app-<id>.service`, `runway-deploy-<id>.service`, `runway-deploy-<id>.path`, `runway-job-admin.service`; with zero-downtime deployments the slots `runway-app-<id>-a.service` and `-b.service` (environment files `<id>-a.env`, `<id>-b.env`) and `runway-converge.service` (repairs an interrupted switch at boot); while an application has the health watch on, `runway-health.timer` and `runway-health.service`; per scheduled task `runway-task-<id>-<n>.service` and, while it is enabled, `runway-task-<id>-<n>.timer`; per enabled additional process `runway-app-<id>-proc-<name>.service` |
+| Units | `runway-app-<id>.service`, `runway-deploy-<id>.service`, the trigger watchers `runway-deploy-<id>.path` and `runway-deploy-<id>-restart.path`, `runway-job-admin.service`; with zero-downtime deployments the slots `runway-app-<id>-a.service` and `-b.service` (environment files `<id>-a.env`, `<id>-b.env`) and `runway-converge.service` (repairs an interrupted switch at boot); while an application has the health watch on, `runway-health.timer` and `runway-health.service`; per scheduled task `runway-task-<id>-<n>.service` and, while it is enabled, `runway-task-<id>-<n>.timer`; per enabled additional process `runway-app-<id>-proc-<name>.service` |
 | Unix sockets | `/run/runway/<id>/app.sock`; the directory is recreated at boot from `/etc/tmpfiles.d/runway-<id>.conf`. Zero-downtime: `a.sock`, `b.sock` and the root-owned link `/run/runway/<id>.sock` the web server uses |
 | Zero-downtime include files (TCP) | `/etc/runway/web/<id>.nginx.conf` and `<id>.apache.conf` (the live port) |
 | Per-user caches | `~/.runway/` in the subscription |
@@ -990,7 +1017,7 @@ Repository layout:
 ### Tests
 
 ```sh
-python tests/check_locales.py      # every locale mirrors en-US line for line (keys, placeholders)
+python tests/check_locales.py      # every locale mirrors en-US line for line (keys, placeholders); paths isolated in ar and he-IL
 bun run check:helper              # helper sources match the committed standalone artifact
 python -m unittest discover -s tests -p 'test_*.py' -v  # assembly; Linux contracts skip on Windows
 bun run test:frontend              # API timeouts, status freshness and polling recovery

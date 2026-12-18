@@ -64,7 +64,7 @@ Runway/
 | State | `/var/lib/runway/{apps,jobs,locks,cache,health,rerender,schedules}` (root 0700; `health/<id>.json`: the health watch, §7; `rerender/<id>`: a deferred re-render, §12.8; `schedules/<id>/<n>.json` and `<n>.log`: the last run and output tail of a scheduled task, §7) |
 | Env files | `/etc/runway/env/<domainId>.env` (root 0600); per additional process `<domainId>-proc-<name>.env` (§7) |
 | Scheduled tasks | `/etc/runway/schedules/<domainId>.json` (root 0600, directory 0700; §7) |
-| Units | `runway-app-<id>.service`, `runway-deploy-<id>.service`, `runway-deploy-<id>.path`, transient `runway-job-admin.service`, `runway-redeploy-<id>` (timer that restarts a deployment when a trigger file changed while no time was left) `runway-rerender-<id>` (timer that re-renders an application a minute after an upgrade or a toolchain change found its deploy lock busy, §12.8) and `runway-notify-<event id>` (delivers one queued webhook notification with its retries, [OPERATIONS.md](OPERATIONS.md)); zero-downtime slots `runway-app-<id>-a.service`, `-b.service` and the boot unit `runway-converge.service` (§12.3); `runway-health.timer` + `runway-health.service` while an application has the health watch on (§7); per scheduled task `runway-task-<id>-<n>.service` (oneshot, `_schedule <id> <n>`) and, while the task is enabled, `runway-task-<id>-<n>.timer` (§7); per enabled additional process `runway-app-<id>-proc-<name>.service` (§7) |
+| Units | `runway-app-<id>.service`, `runway-deploy-<id>.service`, the trigger watchers `runway-deploy-<id>.path` (`tmp/deploy.txt`) and `runway-deploy-<id>-restart.path` (`tmp/restart.txt`; one unit per trigger file since 1.6.0, deploy job below), transient `runway-job-admin.service`, `runway-redeploy-<id>` (timer that restarts a deployment when a trigger file changed while no time was left) `runway-rerender-<id>` (timer that re-renders an application a minute after an upgrade or a toolchain change found its deploy lock busy, §12.8) and `runway-notify-<event id>` (delivers one queued webhook notification with its retries, [OPERATIONS.md](OPERATIONS.md)); zero-downtime slots `runway-app-<id>-a.service`, `-b.service` and the boot unit `runway-converge.service` (§12.3); `runway-health.timer` + `runway-health.service` while an application has the health watch on (§7); per scheduled task `runway-task-<id>-<n>.service` (oneshot, `_schedule <id> <n>`) and, while the task is enabled, `runway-task-<id>-<n>.timer` (§7); per enabled additional process `runway-app-<id>-proc-<name>.service` (§7) |
 | Sockets | `/run/runway/<id>/app.sock` (dir `sysuser:psaserv` 2750, created by the helper as root; at boot by `systemd-tmpfiles` from `/etc/tmpfiles.d/runway-<id>.conf`, plus `runway.conf` for `/run/runway` itself); zero-downtime: `a.sock`, `b.sock` and the root link `/run/runway/<id>.sock` (§12.3) |
 | Web include files | zero-downtime tcp applications: `/etc/runway/web/<id>.nginx.conf`, `<id>.apache.conf` (root 0644, the live port) |
 | Per-user caches | `~/.runway/` in the subscription (GOPATH, GOCACHE, CARGO_HOME, BUN_INSTALL cache, Maven/Gradle caches, NUGET_PACKAGES, pip/uv cache, GEM_HOME, Composer cache) |
@@ -147,7 +147,10 @@ class Runtime:
 
 Metadata exported to PHP/UI by the `runtimes` command (so the frontend has one source of truth):
 `{key, label, toolchain, version_re, hint, docs_url, default_listen, supports_build, install_help,
-detected_only, unix_toolchain_re, hint_key, install_help_key}`. `hint_key`/`install_help_key`
+install_commands, detected_only, unix_toolchain_re, hint_key, install_help_key}`. `install_commands` lists
+the commands of `install_help` for a runtime whose versions come from the system (Ruby: the Plesk
+extension and the distribution packages; `[]` elsewhere), shown copyable under "How to add" on
+the Toolchains page and never run by Runway. `hint_key`/`install_help_key`
 (`Runtime.<key>.hint`, `Runtime.<key>.installHelp`, `""` without a text) name the frontend locale
 keys of the English `hint`/`install_help`, which stay the fallback. `toolchain` is the kind (`managed|detected|none`),
 `detected_only` = `toolchain == "detected"`, `unix_toolchain_re` (Python regex, `""` = every
@@ -214,13 +217,39 @@ used for lists/forms). Validation errors are keyed by field: `{"status": "error"
 {"field": ["msg"]}}`. Responses always use HTTP 200. Mutations are POST with a JSON body
 (`X-Forgery-Protection-Token` is sent by the api client). Every domain action resolves the domain
 from `site_id` (query or body) through `Modules_Runway_Access::domainFromRequest` (admin, or
-customer with permission and access). Admin-only actions check `Access::requireAdmin()`.
+customer with permission and access); without an id, from `domain=<name>` (query or body, for links
+from runbooks, monitoring alerts and logs: `Access::visibleDomainByName()`, compared without case and
+without a trailing dot, an internationalized name also in its ASCII form; the same access checks, and
+an unknown, malformed or foreign name answers exactly like an unknown id). `site_id` wins when both
+are given. Admin-only actions check `Access::requireAdmin()`.
+
+Error codes: where a client reacts to the kind of a refusal, the envelope also carries `code` and
+`params` (`{"status": "error", "errors": [...], "code": "deployment_running", "params": {}}`; a
+validation error keeps its field keys in `errors`). `errors` always holds the sentence in the user's
+language, so a caller that ignores `code` is unaffected; the frontend uses it to choose a reaction
+(wait for the deployment, show the not-found or the administrators-only state), never to translate.
+A message without a code is a technical detail for the interface (the helper's English texts).
+Both come from `Modules_Runway_Exception::setApiCode()` and `ApiController::respond()`:
+
+| `code` | When | `params` |
+|---|---|---|
+| `deployment_running`, `operation_in_progress`, `stopped_meanwhile` | the helper's lock refusals of every writer (§7), worded by `Helper::localizedError()` (`Helper::CLIENT_CODES`; other helper codes such as `not_empty` do not reach the client) | |
+| `access_denied` | an administrator action as a customer; a domain of the user's own account that the user may not manage (no Runway permission); a write to the scheduled tasks without the permission | |
+| `not_found` | no `site_id` (and no `domain`), one that Plesk does not know, a domain name that Plesk does not know, or, for everybody but the administrator, a domain of another account (`Access::visibleDomain()`: the same sentence and code as for an unknown id, so the answers do not tell which ids exist) | |
+| `not_configured` | an action that needs an application on a domain without one (`app/control`, `app/task`, `app/fetch`, `app/operations`, `app/schedules`, `app/isolation`) | |
+| `plan_runtime` | field error `runtime`: the subscription's plan does not allow the runtime (`app/save`, `app/sample`) | `runtime` |
+| `max_apps` | field error `enabled`: the subscription has its maximum number of enabled applications | `max` |
+
+The rows of `api/bulk-control` carry the same `code` (null without one). The row of an unknown
+domain, or of one of another account, carries `not_found` with the panel's sentence and names
+the domain `#<id>`, never by its name.
 
 | Action | Method | Who | Data |
 |---|---|---|---|
-| `api/context` | GET | all | `{isAdmin, locale, runtimes:[meta...], urls:{api,...}, limits:{maxStaticPaths}}` |
-| `api/overview` | GET | all | `{server:{os,arch,systemd,python,build_deps,helperVersion,selinux (enforcing\|permissive\|null)} (null for customers), apps:[{domainId, domain, displayName, configured, runtime, toolchain, listen, mode, port (tcp only), enabled, state, memoryBytes, memoryUsedBytes, memoryCacheBytes, url, appUrl}], errors:[...]}` (customers: only domains with hosting they may manage); `memoryBytes` = helper `memory_bytes` (MemoryCurrent), `memoryUsedBytes` = `memory_used_bytes` (falls back to `memoryBytes`), `memoryCacheBytes` = `memory_cache_bytes` (§7); `state` ∈ `notConfigured\|disabled\|suspended\|tampered\|running\|starting\|stopping\|failed\|stopped`; `url` = site root, `appUrl` = site URL plus the mount path, null for workers (the overview links it); both `https://` when the domain's hosting has SSL/TLS support (`pm_Domain::hasSsl()`), else `http://` |
-| `api/bulk-control` | POST | all | `{site_ids: [int...], op: start\|stop\|restart\|deploy}` (1–50 domains, checks domain access per entry) → `{op, results: [{site_id, domain, ok, message?, job?, error?}], succeeded, failed}` |
+| `api/context` | GET | all | `{isAdmin, locale, runtimes:[meta...], urls:{api,...}, limits:{maxStaticPaths}, fieldLimits, saveModel:{version, levels, effects, deferrable}, userKey, prefs, prefsReadOnly}`; `saveModel`: see *Save and apply* below. `fieldLimits`: the smallest and largest value of every number field, by endpoint, from the PHP constants and the server settings: `{app: {healthWatchInterval, healthWatchFailures, proxyTimeout, readyTimeout, drainSeconds, memoryMb, cpuPercent, tasks}, operations: {history_limit, min_free_mb, release_limit, release_max_mb}, schedules: {timeout}, task: {timeout}, settings: {portMin, portMax, buildTimeout, memoryMb, cpuPercent, tasks, buildMemoryMb, buildCpuPercent, buildTasks, maxAppsPerSubscription, zeroDowntimeMaxReady, zeroDowntimeMaxDrain}}` (`settings`: the server settings of `api/settings`, the number fields of the Server page), each `{min, max}` (`proxyTimeout` also `zero: true`: 0 is accepted as "off"; `readyTimeout` and `drainSeconds` end at the zero-downtime caps); the interface shows them under the field. `userKey`: an opaque hash of the session's client id (24 hexadecimal characters) that names the account in the browser's storage (`runway.<userKey>.prefs`); `prefs`: the object of `api/prefs` (null when it could not be read); `prefsReadOnly`: true while an administrator is logged in as the customer (`pm_Session::isImpersonated()`), whose writes `api/prefs` then ignores |
+| `api/prefs` | GET/POST | all | the interface preferences of the session's account (`Modules_Runway_Prefs`): GET → `{view, homeShortcuts, pageSize, confirmRestart, serverSetup, checklist}`, null where the account never chose (`view` then means `simple`, `confirmRestart` null "follow the mode"); POST `{<key>: <value>, ...}` changes the given keys and answers the same object: `view` `simple`\|`advanced`, `homeShortcuts` and `checklist` `shown`\|`hidden`, `pageSize` 25\|50\|100 (a JSON number), `confirmRestart` `true`\|`false` (JSON booleans), `serverSetup` `open`\|`dismissed`, and null for any key forgets the choice. An unknown key or value (also `"50"` or `"false"` as strings), or more than 32 keys, is a field error (`errorPrefs`, keyed by the key; a name that does not look like a key under `prefs`) and nothing is stored. Whose: the Plesk client of the session, an account and not a person (a customer's additional users share it); while an administrator is logged in as a customer the customer's values are answered and a write is validated and ignored (no error). Storage: one setting per chosen key, its value as JSON (`"advanced"`, `50`, `false`; a value that is not the JSON of an allowed value holds no choice, a key never chosen has no setting): the client setting `uiPrefs.<key>` (`pm_Client::setSetting()`, Plesk's client parameters; checked on Plesk 18.0.83), or the extension setting `uiPrefs.<client id>.<key>` on a panel without client settings; removed when the customer or reseller is deleted (`EventListener`, `client_delete`, `reseller_delete`; `pm_Client::deleteSettings('uiPrefs.')`) and on uninstall. A write stores only the keys it names and answers them as stored: Plesk runs requests side by side and `getSetting()` answers from a cache of the request that Plesk fills before the API runs (a customer's parameters at the start of every request), so a stored object of every key, read, changed and stored again, lost the keys another request stored in between, also under a lock; per key, requests at once keep each other's keys and the last write of a key wins |
+| `api/overview` | GET | all | `[?server=0][&server_only=1]` → `{server:{os,arch,systemd,python,build_deps,helperVersion,selinux (enforcing\|permissive\|null)} (null for customers), apps:[{domainId, domain, displayName, configured, runtime, toolchain, listen, mode, port (tcp only), enabled, state, result, startLimitHit, stopped, processesFailed:{count, names}, pending, memoryBytes, memoryUsedBytes, memoryCacheBytes, url, appUrl, appRoot, appLimit}], errors:[...]}` (customers: only domains with hosting they may manage); `server=0` skips the helper's `info` (`server: null`; the list's poll), `server_only=1` answers `{server, errors}` alone without `apps-list` and without reading the domains (the Server page); `result` (systemd's `Result` of the unit: `exit-code`, `oom-kill`, ...; null when unknown), `startLimitHit` and `stopped` are the helper's `apps-list` fields; `processesFailed`: the enabled additional processes of a **running** application whose unit does not run (`failed`, `inactive`, or `activating` with the sub-state `auto-restart`; one that is starting or stopping is not counted, and nothing is counted while the application itself does not run); `pending`: `restart`, `build` or null, the stored level of the pending marker (see *Pending changes*), only for enabled applications and without the status comparison of the application page (a hint that can be stale); `memoryBytes` = helper `memory_bytes` (MemoryCurrent), `memoryUsedBytes` = `memory_used_bytes` (falls back to `memoryBytes`), `memoryCacheBytes` = `memory_cache_bytes` (§7); `state` ∈ `notConfigured\|disabled\|suspended\|tampered\|running\|starting\|stopping\|failed\|stopped`; `url` = site root, `appUrl` = site URL plus the mount path, null for workers (the overview links it); both `https://` when the domain's hosting has SSL/TLS support (`pm_Domain::hasSsl()`), else `http://`; `appRoot`: the application root (the stored one, else `apps/<domain>`; null without an application), matched by the home's search; `appLimit`: `{max, used}` of a domain without an application whose subscription has an application limit (as `api/app`'s), else null (the home disables "Add application" with the reason when every free domain is at its limit; counted only while a limit can exist) |
+| `api/bulk-control` | POST | all | `{site_ids: [int...], op: start\|stop\|restart\|deploy}` (1–50 domains, checks domain access per entry) → `{op, results: [{site_id, domain, ok, message?, job?, error?, code?}], succeeded, failed}` (`code`: the error code of a refused row, null without one) |
 | `api/toolchains` | GET | admin | `[?runtime=<key>][&available=0][&force=1]` → `{runtimes:{<key>:{installed:[{id,label,path,version?,kind?}], available:[{id,label}], availableError, inUse:{ver:[domains]}, toolchainKind}}, buildDeps:{cc:bool,...}, isolationDeps:{available,bubblewrap,libseccomp,version,path,reason}, job:{...}}` |
 | `api/toolchain` | POST | admin | body `{runtime, op: install\|remove\|update, version}` → `{job}` or `{removed}` |
 | `api/build-deps` | POST | admin | `{approveUpgrades?: [package]}` → `{job}`; `approveUpgrades` lists installed system packages the administrator allows to be updated, after a job failed with `code: dependency_upgrade_required` and `upgrades: [{name, from, to}]` |
@@ -230,17 +259,116 @@ customer with permission and access). Admin-only actions check `Access::requireA
 | `api/update` | GET | admin | built-in updater, no network: `{installed: "X.Y.Z-R", latest: {version, release, full, tag, htmlUrl, publishedAt} \| null, available, checkedAt, error, updateSource, lastFailedVersion, job: {admin job status}, updateCheck, updateAuto}` (helper `update-status` plus the two settings) |
 | `api/update/check` | POST | admin | forced check (helper `update-check {force: true}`; within 60 s of the previous check the cache answers) → `api/update` shape plus `checked`; a failed check is `error`, not an API error; HTTP 404 of GitHub (nothing published) is `latest: null` |
 | `api/update/install` | POST | admin | `{version: "X.Y.Z-R"}` (the version the administrator saw; field error `version` when malformed) → helper `update-install` → `{job, version, message}`; refused unless it is the cached available update, newer than the installed one, and no admin job runs |
-| `api/app` | GET | domain | `{domain:{id,name,displayName,home,sysuser,active,documentRoot}, documentRoots:[{domain, path, own}], appRootDocumentRoot, defaultAppRoot, configured, config:{...fields}, env:"KEY=value\n..." (null when the stored variables could not be loaded: omit env when saving), limits:{memoryMb,cpuPercent,tasks}, status:{...helper app-status}, inspect:{...}, toolchains:{<runtime>:[installed...]} (usage lists only for admins), defaults:{<runtime>:{build_cmd,start_cmd,unix_supported,listen,variants:{"<tcp\|unix>\|<toolchain>":{build_cmd,start_cmd,unix_supported}}}}, buildDeps, appUrl, isAdmin, pageError}`. `documentRoots`: the document roots (`pm_Domain::getDocumentRoot()`) of the domains with hosting in the same webspace (same home directory and system user, from `pm_Domain::getDomainsByClient()`), relative to the home directory, `own` marking the domain's own (also `domain.documentRoot`; null when unknown). The web server serves every file there whenever it does not pass a request to an application (application disabled or removed, worker mode, paths outside the mount path, static paths; a stopped or failed application answers 502), so the settings form warns, without blocking the save, while the typed application root is one of them or lies below one (compared as text), or while it is the stored root and `appRootDocumentRoot` names an entry: the document root the stored root lies in with symbolic links resolved (helper `app-page` `document_root`, §7; null otherwise); `defaultAppRoot` (`apps/<domain>`) is its suggestion. `plesk ext runway --status` warns the same way (`app-inspect` when the text comparison finds nothing). `documentRootAllowed`: whether this user may change `domain.documentRoot` (see Document root below); `documentRootSuggestions`: `{<runtime>: [path, ...]}`, the candidate folders of the inspected (stored or default) application root that exist as real directories (helper `public_dirs`, §7), as paths relative to the home directory (`apps/example.com/wwwroot`) |
-| `api/app/save` | POST | domain | body: config fields (+ `env` text, + limits when admin: the UI sends them only when changed), partial update → field errors or `{config, build:bool, buildError, message}`. `env` must be a string (else field error); a runtime without builds (`supports_build: false`) always stores an empty build command; optional reverse-proxy tuning (`proxyTimeout`: 0 or 10–3600 s; `proxyBuffering`: bool, default true, omitted from stored JSON when default); the encoded configuration must stay ≤ 4500 characters (Plesk's `dom_param.val` is a varchar(5000) that non-strict MariaDB truncates silently): field error `errorConfigTooLarge` on the longest sent field; per-field caps appRoot 255, buildCmd 1500, startCmd 1000, healthPath 255, healthMatch 200 characters, static paths 1000 in total. A save is an explicit start (helper `resume`). Optional `documentRoot` (string; see Document root below); the answer always carries `documentRoot` (the new value, else the current one) and `documentRootChanged` |
+| `api/app` | GET | domain | `[?app_root=<path>]` → `{domain:{id,name,displayName,home,sysuser,active,documentRoot}, documentRoots:[{domain, path, own}], appRootDocumentRoot, defaultAppRoot, configured, config:{...fields}, env:"KEY=value\n..." (null when the stored variables could not be loaded: omit env when saving), limits:{memoryMb,cpuPercent,tasks}, limitDefaults, limitOverrides, status:{...helper app-status}, inspect:{...}, inspectedRoot, toolchains:{<runtime>:[installed...]} (usage lists only for admins), defaults:{<runtime>:{build_cmd,start_cmd,unix_supported,listen,variants:{"<tcp\|unix>\|<toolchain>":{build_cmd,start_cmd,unix_supported}}}}, buildDeps, appUrl, isAdmin, pageError, pending, appLimit:{max, used}, serverWebhook, policyDrift}`. `app_root`: another folder of the home directory to describe (the application root a user is typing; the wizard's "Use another folder"): validated like the `appRoot` of a save (`App::cleanAppRoot()`, `isValidAppRoot()`; an absolute path is taken relative to the home directory when it lies inside it, written as Plesk names the home directory or with its symbolic links resolved, any other absolute path is refused), else field error `app_root` (`errorAppRoot`) before any helper call; the helper's `app-page` gets it with `no_links` (§7) and refuses a folder that is, or lies below, a symbolic link before it reads anything: field error `app_root` (`errorAppRootLink`). `inspect`, `defaults`, `documentRootSuggestions` and `appRootDocumentRoot` then describe that folder; nothing is changed or stored. `inspect.exists` is true for a directory only, `inspect.not_dir` when something else is there (a file, a broken link): both false is a free path that a deployment creates. `inspectedRoot`: the folder they describe (the stored or default application root without `app_root`). `limitDefaults` (administrators; null for others): `{memoryMb, cpuPercent, tasks}`, what each limit is while the domain follows the server default: the server default capped by the plan's limit like `limits` (a default of 0, unlimited, under a plan cap is the cap); `limitOverrides` (administrators): `{memoryMb, cpuPercent, tasks}` as booleans, the limits this domain sets itself (the keys of its stored limits; the others follow the server defaults). `pending`: null or `{level, since, fields}` (*Pending changes* below; `status.pending` carries the same value, as `api/app/status` does). `appLimit`: the limit of enabled applications of the subscription, the smaller of the server setting `maxAppsPerSubscription` and the plan's `app_count` (`max: null`: none; `0`: the plan allows none), and `used`, the other enabled applications of the system user as the check of a save counts them (null without a limit: counting reads every domain of the server). `serverWebhook`: whether the server-wide webhook is on (`Settings::serverWebhookEnabled()`: every answer of the helper's `server-notifications` is remembered in the panel setting `serverWebhook`, so the page does not start the helper for it; unknown asks once, and a helper that cannot answer is asked again after 300 s at the earliest, panel setting `serverWebhookAsked`). `policyDrift`: see *Save and apply*. `documentRoots`: the document roots (`pm_Domain::getDocumentRoot()`) of the domains with hosting in the same webspace (same home directory and system user, from `pm_Domain::getDomainsByClient()`), relative to the home directory, `own` marking the domain's own (also `domain.documentRoot`; null when unknown). The web server serves every file there whenever it does not pass a request to an application (application disabled or removed, worker mode, paths outside the mount path, static paths; a stopped or failed application answers 502), so the settings form warns, without blocking the save, while the typed application root is one of them or lies below one (compared as text), or while it is the stored root and `appRootDocumentRoot` names an entry: the document root the stored root lies in with symbolic links resolved (helper `app-page` `document_root`, §7; null otherwise); `defaultAppRoot` (`apps/<domain>`) is its suggestion. `plesk ext runway --status` warns the same way (`app-inspect` when the text comparison finds nothing). `documentRootAllowed`: whether this user may change `domain.documentRoot` (see Document root below); `documentRootSuggestions`: `{<runtime>: [path, ...]}`, the candidate folders of the inspected (stored or default) application root that exist as real directories (helper `public_dirs`, §7), as paths relative to the home directory (`apps/example.com/wwwroot`) |
+| `api/app/save` | POST | domain | body: config fields (+ `env` text, + limits when admin: the UI sends them only when changed, + optional `apply`: `full` (default) \| `auto` \| `defer`, see *Save and apply*), partial update → field errors or `{config, limits, build:bool, buildError, job, message, effect, changed, applied, pending, limitOverrides}` (`limitOverrides` as in `api/app`, null for customers). An administrator may send the string `"default"` for `memoryMb`, `cpuPercent` or `tasks`: the domain's own value of that limit is removed and the limit follows the server default again (a change of its value like any other; one that changes no value is stored without a helper call). Only the limits a domain sets itself are stored (a number sent by an administrator adds one; before 1.6.0 a change of one stored all three, which the reading side accepts as three overrides). `env` must be a string (else field error); a runtime without builds (`supports_build: false`) always stores an empty build command; optional reverse-proxy tuning (`proxyTimeout`: 0 or 10–3600 s; `proxyBuffering`: bool, default true, omitted from stored JSON when default); the encoded configuration must stay ≤ 4500 characters (Plesk's `dom_param.val` is a varchar(5000) that non-strict MariaDB truncates silently): field error `errorConfigTooLarge` on the longest sent field; per-field caps appRoot 255, buildCmd 1500, startCmd 1000, healthPath 255, healthMatch 200 characters, static paths 1000 in total. A save is an explicit start (helper `resume`). Optional `documentRoot` (string; see Document root below); the answer always carries `documentRoot` (the new value, else the current one) and `documentRootChanged` |
 | `api/app/control` | POST | domain | `{op: start\|stop\|restart\|deploy, plain?: bool}` → `{message, job?}`. `stop` persists (the application stays stopped across reboots, deployments, trigger files and reconciles); `start`, `restart`, `deploy` ("Build & restart", helper `start: true`) and saving run it again. Zero-downtime: `restart` of a running switchable application answers with the switch job; `plain: true` restarts in place (§12.10) |
-| `api/app/status` | GET | domain | helper `app-status` |
-| `api/app/logs` | GET | domain | `?kind=app\|deploy&lines=N` (`10..5000`) → `{log, kind}` |
-| `api/app/log-download` | GET | domain | `?kind=app\|deploy` → downloads the bounded full log as `text/plain` attachment (`Content-Disposition`) |
+| `api/app/status` | GET | domain | helper `app-status` plus `pending` (null or `{level, since, fields}`; `App::status()` compares the marker with this status, see *Pending changes*) |
+| `api/app/logs` | GET | domain | `?kind=app\|deploy&lines=N` (`10..5000`) `[&process=web\|<name>]` → `{log, kind, process}`. Without `process` the application log is the merge of every unit, as before; `process=web` is the application's own process (the 1.0 unit and both zero-downtime instances), any other value the name of a configured additional process (field error `process` otherwise; the helper checks the name again, §7). The deployment log has no processes: `process` is ignored for `kind=deploy` |
+| `api/app/log-download` | GET | domain | `?kind=app\|deploy[&process=web\|<name>]` → downloads the bounded full log as `text/plain` attachment (`Content-Disposition`; the file name ends with `-<process>` for one process) |
 | `api/app/task` | POST | domain | `{command, timeout?: 5..300}` → bounded one-off command in app env/isolation (`exit_code`, `output`, `timed_out`, `truncated`, `duration_seconds`), redacting stored env secrets and logging an `app_task` audit event |
 | `api/app/schedules` | GET/POST | domain | scheduled tasks (`Modules_Runway_Schedules`, helper `schedules`, §7): GET → `{schedules: [{id, name, command, schedule, timeout, enabled}], runs: [last run record \| null], running: [bool], next: [ISO time \| null], limit, canEdit}` (the lists follow `schedules`); POST `{action: "save", schedules: [{id?, name, command, schedule, timeout?, enabled?}]}` (at most 10; name 1–60 characters without control characters, command the rules of `startCmd` (one line, at most 1000 characters), schedule a systemd calendar expression of at most 128 characters from letters, digits, space and `* : , . / ~ + _ -`, timeout 10–21600 s (default 600)); field errors `tasks[<i>][<field>]` (`errorScheduleName`, `errorTaskCmd`, `errorScheduleExpression`, `errorScheduleInterval` (more than once a minute), `errorScheduleTimeout`; `tasks`: `errorScheduleCount`), the expressions checked by the helper (`check`) before anything is saved; `{action: "run", index, id?}` starts the task's service at once ("Run now"), `{action: "output", index, id?}` → `{id, output, run}`. `canEdit`: `Access::canManage()` (customers with the Runway permission may edit, as they may set the start and build commands); a POST without it is refused |
 | `api/app/remove` | POST | domain | → `{message}` |
 | `api/app/sample` | POST | domain | `{runtime, listen, force?, enable?}` (message: one file / %%count%% files) → writes the sample app into the app root (helper `app-sample`, as the user), points the config at it (runtime, listen, toolchain chosen by the helper, default commands; `enable: true` also enables and starts it), applies it like `api/app/save` and answers like `api/app` plus `{written, build, buildError, message}`. A non-empty app root without `force` → field error `force`; `listen: unix` without a toolchain that supports sockets (PHP without FrankenPHP) → field error `listen` |
 | `api/app/fetch` | POST | domain | `{url (https:// only; http:// only with the helper's test flag), sha256?, extract?: bool, filename?, build?: bool}` → starts a deploy job in `fetch` mode (download as the user into the app root, verify, chmod +x / extract, optional build, restart unless stopped) → `{job, message}`; needs a configured app (the UI disables the button until the settings are saved) |
+
+Save and apply (`apply` of `api/app/save`; `Modules_Runway_App::FIELD_EFFECTS`, `applyChanges()`):
+
+- **Levels.** What a save does to the running application: `none` (nothing changed, no helper
+  call), `live` (rendered at once, the process is not touched: `app-apply` with `restart: false,
+  start: false`), `restart` (`app-apply` with `restart: true, start: true`; a zero-downtime
+  application switches where it can, §12.5) and `build` (rendered without starting, then the deploy
+  job that restarts after a successful build; without a build command, a disabled application or a
+  suspended domain: the restart path). They are ordered; the effect of a save is the highest level
+  among the fields whose value changed.
+- **Fields** (`FIELD_EFFECTS`: level, and "web": the web server configuration is regenerated).
+  `build`: `enabled` (web), `runtime`, `toolchain`, `appRoot` (web), `buildCmd`. `restart`:
+  `startCmd`, `env`, `workers`, `listen` (web), `memoryMb`, `cpuPercent`, `tasks`. `live`: `mode`
+  (web; a restart when the old or the new mode is `worker`), `mountPath`, `staticPaths`,
+  `proxyTimeout`, `proxyBuffering`, `documentRoot`, `zeroDowntime`, `readyTimeout`, `drainSeconds`
+  (all web), `healthPath`, `healthMatch`, `healthWatch`, `healthWatchInterval`,
+  `healthWatchFailures`, `autoDeploy`. `port` and `switchable` belong to the helper and are no
+  fields of a save. `api/context` `saveModel` gives the table to the client: `{version: 1, levels,
+  effects: {<field>: <level>, "mode:worker": "restart"}, deferrable}`.
+- **What changed.** `App::snapshot()` before and after `App::update()` (the configuration without
+  `port` and `switchable`, the limits as an administrator set them, and the variables only when
+  the request sends `env`: then the stored ones are read with one `app-config`); `changedFields()`
+  compares them (the variables as a set of parsed values, so their order and notation do not
+  count; variables that could not be read count as changed). Fields that `update()` derives (the
+  toolchain and default commands of another runtime, the listen mode of a worker) count like sent
+  ones.
+- **`apply`**: absent, null or `"full"`: `applyAndDeploy()`, an explicit start (helper `resume`)
+  that builds or restarts whatever changed and always regenerates the web server configuration:
+  the behaviour of every version so far. `"auto"`: the level of what changed
+  (`applyChanges()`), without `resume`: an application the user stopped stays stopped (a
+  build-level save builds and does not start it), a failed one is started again by a restart-level
+  save; only a save that enables the application resumes. A first save (no application before) is
+  a full apply. `"defer"`: stored and rendered like `live`, neither restarted nor built; allowed
+  when every changed field of level `restart` or `build` is in `App::DEFERRABLE` (`env`,
+  `startCmd`, `buildCmd`) or when the application was not enabled before the save; otherwise the
+  field error `apply` (`errorApplyDefer`) and nothing is saved. Any other value: field error
+  `apply` (`errorApplyMode`), nothing is saved. `apply` is no configuration field: a body with
+  `documentRoot` and `apply` alone still leaves the application alone (*Document root*).
+- **Web server configuration.** `applyChanges()` regenerates it (`WebConfig::reconfigure()`, about
+  4 s in Plesk) only when a changed field has the web flag, on the first apply of an application,
+  or when `app-apply` answers another port or another `switchable` than the stored ones. A changed
+  document root is regenerated by Plesk itself.
+- **Answer**: the fields of a save plus `effect` (also for `full`; `documentRoot` counts as `live`),
+  `changed` (field names, `documentRoot` included when it changed), `applied` (false only when
+  changes were deferred) and `pending` (the marker after this save). `message`:
+  `messageSavedLive`, `messageSavedPendingRestart`, `messageSavedPendingBuild`,
+  `messageSavedStopped` (rendered, the application does not run: stopped by the user or for safety,
+  suspended, or the deferred first save), `messageSavedBuildingStopped`, or the messages of a full
+  save.
+- **What "later" means.** A deferred save does not hold the new values back: the helper writes
+  its state, the environment file and the units at once. Only the running web process keeps the
+  old values until it restarts; scheduled tasks, `app/task`, builds, trigger-file deployments and an
+  additional process that restarts on its own use the new ones immediately.
+- **A running deployment refuses every save** (the deploy lock, §7), `live` ones included, with
+  `code: deployment_running`; so do the saves of `app/operations`, `app/schedules` and
+  `app/isolation`.
+- **Server policy rides along.** Every apply renders the whole unit with the current server
+  defaults, plan caps and zero-downtime caps. `App::apply()` stores a hash of that block (limits,
+  build limits and timeout, the capped timeouts) in the domain setting `runwayApplied`; `api/app`
+  answers `policyDrift: true` while the current block differs, so the interface can say that the
+  next save also applies the server's current limits. systemd applies a changed `MemoryMax` to
+  the running unit at `daemon-reload` (measured: the cgroup's `memory.max` follows with the same
+  main PID), so the limits take effect with that save, without a restart. No apply was recorded
+  yet (an application last applied by an older version): `false`. A save that changes nothing
+  (`effect: none`) calls no helper, except while `policyDrift` is true: then it is rendered like
+  a `live` save, so "the next save" holds for every save.
+
+Pending changes (domain setting `runwayPending`: `{"level": "restart"|"build", "since": <epoch
+seconds>, "fields": [...]}`; reported as `pending` `{level, since (ISO 8601, UTC), fields}` or null):
+
+- Written by a deferred save of an application that was enabled before the save (a first save
+  and a save of a disabled application never write one: no process runs that could keep old
+  values, and what starts later starts with the stored ones). Levels and fields add up over
+  several deferred saves; `since` is the time of the latest. The marker holds field names, not
+  values: a deferred change that a later save takes back stays listed until the restart or the
+  build its level asks for.
+- Cleared by what restarts or builds through the panel (when the job starts, not when it
+  succeeds): a save that restarts (the restart level) or starts a build (both levels);
+  `app/control` `restart`, also in place, `start` of an application that does not run, and
+  `app/operations` `rollback` (the restart level; a marker that waits for a build stays whole);
+  `app/control` `deploy`, `app/fetch`, `app/sample`, the save of `app/isolation`,
+  `app/operations` `import` and `app/remove` (both). Kept by `stop`, by disabling and by a save
+  that could not restart the process because it is stopped or suspended: the changes apply at
+  its next start.
+- `start` does nothing to an application that runs (the helper's `systemctl start` of an active
+  unit), so its marker is kept: `App::control()` reads the helper's status before the action,
+  only for `start` and only while a restart-level marker waits, and clears the marker when the
+  unit is `inactive` or `failed` without a main process. A unit that systemd is starting or
+  restarting, and a status that cannot be read, count as running; the status comparison below
+  resolves the marker once the process really starts again. `api/bulk-control` follows the same
+  rule.
+- Restarts and builds outside the panel (CLI, trigger file, crash restart, reboot) are found when
+  the status is read (`App::pendingAfter()`, for `api/app` and `api/app/status`): a succeeded
+  build or fetch job (`deploy.title_key` `deploy_build`, `deploy_fetch` or their `_only` forms) that
+  finished after `since` clears both levels; a web process that started after `since`
+  (`service.started_iso`) clears the restart level. Times are compared to the second, strictly
+  after. Only the marker that was compared is deleted: the stored `since` is read again first, so
+  a status poll cannot delete a newer marker that a deferred save wrote in the same moment.
+- `api/overview` reports only the stored level, for enabled applications.
 
 Document root (`documentRoot` of `api/app/save`; Plesk is the source of truth, Runway never stores it
 in the panel; the helper keeps a copy for the step of §7 *Public files*, see below):
@@ -276,7 +404,7 @@ in the panel; the helper keeps a copy for the step of §7 *Public files*, see be
   saved. Then helper `docroot-access` (§7; a failure is only logged; directories it could not open
   up, `blocked`, are named in the save message with `messageDocumentRootBlocked`), then the
   configuration is applied as before (`applyAndDeploy()`, an explicit start that restarts the
-  application). A body with `documentRoot` and no configuration field (only `site_id` besides)
+  application). A body with `documentRoot` and no configuration field (only `site_id` or `domain` besides)
   leaves the application alone: no `app-apply`, no restart, `job: null`, message
   `messageDocumentRootChanged` / `messageDocumentRootUnchanged`; the form sends exactly that when
   only the document root changed (§8). Otherwise the save message gets `messageDocumentRootChanged`
@@ -327,11 +455,12 @@ readable for others, which Runway now does itself for a document root inside the
 (§7 *Public files*).
 
 Config fields (JSON, camelCase on the API, snake_case toward the helper):
-`enabled, runtime, toolchain, appRoot, listen (tcp|unix|none), mode (web|path|worker), mountPath, staticPaths[], healthPath, healthMatch (string, default "" = off; trimmed like PHP's trim(), at most 200 characters, no control characters (C0, DEL, C1): field error errorHealthMatch; text that starts with "{" must be a JSON object: errorHealthMatchJson; needs healthPath: errorHealthMatchPath; a non-string: errorInvalidValue), healthWatch (bool, needs healthPath: field error errorHealthWatchPath), healthWatchInterval (10-3600, default 30), healthWatchFailures (1-20, default 3), buildCmd, startCmd, autoDeploy, zeroDowntime, readyTimeout, drainSeconds, env (text, API only)`; admin-only: `memoryMb, cpuPercent, tasks`; read-only: `port`, `switchable` (§12.10).
+`enabled, runtime, toolchain, appRoot, listen (tcp|unix|none), mode (web|path|worker), mountPath, staticPaths[], healthPath, healthMatch (string, default "" = off; trimmed like PHP's trim(), at most 200 characters, no control characters (C0, DEL, C1): field error errorHealthMatch; text that starts with "{" must be a JSON object: errorHealthMatchJson; needs healthPath: errorHealthMatchPath; a non-string: errorInvalidValue), healthWatch (bool, needs healthPath: field error errorHealthWatchPath), healthWatchInterval (10-3600, default 30), healthWatchFailures (1-20, default 3), buildCmd, startCmd, autoDeploy, zeroDowntime, readyTimeout, drainSeconds, env (text, API only)`; admin-only: `memoryMb, cpuPercent, tasks` (a number, or `"default"` for the server default); read-only: `port`, `switchable` (§12.10).
 
 `workers` (additional processes, also for workers; payload `workers`, helper §7 *Additional
 processes*): a list of at most 5 `{name, command, enabled}`; `name` `^[a-z][a-z0-9-]{0,29}$` (trimmed),
-unique; `command` the rules of `startCmd` (trimmed, one line, at most 1000 characters, not empty);
+unique, and not `web` (`errorWorkerNameReserved`: the name stands for the application's own process
+in `api/app/logs?process=`); `command` the rules of `startCmd` (trimmed, one line, at most 1000 characters, not empty);
 `enabled` a boolean like `autoDeploy` (default true). Field errors `workers[<i>][name]`
 (`errorWorkerName`, `errorWorkerNameDuplicate`, `errorInvalidValue` for an entry that is not an
 object), `workers[<i>][command]` (`errorWorkerCmd`), `workers[<i>][enabled]` (`errorInvalidValue`) and
@@ -360,12 +489,12 @@ application that was stopped while it waited).
 | `toolchains` | — | `{runtimes:{key:{installed:[{id,label,path,version?,kind?}], in_use:{id:[domains]}, toolchain, build_deps}}, build_deps, job}`; `kind` (`detected\|managed`) marks PHP entries (`plesk-<x.y>` vs `frankenphp-<ver>`), `version` the resolved version of channels (rust `stable` → `1.x.y`) |
 | `releases` | `{runtime, force}` | `{runtime, toolchain, install_help, available:[{id,label}], error}` (network errors never fail the command; cached 6 h) |
 | `toolchain-install/-update/-remove` | `{runtime, version}` | `{job}` / `{removed}` |
-| `app-apply` | config incl. `listen, mode, mount_path, static_paths, document_root, health_path, health_match, health_watch, health_interval, health_failures, zero_downtime, ready_timeout, drain_seconds, build_limits, workers, start, restart, resume` | `{port, state, switchable, job}`; the port of the stored state wins over the payload's `port` (the panel's copy, used for a new application; §12.8); keeps `stopped`/`tampered` of the stored state unless `resume: true` (explicit save); a stopped app is rendered and its trigger watcher enabled, but the app unit stays disabled; renders `/etc/tmpfiles.d/runway-<id>.conf` in unix mode (removed otherwise, together with `/run/runway/<id>`); zero-downtime: §12.5 (`job` is the switch job a restart started); `document_root` (the domain's document root relative to the home directory, §6) is stored in the state (`v_state_document_root`: the rules of `v_document_root`, anything invalid or missing is `""`; always `""` for workers) and used only by the step of *Public files* below, never by a unit or environment file |
-| `app-page` | `{domain_id, sysuser, app_root, runtime, listen?, toolchain?, document_roots?}` | `{toolchains:{key:[installed...]}, build_deps, config:{env} \| null, status, inspect:{exists, entries (max 80), entry_count, triggers:{deploy,restart}, document_root, public_dirs, path, home, <runtime>: detection \| null, inspect_errors?}, defaults:{key:{build_cmd, start_cmd, unix_supported, listen, variants}}}`; `variants["<tcp\|unix>\|<toolchain>"]` holds the defaults per listen mode (toolchain `""`, or every installed toolchain for runtimes whose defaults depend on it: PHP) |
+| `app-apply` | config incl. `listen, mode, mount_path, static_paths, document_root, health_path, health_match, health_watch, health_interval, health_failures, zero_downtime, ready_timeout, drain_seconds, build_limits, workers, start, restart, resume` | `{port, state, switchable, job}`; the port of the stored state wins over the payload's `port` (the panel's copy, used for a new application; §12.8); keeps `stopped`/`tampered` of the stored state unless `resume: true` (explicit save); a stopped app is rendered and its trigger watchers enabled, but the app unit stays disabled; only the `systemctl` calls that change something are made (one `systemctl show` of the app unit and the trigger watchers after the units are written decides: `daemon-reload` when a unit file changed, as unit files are written only when their content differs, or a unit reports `NeedDaemonReload`; `enable` of what is not enabled; a trigger watcher is restarted, after `reset-failed`, only when its unit file changed or it is not active; a stopped app's unit is disabled only while it is enabled or not stopped), so a save that restarts nothing costs no systemd reload (about 0.2 s for the helper); renders `/etc/tmpfiles.d/runway-<id>.conf` in unix mode (removed otherwise, together with `/run/runway/<id>`); zero-downtime: §12.5 (`job` is the switch job a restart started); `document_root` (the domain's document root relative to the home directory, §6) is stored in the state (`v_state_document_root`: the rules of `v_document_root`, anything invalid or missing is `""`; always `""` for workers) and used only by the step of *Public files* below, never by a unit or environment file |
+| `app-page` | `{domain_id, sysuser, app_root, runtime, listen?, toolchain?, document_roots?, no_links?}` | `{toolchains:{key:[installed...]}, build_deps, config:{env} \| null, status, inspect:{exists, not_dir, entries (max 80), entry_count, triggers:{deploy,restart}, document_root, public_dirs, path, home, <runtime>: detection \| null, inspect_errors?}, defaults:{key:{build_cmd, start_cmd, unix_supported, listen, variants}}}`; `variants["<tcp\|unix>\|<toolchain>"]` holds the defaults per listen mode (toolchain `""`, or every installed toolchain for runtimes whose defaults depend on it: PHP). `no_links: true` (the panel's inspection of a folder a user typed, `api/app?app_root=`): before anything else, as the system user, every part of the path below the home directory is checked with `lstat`; a symbolic link (also one that stays inside the home directory) is the error code `app_root_link` and nothing is read; the walk ends at a part that does not exist. Without it the stored application root is inspected as before, links followed |
 | `app-sample` | `{domain_id, sysuser, app_root, runtime, listen, toolchain?, force?}` | `{written:[files], toolchain, defaults:{build_cmd,start_cmd,...}}`; refuses a non-empty app root (entries other than `tmp`) unless `force` (code `not_empty`) and a unix sample for a toolchain outside `unix_toolchain_re` (code `unix_unsupported`) |
 | `app-deploy` | `{domain_id, build: bool, start?: bool}` or `{domain_id, fetch:{url, sha256, extract, filename, build}}` | `{job}`; `start: true` (panel "Build & restart") clears `stopped`/`tampered`; deploys of a stopped app (CLI, fetch, trigger files) build but do not start it (job succeeds with "The application is stopped; it was not started") |
 | `app-action` | `{domain_id, action: start\|restart\|stop\|recover, plain?}` | `{action}` (`{action, job}` for the switch job of a zero-downtime restart; `plain: true` restarts in place); start/restart clear `stopped`/`tampered`, call `prepare_start()` and enable + start the unit; stop sets `stopped` and runs `disable --now`; recover (Reconcile, for apps systemd gave up on: `start_limit_hit` in `apps-list`) refuses stopped apps. Start, restart and recover run under the deploy lock (refused while a deployment runs; a start or restart whose application was stopped while it waited for the lock is refused: "The application was stopped while this action waited; start it again"); stop waits up to 10 s for a short holder of the lock, never for a deployment (§12.5) |
-| `app-status` | `{domain_id}` | `{configured, service:{load_state, active_state, sub_state, main_pid, started_at (systemctl with TZ=UTC), started_iso, restarts, memory_bytes, memory_used_bytes, memory_cache_bytes, result, enabled}, watcher:{active_state, enabled}, deploy:{job status}}` plus, for configured apps, `enabled, suspended, stopped, tampered (+ tampered_at, tampered_detail), listen_mode, mode, mount_path, static_paths, health_path, health_match, health (healthy\|unhealthy\|unknown), health_detail, health_code, health_params, health_watch` (null while off, see below), `processes` (`[{name, enabled, unit, active_state, sub_state, pid, memory_bytes, memory_used_bytes, memory_cache_bytes, restarts, started_iso}]` of the configured additional processes, `[]` without any), and with a port `port, socket (unix), listener (ok\|none\|foreign\|tampered\|worker), listener_detail, listener_code, listener_params, listening`. Unix mode: a tampered socket path is contained before the status is read |
+| `app-status` | `{domain_id}` | `{configured, service:{unit (the application's own unit, the serving instance's under zero-downtime deployments), load_state, active_state, sub_state, main_pid, started_at (systemctl with TZ=UTC), started_iso, restarts, memory_bytes, memory_used_bytes, memory_cache_bytes, result, enabled}, watcher:{active_state, enabled}, deploy:{job status}}` plus, for configured apps, `enabled, suspended, stopped, tampered (+ tampered_at, tampered_detail), listen_mode, mode, mount_path, static_paths, health_path, health_match, health (healthy\|unhealthy\|unknown), health_detail, health_code, health_params, health_watch` (null while off, see below), `processes` (`[{name, enabled, unit, active_state, sub_state, pid, memory_bytes, memory_used_bytes, memory_cache_bytes, restarts, started_iso}]` of the configured additional processes, `[]` without any), and with a port `port, socket (unix), listener (ok\|none\|foreign\|tampered\|worker), listener_detail, listener_code, listener_params, listening`. Unix mode: a tampered socket path is contained before the status is read |
 | `apps-list` | — | `{apps:[{domain_id, domain, runtime, toolchain, port, enabled, listen, mode, document_root, updated_epoch, suspended, stopped, tampered, sysuser, app_dir, home_changed, active_state, sub_state, result, start_limit_hit, memory_bytes, memory_used_bytes, memory_cache_bytes, processes: [{name, enabled, active_state, sub_state, pid, memory_bytes, restarts, start_limit_hit}]}], reconcile_paused}` (the memory fields include the additional processes; Reconcile recovers an application whose enabled process hit the start limit) (memory: see below); `start_limit_hit` = failed and (`Result=start-limit-hit` or `NRestarts` ≥ 10: systemd 255 keeps the last exit result when automatic restarts hit the limit); contains tampered socket paths of unix apps (the scheduled reconcile calls it every 10 minutes); zero-downtime fields and `{converge: true}`: §12.8 |
 | `info` | — | `{helper_version, python, systemd, os, arch, rust_target, build_deps, installed, fetch_insecure, selinux, update_source}` (`update_source`: the URL of the test-only switch, or null) |
 | `update-status` | — | no network: `{installed: "X.Y.Z-R", installed_version, installed_release, latest: {tag, version, release, full, html_url, published_at, zip: {name, url, size}, sums_url} \| null, available, checked_at, error, update_source, last_failed_version, last_failed_at, job}`; the installed version comes from Plesk's `/usr/local/psa/admin/plib/modules/runway/meta.xml` (`VERSION` and release 0 when unreadable); `latest`/`checked_at`/`error` only when they belong to the current source |
@@ -375,7 +504,7 @@ application that was stopped while it waited).
 | `docroot-check` | `{sysuser, document_root}` | `{exists, real, document_root}`: as the system user, the document root (relative, `v_document_root`: the rules of an application root, at most 255 characters, no segment that starts with `-`) must stay strictly inside the home directory once `os.path.realpath` resolved the links (code `docroot_outside`) and, when it exists (`lexists`), be a directory (code `docroot_not_dir`); `real` is the resolved path relative to the home directory. A missing path is fine. Changes nothing |
 | `docroot-access` | `{sysuser, document_root}` | `{changed, blocked, document_root}`: run by the panel after Plesk changed the document root. As the system user, every directory of the resolved path below the home directory, the document root included, that the web server group cannot pass (neither group `psaserv` with `g+x` nor `o+x`) gets `o+x` (`fchmod` through an `O_NOFOLLOW` descriptor, never the read bit); directories of other owners and unopenable ones are reported in `blocked`, never changed |
 | `app-docroot` | `{domain_id, document_root, open?}` | `{configured, document_root, public}`: the domain's document root for the application's state (§6): stored like `app-apply`'s `document_root` (under the state lock, `""` for workers and invalid values); with `open: true` the step of *Public files* runs at once (`public`: its result, `null` when it does not apply, `{error}` when it failed; the state is stored anyway). Without a state `configured: false` and nothing changes |
-| `app-logs`, `app-remove`, `app-config`, `app-inspect`, `job-status`, `build-deps-install`, `web-reconfigure`, `uninstall` | as in the base (`uninstall` also removes the tmpfiles entries and `/run/runway`, removes an application also when its deploy lock stays busy, deletes every per-application unit file that is left (scheduled tasks included) and returns `errors`; `app-remove`: §12.8); `app-logs` merges the journals of the app units (§12.10) and of the configured additional processes | |
+| `app-logs`, `app-remove`, `app-config`, `app-inspect`, `job-status`, `build-deps-install`, `web-reconfigure`, `uninstall` | as in the base (`uninstall` also removes the tmpfiles entries and `/run/runway`, removes an application also when its deploy lock stays busy, deletes every per-application unit file that is left (scheduled tasks included) and returns `errors`; `app-remove`: §12.8); `app-logs` merges the journals of the app units (§12.10) and of the configured additional processes; its optional `process` selects one of them (`log_units()`): `web` the application's own units (the 1.0 unit and both slots), any other value the unit of the stored additional process of that name, enabled or not (validated against `RE_PROCESS_NAME` and the stored list: error code `unknown_process`); ignored for `kind: deploy` | |
 | `_converge` (internal) | — | run by `runway-converge.service` at boot (and usable by hand): the convergence of §12.8 for every application with zero-downtime slots or pointer files |
 | `schedules` | `{domain_id, action: "status" \| "save" \| "run" \| "output" \| "check", schedules?, index?, id?}` | scheduled tasks below: `status` → `{schedules, runs, running, next, limit}`; `save` (under the deploy lock: refused with `deployment_running` while a deployment runs) validates every task again (`systemd-analyze calendar --iterations=2 -- <expression>`, no shell, 15 s), stores `/etc/runway/schedules/<id>.json`, renders and syncs the units and deletes the records of removed tasks; `run` writes a request with the actor and starts the service (`--no-block`; refused while the task runs, code `schedule_running`); `output` → `{id, output, run}`; `check` `{schedules: [expression]}` → `{results: [{ok, next} \| {ok: false, code: schedule_invalid \| schedule_too_frequent, error}]}` (the panel's pre-check, nothing stored) |
 | `_schedule <id> <n>` (internal) | — | run by `runway-task-<id>-<n>.service` (its timer or "Run now"): one run of a scheduled task, see below |
@@ -701,6 +830,19 @@ restarts or switches. `TimeoutStartSec = min(1800, build_timeout) + build_timeou
 job runs starts another round after it (at most three; when no time is left, a transient
 `runway-redeploy-<id>` timer starts the deploy unit again a minute later).
 
+Trigger watchers: one `.path` unit per trigger file, `runway-deploy-<id>.path` with
+`PathChanged=<app>/tmp/deploy.txt` and `runway-deploy-<id>-restart.path` with
+`PathChanged=<app>/tmp/restart.txt`, both with `Unit=runway-deploy-<id>.service`; the job tells the
+files apart by their modification times against `<id>.triggers.json`. They are enabled and active
+while the application is enabled, not suspended and has `auto_deploy`, otherwise disabled and
+stopped. Until 1.6.0 one unit carried both `PathChanged=` lines and lost most touches of one file
+while the other did not exist (systemd watches the directory of a missing file, the touch of its
+neighbour wakes that watch too, and handling its event first re-creates all watches of the unit and
+drops the event of the touched file; docs/UI-REDESIGN.md, Q16). `reapply-all` (the upgrade) and a
+deferred re-render rewrite the old unit, add the new one and enable and start both
+(`sync_trigger_watchers`); `systemctl disable` names only watchers that have a unit file, because
+one name without a file makes systemctl refuse the whole call.
+
 Child processes of `call_as_user` have rlimits (address space 512 MiB, file size 64 MiB, or
 4 × 500 MB for fetch, CPU = deadline + 5 s). Directory listings use `os.scandir` with caps:
 `app-inspect`/`app-page` count at most 10 000 entries (`entry_count`, `more: true` above) and
@@ -750,79 +892,337 @@ proxies are not used, 500 MB cap.
 
 ## 8. Frontend (React, `src/frontend`)
 
-Routes (`extension.config.js`): `overview` (default), `toolchains`, `settings`, `domain` (reads
-`site_id` from the query string). Components use `@plesk/plesk-ext-sdk` exports (ui-library:
-`Section`, `Grid`, `Form*`, `Button`, `Toolbar`, `List`, `Tabs`, `Drawer`, `Alert`, `Status`/`Label`,
-`ProgressBar`, `Text`, `Heading`, `Toaster` via `withStatusMessages`, `Translate`). Pages:
+The interface is the guided task flow of [docs/UI-REDESIGN.md](UI-REDESIGN.md): that document is its
+specification (the design system, the card and task catalogue, the save model, the texts and the
+review record); this section describes it as built.
 
-- **Overview**: toolbar (Toolchains, Settings for admins), 4 fleet KPI cards (Service status,
-  Runtime distribution, Project Load aggregate CPU/RAM/Disk/Net, host Server Load), list of
-  apps/domains with status labels and a link to the domain page; empty state explains the 3 steps.
-  The memory column shows `memoryUsedBytes` with "+ <size> file cache" below it (from 1 MiB of cache on).
-  The Server panel at the bottom shows host specifications, build tools and Runway versions.
-- **Toolchains**: card-based visual runtime hub (interactive cards acting as primary navigation with
-  version counts and active app counts); selected runtime displays installed list (version, used by,
-  remove/update) + install control (select for managed, instructions for detected); build dependencies
-  card; job panel with live log (poll every 2 s while busy). The cards are `toolchains/RuntimeCards.js`;
-  the build and isolation dependency panels with their confirmations and the approval of required
-  package updates are `toolchains/DependencyPanels.js`.
-- **Settings**: form (port range, limits, applications per subscription, and "Updates": daily
-  checks, automatic installation, disabled while checks are off). The *Operations defaults* tab is
-  `settings/OpsDefaultsTab.js`, the server-wide webhook in it `settings/ServerWebhookSection.js`;
-  the conversion between `api/settings` and the flat form values (`ops_*`, `srv_*`) is in
-  `lib/settings.js`.
-- **Updater** (overview, administrators): an available release shows an info alert with the
-  release notes link and "Update now" (confirmation, then `api/update/install` and the admin job
-  panel). `api/update` is reloaded with the overview poll (15 s); a self-update that starts
-  elsewhere (another tab, CLI, automatic installation) is followed in the job panel. The page
+Routes (`extension.config.js`): `overview` (default, the Runway home), `toolchains`, `settings` (the
+Server page), `add` (the Add application wizard) and `domain` (the application page: `site_id`,
+`dom_id` or `domain=<name>`). Every route is a thin component wrapped with the SDK's `withRouter` by
+`withPage()`; the optional query parameters of each route are `URL_PARAMS` of `lib/urlState.js` (section
+2.2 of docs/UI-REDESIGN.md). Components use `@plesk/plesk-ext-sdk` exports (the ui-library through the
+SDK) and Runway's shared components of `ui/` (`PageShell`, `PageState`, `CardGrid`, `CardDrawer`,
+`ProgressDrawer`, `LogViewer`, `SaveBar`, `StatusBadge`, ...; docs/UI-REDESIGN.md section 9.4); pure
+models are in `lib/`, the pages in `home/`, `wizard/`, `app/` (`cards/`, `tasks/`, `views/`,
+`console/`), `server/` and `toolchains/`. Pages:
+
+- **Navigation** (administrators, `ui/RunwayNav.js`): a `nav` "Runway sections" with the links
+  Applications, Toolchains and Server (the open page `aria-current="page"`; below 560 px a menu of
+  the same links) and the job indicator of the administrator's background job at its end
+  (`lib/useAdminJob.js`: `api/job?job=admin` every 15 s, every 2 s while a run is queued or running,
+  the long log only while the drawer is open). The indicator opens the job drawer
+  (`ui/JobDrawer.js`, a `ProgressDrawer`; `?job=1` on all three pages), which never closes by itself
+  and says when an ended run started and finished; closing it gives the focus back to what opened
+  it, and where that cannot take it (the button that started the run waits for it, "View job" went
+  with the run's end, `?job=1` had none) to the indicator, else to the page's content area
+  (`returnFocus()` of `ui/focus.js`). The end of a run is one toast on whichever of the three pages
+  is open; the start is none (the drawer is the answer). The role of the user is remembered for the
+  page session (`adminRole()` of `lib/adminJob.js`), so the next page has its navigation from its
+  first frame. Customers have no navigation. The application page has "Runway" in the Plesk breadcrumb (`parent` in
+  `extension.config.js`) instead of a link of its own.
+- **The home** (`/overview`, the route `Overview.js` with `home/*`, docs/UI-REDESIGN.md section 2.3):
+  task shortcuts (`home/TaskShortcuts.js`: "Add an application", "Needs attention", and for
+  administrators "Install a runtime" and "Server"; hidden per account with "Hide shortcuts", shown
+  again in "View options"; below 768 px the last two behind "More shortcuts"), the attention queue
+  (`home/AttentionQueue.js`: at most three applications with their cause, "View logs" and "Start
+  again", then "Show all (N)"), and the list (`home/HomeList.js`, `home/AppList.js` on the library's
+  `List`): the applications (a domain without one is in the filter "Not set up"), sorted by
+  attention, then by name, 25, 50 or 100 a page (the account's `pageSize`), counted filters All,
+  Running, Stopped, Needs attention (the three buckets add up to All, `lib/overview.js`), "Not set
+  up", "Not applied yet" while any, the runtimes that occur, and a search over domain, runtime,
+  toolchain, port and application root. Filters, search, sort and page are in the address and a
+  bare `/overview` of the same page session restores them (`sessionStorage`
+  `runway.<userKey>.list`; "Clear filters" forgets it). A row: the name (a link to the application
+  page) with the site address or "Background worker", the state badge with the cause or "Not applied
+  yet" under it, the runtime and version, the memory, the next step (Restart and View logs as icon
+  buttons on a running row, Start, View logs, Set up) and a menu (Open application, Open site, View
+  logs, Build & restart, Restart, Stop). Every control of a row is named with its domain
+  (`aria-labelledby`). Restart and Build & restart of a row ask while the account is asked
+  (`confirmRestart`, else its mode; "Do not ask again"), Stop always. Bulk Start, Restart, Build &
+  restart and Stop work on the selection over every page ("Select all (N)" takes every application
+  the filters select), ask with the number and the first ten names, and run in sequential chunks of
+  `api/bulk-control` (10, or 5 for Build & restart, whose next chunk waits for the deploy jobs of the
+  last; `lib/bulk.js`) with "Done: N of M" (also said by the live region) and "Cancel the rest";
+  leaving the page meanwhile asks, the checkboxes are locked with their reason, and the rows of the
+  chunk in flight cannot be acted on. A failed row keeps its error until its next action; "Show
+  failed (N)" shows the failed ones; a stopped batch says "Cancelled. Done: N of M" first and keeps
+  the applications it did not reach selected. The focus is never dropped: a row's Start and Restart
+  stay with a spinner while they run, and a control that the next data takes away hands the focus to
+  the row's name, the bulk part or the toolbar (`HomeList.js` `focusTarget()`). The
+  footer: "Applications: N", the CPU and memory of every application (administrators,
+  `api/metrics?summary_only=1`), "Updated ...", the pagination. Polling (`home/useHomeData.js`):
+  `api/overview?server=0` every 15 s (30 s above 200 rows), updating cells without reordering (a
+  fresh sort that would differ shows "The list has changed." with Refresh; the rows stay while a row
+  menu or a question is open); `api/overview?server_only=1` and `api/update` every five minutes, on
+  Refresh and when a run of the administrator's job ends; `api/toolchains?available=0` once and after
+  such a run. A server without applications shows three step cards instead of the list; without any
+  domain the page says so (administrators get Plesk's "Add a domain"). A customer with one domain
+  gets that row without shortcuts, filters and bulk actions. The updater and the server facts are
+  cards of the Server page; the Server shortcut shows the server's state in one line, or
+  "Server setup: N of 4" while the first-run list of that page is open (the home then also reads
+  `api/settings` once, for the list's profile step).
+  Measured response time of `api/overview` in the test container: see *Scale of the home* below.
+- **Scale of the home** (measured in the test container, Plesk 18.0.83 in Docker on the
+  development machine: 500 domains with hosting, subdomains of one subscription; the applications
+  are workers that sleep; 30 requests of each kind after every deployment had ended):
+
+  | Applications | `api/overview?server=0` (the list, polled) p50 / p95 | `server_only=1` (the facts) p50 / p95 | full call p50 / p95 | answer of the list |
+  |---|---|---|---|---|
+  | 2 | 0.78 / 0.81 s | 0.21 / 0.21 s | 0.96 / 1.04 s | 282 KB |
+  | 50 | 0.83 / 0.85 s | 0.21 / 0.22 s | 1.01 / 1.03 s | 284 KB |
+  | 200 | 1.04 / 1.31 s | 0.25 / 0.33 s | 1.52 / 2.04 s | 288 KB |
+  | 500 (extrapolated) | about 1.5 / 2.2 s | about 0.3 / 0.5 s | about 2.6 / 4.1 s | about 294 KB |
+
+  The 500-application row is the line through 50 and 200: in the container every application save
+  took 6 to 11 s with 500 domains and rose with the number of units, so the 300 more would have
+  cost about an hour to create and half an hour to remove. Per domain the list costs about 1 ms
+  (one domain: 0.25 to 0.32 s, section 6), per application about 1.4 ms at the median and 3 ms at
+  the 95th percentile (the helper's `systemctl show` and the pending marker). The home sends the
+  full call never: its poll is `server=0`, the facts are `server_only=1` every five minutes.
+  **Budget:** the poll of the home answers within 1.5 s (p95) at 500 domains and 200 applications
+  and within 2.5 s at 500 applications; `server_only=1` within 0.5 s. Above 200 rows the home polls
+  every 30 s, so one open home keeps one PHP worker busy at most about 8 % of the time. A server
+  above the budget is the case for server-side paging (`api/overview?page=&per=&state=&q=&sort=`,
+  docs/UI-REDESIGN.md R7), which the client's model (`lib/overview.js`) is ready for. In the browser
+  the 500-domain home (the answer replayed) is ready 2.5 to 2.7 s after the navigation and renders 25
+  rows.
+- **Toolchains** (`/toolchains`, docs/UI-REDESIGN.md section 3.6): `Toolchains.js` is a thin
+  route, the requests are `toolchains/useToolchainsData.js` (`api/context` and
+  `api/toolchains?available=0`, again on Refresh and when a run of the job ends; the installable
+  versions of one runtime, `api/toolchains?runtime=<key>`, only when the install drawer needs them,
+  kept for the page session and read again with "Reload list"), the page `toolchains/ToolchainsPage.js`.
+  One row per runtime of the context (`toolchains/RuntimeList.js`, rows of `lib/toolchains.js`
+  `runtimeRows()`): "Installed: N" and "Used by: N" (a link to the home filtered by the runtime),
+  "Update" of an installed channel and "Add version"; the open row (`?runtime=go`, one at a time) has
+  the hint, the documentation and the versions (`toolchains/VersionList.js`: location with Copy,
+  "Used by: N" to the home filtered by that toolchain, "Update" of a channel, "Remove" of a version
+  Runway installed), and for PHP and Ruby how to add one (`toolchains/HowToAdd.js`, the helper's
+  `install_help` and `install_commands`). A version that applications use is not removed (the helper
+  refuses it): its question lists them and leads to them. The install drawer (`?task=install`,
+  `?task=install&runtime=rust`; `toolchains/InstallDrawer.js` and `toolchains/VersionStep.js`):
+  the runtime when it is not given, a searchable select with the first stable version preselected
+  (`defaultVersion()`: never a channel or a pre-release) and "Other version or channel" with a
+  field checked against the runtime's `version_re` (`installChoice()`); "Install" starts the job,
+  whose drawer takes the place of the install drawer. While the job runs, the buttons that would
+  start or change a toolchain say why they wait; "View job" in the toolbar opens the last run when
+  the navigation does not show it. While a build tool is missing, one line says so and leads to the
+  build tools card of the Server page.
+- **Server** (`/settings`, docs/UI-REDESIGN.md section 3.5): `Server.js` is a thin route (the route
+  component is `Server`, so the SDK's own title, the locale key `Server.title`, says "Server"),
+  the requests are `server/useServerData.js` (`api/overview?server_only=1` and `api/update` every
+  five minutes, `api/metrics?summary_only=1` every 15 s, `api/toolchains?available=0` and
+  `api/settings` once; "Check again" reads the facts of the health cards again (server, update,
+  metrics, toolchains), the end of a run of the job the server, the update and the toolchains;
+  `api/settings` is read again by the "Retry" of a policy card or drawer, and a save takes the
+  stored settings from its answer), the page
+  is `server/ServerPage.js`: the first-run "Server setup" list (`server/SetupHelper.js`; "Got it"
+  sets the preference `serverSetup`), "Server health" (`server/HealthCards.js`: build tools,
+  isolation tools, Runway, system, load) and "Policies" (`server/PolicyCards.js`: resource limits,
+  application ports, subscriptions, zero-downtime, defaults for new applications, the server-wide
+  webhook, updates; "Show all values" lists every value read-only). Each card opens its drawer as
+  `?card=<id>` (`ui/CardDrawer.js`; a policy card whose values could not be loaded opens a drawer
+  that says so, with "Retry"); the forms and views are `server/forms/`, one per card. A
+  policy card saves only its own keys that changed (`lib/settings.js` `cardBody()`; `api/settings`
+  keeps every missing key); the number fields show their ranges from `fieldLimits.settings`. The
+  resource profile is a choice of cards: choosing one lists the values it changes before "Use these
+  values" fills them in, and "Undo" puts them back until the save. The faces of the cards (badge,
+  lines, button) are `server/faces.js`.
+- **Updater** (the drawer of the `runway` card, `server/UpdateNotice.js` and
+  `server/forms/Runway.js`): an available release shows an info alert with the
+  release notes link and "Update now" (confirmation, then `api/update/install` and the job drawer;
+  disabled with its reason while another run of the job slot is going; the run it started counts as
+  its own from the first moment, before the first poll). `api/update` is reloaded
+  every five minutes, on "Check again" and when a run ends; a self-update that starts elsewhere (another
+  tab, CLI, automatic installation) is followed by the job indicator. The page
   remembers the installed version of its first `api/update` answer (module state: survives
   in-app navigation, resets on a reload) and asks to reload the page whenever the installed
-  version differs from it; `lastFailedVersion` equal to the available version shows a warning,
-  `updateSource` (test switch) another one. The server panel shows the Runway
-  version, the last check (time, "never" or the error) and "Check now"; the Toolchains page shows
-  the same admin job (`Common.jobTitle.self_update`).
-- **Domain**: status card (state label, facts, Start/Stop/Restart/Build & restart buttons; Start
-  and Restart are disabled while a deployment runs, a stopped app shows "stays stopped until you
-  start it", a tampered app an explanation of the containment),
-  project card (detection, "Create sample app", "Fetch binary from URL" drawers), settings form
-  with progressive disclosure (basic: enabled, runtime, toolchain, app root, listen/mode; "Advanced"
-  section: commands, env, mount path, static paths, health path, expected response content, health
-  watch, triggers, limits (admin)),
-  logs card (tabs app/deploy, auto-refresh), help card, danger zone (remove). The status card's
-  "Memory" fact is `memory_used_bytes` with "+ <size> file cache (the kernel frees it when memory
-  is needed)" (from 1 MiB on); for web and path applications whose cache is at least 256 MiB and at
-  least their own memory, a hint to let the web server serve big files (static paths, from the
-  document root it names). No button of the card is a ghost button: "Restart in place" looks
-  like Start, Stop and Restart ("Build & restart" is the primary one).
-  The app root hint says why the application belongs outside the document roots; while the typed
-  app root is a document root of the webspace or lies below one (`documentRoots`, as text), or is
-  the stored root that `appRootDocumentRoot` places in one (symbolic links resolved), a warning
-  under the field names the domain, a settings file of the runtime (`appsettings.json` for .NET,
-  else `.env`) and suggests `defaultAppRoot` (saving stays possible); the domain's own entry is
-  taken from the *Document root* field as typed. The static paths hint has an example
-  (`/assets/app.css` is `assets/app.css` in the document root) and refers to the *Document root*
-  field. Paths and file names reach the texts as `isolate()`d placeholders, never inside a
-  translation, so that they keep their direction in Arabic and Hebrew. Optional operations:
-  `domain/OperationsPanel.js`, its webhook notifications `domain/NotificationsSection.js`.
-- Scheduled tasks (tab *Scheduled tasks* next to *Optional operations*, configured applications,
-  `domain/SchedulesPanel.js`, pure helpers in `lib/schedules.js`): one form with a section per task
-  (name; schedule select with the presets `*:0/5`, `hourly`, `daily`, `weekly` and *Custom
-  expression*, which shows the expression as a code input, `dir="ltr"`; command as a code input;
-  timeout; enabled), *Add task* up to `limit`, *Save* and *Cancel*. Per saved task: the last run
-  (time, exit code and duration, timed out, could not be started, skipped with its reason, started
-  manually by the `isolate()`d actor), the next run, *Run now* and *View output* (`LogOutput`). Field
-  errors `tasks[<i>][<field>]` of `api/app/schedules` mark the fields (an expression error of a task
-  with a preset marks its select). Polls every 3 s while a task runs, else every 30 s.
-- Additional processes: the collapsible section *Additional processes* of the settings form (also
-  for workers; open while the application has some or a field error names one): a list editor with
+  version differs from it; `lastFailedVersion` equal to the available version, or a run followed on
+  this page that failed, shows a warning (with "View job" while the job slot still holds that run),
+  `updateSource` (test switch) another one. The drawer shows the Runway and helper versions, the last
+  check (time, "never" or the error) with "Check now" (answered on the card at once) and the last
+  background job with "View job"; the job drawer shows the self-update like any other run
+  (`Common.jobTitle.self_update`). On the home the Server shortcut says that an update is available,
+  or that the last one failed, also while the first-run list is open (its count is then the
+  shortcut's last line).
+- **The application page** (`/domain`, docs/UI-REDESIGN.md sections 2.4, 2.5, 5 and 6):
+  `Domain.js` is a thin route, the page is `app/AppPage.js` (its states in `app/AppPageStates.js`,
+  its hooks in `app/pageHooks.js`), its requests `app/useAppData.js` (`api/context`, `api/app` by id
+  or by domain name, `api/app/status` every 6 s, every 2 s while a deployment runs;
+  `api/app/operations`, `schedules` and `isolation` once after the first paint, again when a
+  deployment ends; `api/app/logs?lines=10` once per failure). The panel's page title and the document
+  title are the domain. The mode is Simple or Advanced (`ui/ModeSwitch.js` at the top, `app/mode.js`,
+  `app/useModeSwitch.js`): the `view` of the address, else Advanced for a `tab` of the address, else
+  the account's preference `view` (`api/prefs`), else Simple, so every account starts in Simple; the
+  skeleton stays until the context answered. The switch writes the mode into the address (an entry of
+  the history; the entry it leaves gets the old mode, so Back returns to it) and into the preference;
+  unsaved work of the console asks first. Both modes render the same registry (below), the same card
+  forms and the same task views; only the hosts differ (drawers in Simple, tabs and sections in
+  Advanced).
+- **Add application** (`/add` and a domain without an application in Simple mode; docs/UI-REDESIGN.md
+  chapter 4): `wizard/Wizard.js` on the model of `lib/wizard.js` (steps, defaults and the request
+  plan), `lib/wizardChecks.js` (what a step needs before "Continue"), `lib/wizardRuntimes.js` (each
+  runtime's state: ready, not installed with "Install" for administrators, not allowed by the plan,
+  with the reason) and `lib/wizardValues.js`; `AddApplication.js` is the route, which also chooses
+  the domain (the domains without an application, the one of the address or the last one chosen).
+  The steps are domain (`/add` only), code (your own code with what Runway found in the folder, the
+  folder changeable and inspected through `api/app?app_root=`; a sample application; a prebuilt binary
+  or archive from an https URL), runtime, run (start and build commands with the runtime's defaults,
+  what the domain serves: the whole site, a path or nothing for a worker) and review; the step is
+  `step` of the address. Nothing is sent before "Deploy application" (`api/app/save` without
+  `apply`, `api/app/sample`, or for a prebuilt binary `api/app/save` with `apply: "defer"` and then
+  `api/app/fetch`, since the helper refuses a download for a disabled application) or "Save without
+  starting" (the only one while the subscription's application limit is reached); the answers are kept in
+  `sessionStorage` (`runway.<userKey>.wizard.<site id>`) until then, typed answers ask before the
+  page is left, and an administrator installs a missing toolchain from the Runtime step in place (the
+  install drawer of Toolchains and the job drawer, `job` of the address). The application page then
+  opens with the deployment's progress (`app/useWizardArrival.js`); a download that failed at the end
+  is said above the hero until the application runs (`app/FetchFailedNotice.js`). "Configure
+  manually" opens the Settings tab of the console with the essential sections and "Save and deploy".
+- **The card registry** (docs/UI-REDESIGN.md chapter 3): `lib/cardRegistry.js` lists the 17 cards of
+  an application, in their groups ("Your application": source, commands, env, web; "Features":
+  triggers, zerodowntime, history, preflight, releases, health, processes, schedules, notifications,
+  backup; the administrator's limits and isolation; the danger zone), each with its title and benefit
+  line, its fields, its face (the facts of `summary()`; the state and the button by the shared rules of
+  `lib/cardRules.js`, whose words every card shares are `lib/catalogue.js`), and who may use it and
+  when; `lib/cardChecks.js` holds the client checks of the drawers, and `lib/cards.js` exports all of
+  it with `lib/cardContext.js` (what a card reads of the page's answers). `app/cards/index.js` attaches
+  the form of each card (`app/cards/*Form.js`), which `app/CardDrawers.js` shows in `ui/CardDrawer.js`
+  (`card` of the address) and the console's Settings tab in `ui/SettingsSection.js` (`section`). The
+  tasks (`lib/tasks.js`: deploy, progress, logs, command, rollback, usage, fetch, sample,
+  diagnostics, export, import, help and the actions of the hero) have one view each in `app/views/` and a drawer in `app/tasks/` (`task` of the address);
+  `taskState()` says where a task may open, and `lib/actions.js` decides the actions of a state (the
+  primary one, "More", what asks). `lib/targets.js` maps a link (a card, a task, a log) to its place
+  in either mode (`cardTarget()`, `taskTarget()`, `resolveTab()`, which also maps the tab ids of 1.5.0:
+  `status` to Overview, `project` and `operations` to Deployments, `schedules` to Tasks, `help` to
+  Overview with the help drawer). The Server page has its own registry of the same shape (`lib/serverCardRegistry.js`,
+  `lib/serverCardRules.js`, `lib/serverCards.js`).
+- **The save model** (docs/UI-REDESIGN.md chapter 7; `api/app/save` `apply`, section 6): what a
+  change of each field needs comes from the server (`saveModel` of `api/context`: nothing, live, a
+  restart or a build, and which fields may wait). `describeSave()` of `lib/saveModel.js` turns the
+  changed fields of a card or of the whole console into the effect line and the button labels ("Save",
+  "Save and restart", "Save and deploy", "Save, restart later"; words in `app/saveTexts.js`), also
+  for a stopped, disabled or deploying application; `lib/follow.js` lists the linked fields of other
+  cards that a change needs ("Also changes", with their old and new values, `ui/AlsoChanges.js`);
+  `lib/cardSave.js` and `lib/saveRequests.js` build one `api/app/save` with the changed fields only and
+  `apply` "auto" (or "defer" for "Save, restart later"), and `lib/consoleSave.js` sends the console's
+  changes with at most one request per endpoint, `app/operations` first. While a deployment runs, a save
+  without an effect on the process is queued (`lib/saveQueue.js`, `app/useSaveQueue.js`: sent when the
+  job ends; a refusal leaves the card in error with the values as the drawer's draft) and a restart or
+  build waits with its reason. What a deferred save left waiting is `pending` of the status
+  (`ui/PendingBanner.js`, the home's "Not applied yet"); the pending marker of the status wins over the
+  one of the page answer, which may be older. Enter never saves a drawer, Ctrl+S does (and asks the
+  restart question where one applies).
+- **Simple mode** (`app/SimpleView.js`): the status hero (`app/StatusHero.js`: one badge with state and
+  health, the site and the runtime, "Started", "Last deployment", the causes (`app/causes.js`) with the
+  administrator's link or, for a customer, "Your administrator has to fix this." and "Copy details", the
+  last ten log lines of a failed application, the next step, the actions with "More" (`app/HeroActions.js`,
+  `app/useHeroActions.js`), "Technical details"), pending changes, "Recommended next steps"
+  (`ui/Checklist.js`; "Hide" per application in the browser, "Hide for all applications" as the
+  preference `checklist`), the task cards, "Your application", "Features" (the rest behind "Show all
+  features (N)"), the administrator's cards (customers: "Managed by your administrator") and the danger
+  zone. Stop always asks, Restart and Build & restart ask in Simple and not in Advanced (the account's
+  "Do not ask again" wins); an action that starts a job opens the progress drawer in Simple, while
+  Advanced shows the deployment inline in its header. Below 768 px the actions are a sticky bar at the
+  end of the page (`ui/ActionBar.js`): the primary action and "More", whose menu starts with the
+  secondary actions. A `task` of the address opens only where `taskState()` lets it, in both modes (a
+  domain without an application has the help and the sample; a command waits for an active domain and
+  the end of a deployment); otherwise it leaves the address, or gives way to the card it needs. The
+  progress drawer without a job says "No deployment has run yet."; "The application was started.
+  There was nothing to build." only after a deployment of the page that started none. The card
+  "Resource usage" shows the processor (the latest sample of `api/app/metrics`, read every minute
+  while the application runs) and the memory; a limit of 0 reads "No limit" (the process limit "Set by
+  the system": Runway then sets no `TasksMax` and the system's own limit applies). The variables are
+  edited by `ui/KeyValueEditor.js` on `lib/env.js` (comments, blank lines, order and notation kept;
+  Enter moves on and never submits). The app root hint of the card Code and runtime says why the
+  application belongs outside the document roots; while the typed app root is a document root of the
+  webspace or lies below one (`documentRoots`, as text), or is the stored root that
+  `appRootDocumentRoot` places in one (symbolic links resolved), a warning under the field names the
+  domain, a settings file of the runtime (`appsettings.json` for .NET, else `.env`) and suggests
+  `defaultAppRoot` (saving stays possible). Paths and file names reach the texts as `isolate()`d
+  placeholders, never inside a translation, so that they keep their direction in Arabic and Hebrew.
+- **Advanced mode** is the console (`app/AdvancedView.js`): the compact header (`app/AppHeader.js`:
+  the state with its health, the site, the runtime, the actions, a running deployment inline with its
+  phase, the elapsed time and "View progress", and "?" for the help drawer) and the tabs Overview,
+  Deployments, Logs, Tasks and Settings from one array (`app/console/ConsoleTabs.js` on
+  `components/PageTabs.js`; the open one is `tab` of the address, the ids of 1.5.0 mapped, `tab=help`
+  the help drawer; below 560 px a menu with the open tab's name). The Overview tab
+  (`app/console/OverviewTab.js`) holds the failure block of a failed, tampered, unhealthy or
+  unreachable application (`app/console/FailureBanner.js`: causes, last log lines, the primary and the
+  first secondary actions, while the header and the sticky bar of a narrow screen keep only "More", so
+  the view has one primary button; the metrics start folded then), "Status"
+  (`app/console/StatusSummary.js`: health check with its last result, health watch, last deployment
+  with its result, time and duration, automatic restarts, zero-downtime, trigger files; "Technical
+  details" with the facts "Status" does not already show: the raw states, the exact times, where the
+  application listens (a customer reads "Unix socket" instead of the path), the memory with "+ <size>
+  file cache (the kernel frees it when memory is needed)" from 1 MiB on and the hint to let the web
+  server serve large files when the cache of a web application is 256 MiB or more and at least its own
+  memory, and, for administrators, the PID and the systemd units: the application's own or one per
+  zero-downtime instance with its slot and the serving one marked, then those of the additional
+  processes), "How your app is reached" (`app/cards/Reach.js`: site address, proxy target (for a
+  customer only a TCP address), `PORT`, `HOST` and `LISTEN_ADDR` or `RUNWAY_SOCKET`, health check
+  path), the processes (`app/console/ProcessesTable.js` on `processTable()` of `lib/workers.js`: the
+  main process, one row per zero-downtime instance that runs with the serving one marked, the
+  additional processes; state, memory, automatic restarts, the PID for administrators, "Logs" to
+  `tab=logs&process=<name>`) and the metrics (`app/views/MetricsView.js` with `ui/ChartCard.js`, the
+  range in the address). In the console `?task=logs`, `command`, `usage`, `rollback` and
+  `diagnostics` open their tab (`usage` focuses the heading of the metrics, `command` the heading of
+  "Run a command"), `?task=remove` the danger zone with "Remove" focused, `?card=<id>` the card's
+  section (`tab=settings&section=<id>`, Scheduled tasks the Tasks tab); the download, the sample, the
+  restore and the help stay drawers. A domain without an application has the Deployments and Settings
+  tabs only. The Settings tab (`app/console/SettingsTab.js` with `settingsParts.js`, `cardBody.js`,
+  `useSectionFocus.js`) has a section navigation with "Find a setting" (`ui/SectionNav.js`; a menu
+  below 992 px) and one section at a time (Code and runtime, Build and start commands, Environment
+  variables, Web access, Health check, Deployments with the triggers, zero-downtime, history, preflight
+  and releases folding, Additional processes, Notifications, Backup and recovery, Resource limits,
+  Application isolation, Danger zone) with the card forms of Simple mode inline. The changes of every
+  section are one page-level form (`app/console/useConsoleForm.js`, `lib/consoleForm.js`) saved by one
+  sticky save bar (`ui/SaveBar.js`, `app/console/ConsoleBar.js`: "Unsaved: ...", the effect of all
+  changes, the save buttons, "Review changes" (`ui/ReviewChanges.js`), "Discard"; a part the server
+  refuses keeps its changes and links to the field, `app/console/SaveFailures.js`); the isolation
+  policy keeps its own confirmed "Save and rebuild" (`app/console/IsolationSave.js`), the Danger zone
+  holds "Enable the application" and "Remove the application". A domain without an application gets the
+  essential sections with "Save and deploy". The Deployments tab (`app/console/DeploymentsTab.js`)
+  leads with the history: one row per deployment record joined to the retained release it ran
+  (`historyRows()` of `lib/operations.js`; the releases no record names get rows of their own, and
+  while only releases are kept the rows are the releases), on the library's List (`HistoryTable` of
+  `app/views/ReleaseHistory.js`: time, status, type, started by, duration, release, "View log" into the
+  Logs tab with `source=deployment&deployment=<id>`, "Roll back" where `rollbackOffer()` allows it,
+  whose question `release=<id>` opens), with a switch to the activity (`list=activity`, `type=`
+  filter, "Show more"), a notice with "Turn on" while history is off and "Configure" (the Deployments
+  section); below it the Source card (`app/console/SourceCard.js`: the application root, the document
+  root, what Runway found, the trigger files, "Download a binary" and the sample in its menu) and the
+  preflight checks (`app/views/DiagnosticsView.js`). The Logs tab (`app/console/LogsTab.js`) is
+  `app/views/LogsView.js` as tall as the window allows; the Tasks tab (`app/console/TasksTab.js`) has
+  "Run a command" (`app/views/CommandRunner.js`, folded behind its heading) above the scheduled tasks
+  (`app/views/ScheduleList.js`) with their own save bar (`app/console/useTasksForm.js`: one request for
+  every changed row, a question before a save that deletes). The Server page's "Edit all policies on
+  one page" (`/settings?view=advanced`, `server/PoliciesInline.js`) shows every policy form inline with
+  the same save bar and one request.
+- **How deployment works** (`app/tasks/HelpDrawer.js`, task `help`: "More tasks" in Simple, "?" in the
+  console's header): the two trigger commands to copy and the Plesk Git hint, "Releases and rollback",
+  "Notifications" and "Scheduled tasks" with "Open" for their cards, the variables Runway sets, the
+  runtime's documentation and "What moved", which links to the release notes of 1.6.0 (the "What
+  moved" table of `CHANGELOG.md`).
+- Scheduled tasks (the card *Scheduled tasks* in simple mode, the Tasks tab of the console; configured
+  applications; `app/views/ScheduleList.js`, pure helpers in `lib/schedules.js`): one row per task with
+  its schedule as cells (frequency, weekday and time, the expression as code), the last run (time,
+  exit code and duration, timed out, could not be started, skipped with its reason, started manually
+  by the `isolate()`d actor), the next run, an on/off switch, *Run now* and *View output*; *Edit* opens
+  a row in place (name, the schedule builder of `ui/ScheduleBuilder.js`, command as a code input,
+  timeout), several at once; *Remove* marks a stored row until the save; *Add task* up to `limit`; one
+  save sends the whole list and asks before it deletes tasks. Field errors `tasks[<i>][<field>]` of
+  `api/app/schedules` are mapped to the rows that were sent. Polls every 3 s while a task runs, else
+  every 30 s, while the list is on screen.
+- Additional processes: the card *Additional processes* (its drawer, and the section of the
+  console's Settings tab; also for workers): a list editor with
   the name (`dir="ltr"`), the command (code input, `dir="ltr"`), *Enabled* and *Remove process* per
   entry, *Add process* up to 5 (`lib/workers.js`); the save body always sends `workers`. Field errors
   `workers[<i>][<field>]` mark the fields, `workers` shows above the list. With zero-downtime
-  deployments on, a note says that the processes restart in place after a switch. The status card
-  has a row *Additional processes* with each process's state (*Disabled* for one that is off), PID,
-  memory and automatic restarts (locale namespace `Domain.workers.*`).
-- Document root: the text field *Document root* in "Advanced", right above *Static paths*, hidden
-  for workers (code input, `dir="ltr"`, placeholder `httpdocs`), filled with `domain.documentRoot`.
+  deployments on, a note says that the processes restart in place after a switch. The processes
+  table of the console's Overview tab lists each process's state (*Disabled* for one that is off),
+  memory, automatic restarts and, for administrators, PID (locale namespace `Domain.workers.*`).
+- Document root: the field *Document root* of the card Web access (and of its section of the
+  Settings tab), right above *Static paths*, hidden for workers (code input, `dir="ltr"`, placeholder `httpdocs`), filled with `domain.documentRoot`.
   Hint: the web server serves the static paths (and in path mode the rest of the site) from this
   folder; it is the domain's document root in Plesk, the same setting as in its hosting settings;
   example with `isolate()`d paths (application root `apps/example.com`, document root
@@ -836,14 +1236,15 @@ Routes (`extension.config.js`): `overview` (default), `toolchains`, `settings`, 
   `{documentRoot}`: no build, no restart (§6). The typed value replaces the domain's root in the
   application root's `appRootInDocroot` warning only while it would be sent. Live notes under the
   field: in path mode the warning that the document root also serves the rest of the site outside
-  the mount path; for a document root inside the application root of a runtime with builds, the
-  note that Runway makes the files there readable for the web server after every build and
-  download and when the document root changes here, except names that start with a dot (such as
-  `.htaccess`) and the targets of symbolic links, which the user makes readable
-  (`Domain.form.documentRootBuildChmod`, no parameters: no command to copy); and *Suggestion:
-  <path>* with the button
-  *Use it* (fills the field) for the first entry of `documentRootSuggestions[<runtime>]` while the
-  typed application root is the inspected one and the suggestion differs from the field.
+  the mount path, and *Suggestion: <path>* with the button *Use it* (fills the field) for the first
+  entry of `documentRootSuggestions[<runtime>]` while the typed application root is the inspected one
+  and the suggestion differs from the field. For a typed document root strictly inside the stored
+  application root, the field's description (after the hint) adds the note that Runway makes the
+  files there readable for the web server after every build and download, when the document root
+  changes here and about once a minute while the application is enabled, except names that start
+  with a dot (such as `.htaccess`) and the targets of symbolic links, which the user makes readable
+  (`Domain.form.documentRootBuildChmod`, no parameters; the README, "Static files and the document
+  root", has the rules).
 - **Panel integration** (`hooks/CustomButtons.php`): the navigation entry "Runway" (`nav.png`, the
   white mark: every view draws its navigation on a dark sidebar) in four places, one per view:
   `PLACE_ADMIN_NAVIGATION` (Service Provider view, section Server Management),
@@ -869,26 +1270,72 @@ Routes (`extension.config.js`): `overview` (default), `toolchains`, `settings`, 
   colours and a black mark would vanish there. Its hover text is the button title ("Runway"):
   Plesk 18.0.82 accepts no callable title, and a per-row `tooltip` or `additionalComments`
   callable reaches the list data but is not shown.
-- Expected response content: the text field *Expected response content* right below the health
-  check path (not for workers; `dir="ltr"`, monospace, placeholder `{"status":"ok"}`); its hint
+- Expected response content: the field *Expected response content* of the card Health check, right
+  below the health check path (not for workers; `dir="ltr"`, monospace, placeholder `{"status":"ok"}`); its hint
   explains both modes with the examples `{"status":"ok"}` (JSON: the keys and values must be
   present, spacing and order do not matter) and `Healthy` (text: must appear in the response,
   case-sensitive), both passed as `isolate()`d params. While the health check path is empty the
   field is disabled with the note *Enter a health check path first* (`Domain.form.healthNeedsPath`),
   unless it still holds a value (it can then be cleared; the save answers `errorHealthMatchPath`).
-  The status card's health row translates the codes `http_match`, `body_mismatch` and
+  The health check's row of the status translates the codes `http_match`, `body_mismatch` and
   `body_not_json` (`Domain.status.healthDetail.*`).
 - Health watch: the checkbox *Restart when the health check keeps failing* below the expected
   response content (not for workers) with *Check interval* and *Failed checks in a row* while it is
   on; disabled with the same note while the health check path is empty, unless it is checked (so
-  it can still be turned off); the status card's row *Health watch* shows the setting, the failed
+  it can still be turned off); the row *Health watch* of the console's Status shows the setting, the failed
   checks in a row so far, the last restart with its reason (the `health_code` texts) and the pause
   after 3 restarts within an hour.
 - Polling pauses when `document.hidden` except for 2 min after a user action; status updates
-  every 6 s (2 s while a job runs). Confirmations use ui-library `Dialog`, never `window.confirm`.
-- Status freshness (`useAppStatus`): the domain card shows the time of the last successful status
-  poll or page snapshot, and a warning with the error when a refresh fails. The last snapshot and
-  its timestamp stay visible; a successful poll or page reload clears the warning. Local queued-job
+  every 6 s (2 s while a job runs); every interval is in `lib/intervals.js`. A resource that is
+  polled (`lib/usePolledResource.js`) shows a skeleton on its first load only: a poll changes
+  nothing but the data, and Refresh buttons spin only after a click. A log is loaded and polled only
+  while its view is open (the drawer "View logs" or the Logs tab). Confirmations use ui-library `Dialog`, never
+  `window.confirm`.
+- Address state (`lib/useUrlState.js`, `lib/urlState.js`, `lib/router.js`; docs/UI-REDESIGN.md
+  section 2.2): parameters are written through the router, never with `history.replaceState`. Each
+  parameter has a kind: a tab, a mode or a page of the home is a new history entry; a filter, a
+  search, a section, a step of the wizard or the options of a log replace the entry; a card, a task, a
+  release question or the job drawer is an overlay that Back closes. A default is never written into
+  the address. The application page keeps its tab in `tab` (`overview`, `deployments`, `logs`, `tasks`,
+  `settings`; the ids of 1.5.0 mapped by `resolveTab()`), the Settings section in `section`, the log in
+  `source`, `process`, `lines`, `q` and `deployment`, and the metrics range in `range`. A change the
+  page makes by itself (the jump to the build log after an action) is left out while it would ask the
+  leave guard; a change made right after a save or a discard (`force`) passes the guards. `build.py
+  --check` fails when `main.js` does not contain exactly one copy of the router.
+- Leave guard (`lib/useLeaveGuard.js`, `ui/LeaveGuard.js`, `lib/draftStore.js`, `lib/useDirtyForm.js`):
+  the card drawers, the console's Settings tab, its isolation policy and its scheduled tasks, the
+  wizard, the Server page's drawers and its "Edit all policies on one page" register their unsaved
+  changes (compared as a save would send them), and the home a bulk action while it runs; while one
+  is unsaved, another tab or mode, any link of the document that leads elsewhere in the tab (Runway's,
+  the breadcrumb, the panel's own single-page navigation), Runway's navigation in code and the
+  browser's Back and Forward ask "Leave without saving?" (the Navigation API cancels a step before
+  anything moves; without it the `popstate` step is taken back), and `beforeunload` covers reloads and
+  other documents. A form that goes away dirty without "Leave" keeps its values in memory (never in
+  the browser's storage: they can hold secrets) and offers "Restore unsaved changes" when it is shown
+  again in the same page session, until the form is saved: `settle()`, which every form calls when its
+  save went through, discards the kept values and the notice. The panel's router reloads the document
+  when `popstate` brings it a path it did not see (it does not hear the SDK router's `pushState`), so
+  the first Back on a page reached through a Runway link reloads it; the address keeps the tab.
+- Preferences (`lib/usePrefs.js`; `api/prefs`, §6): the choices of the account as `api/context`
+  carries them win on load; a change shows at once, is kept in `localStorage` under
+  `runway.<userKey>.prefs` together with the keys the server has not confirmed yet, and is sent
+  to `api/prefs` (at most one request per account at a time: the keys changed meanwhile go together
+  once the answer is there, and a key counts as confirmed only when the answer holds the value
+  sent; a failure is never shown and its keys go with the next change or the next page load). While an administrator is logged in as a customer (`prefsReadOnly`) a
+  change lasts for the page session and nothing is stored or sent. Every hook of the page that
+  shows the same account follows a change at once. Without `userKey` (an older API) nothing is
+  stored either. The application page also opens by name (`/domain?domain=<name>`, §6): its first
+  request is `api/app?domain=`, every later one uses the id of that answer, the page's reloads included.
+- Feedback (`lib/useNotify.js`): the result of an action is a toast of the panel (at most three
+  at a time), said once by the page's polite live region (the toast's own `role` is removed; an
+  open dialog holds the live region while it is open). A failure whose message has a `code` shows
+  that sentence; any other shows "Runway could not complete the request." with the message under
+  it. The toast of a bulk action that failed on some applications does not close by itself; the
+  next bulk action takes it away. Job transitions (deployment, administrator job, self-update)
+  go through `lib/useJobWatcher.js`.
+- Status freshness (`useAppStatus` of `lib/hooks.js`): when a refresh of the status fails, the status
+  hero shows a warning with the error and the time of the last successful status poll or page
+  snapshot, whose data stays visible; a successful poll or page reload clears the warning. Local queued-job
   hints do not mark data fresh. Sequence guards ignore responses superseded by another request, a
   page snapshot or a domain change, and responses after unmount.
 - API deadlines (`lib/api.js`) cover the headers and the entire response body: 30 s for GET
@@ -902,7 +1349,13 @@ Routes (`extension.config.js`): `overview` (default), `toolchains`, `settings`, 
   other 30 machine-translated and reviewed). Texts produced by the helper are translated through
   their keys (`hint_key`, `title_key`, `listener_code`, `health_code`) with the English text as
   fallback; the API client's own errors use `Common.requestFailed`/`Common.unexpectedResponse`/
-  `Common.requestTimeout`.
+  `Common.requestTimeout`. The texts of the UI library's own components that a page shows (the
+  close buttons of a toast, a dialog and a drawer, the sort buttons and the pagination of a list, the
+  view of a filter without result, the button of a collapsible panel) are in the same files under the
+  library's own keys (`List.sort`, `Pagination.itemsPerPage`, ...; the list is `lib/libraryTexts.js`):
+  the SDK hands the library Runway's strings, and a library text missing there falls back to the
+  library's own messages, which follow the panel's language only where the panel set it for the
+  library. `scripts/ui-checks.ts` reports a library text left in English like one of Runway's.
 
 ## 9. CLI (`pm_Hook_ApiCli`, `plesk ext runway ...`)
 
@@ -940,11 +1393,47 @@ does).
   responses, the status card warning and polling after a timeout, the settings form conversion
   and the dependency, runtime card and webhook panels; it needs no Plesk server. Component tests
   mock `@plesk/plesk-ext-sdk` through `tests/frontend/sdk-mock.js` (Bun fixes a mocked module's
-  export names at its first mock, so every file mocks the same names).
+  export names at its first mock, so every file mocks the same names). The pure models of the
+  interface redesign (`lib/appStatus.js`, `actions.js`, `saveModel.js`, `saveQueue.js`,
+  `follow.js`, `cards.js`, `serverCards.js`, `catalogue.js`, `wizard.js`, `overview.js`, `bulk.js`;
+  UI-REDESIGN.md section 9.5) are tested table by table against the API answers of the demo data, captured for
+  the administrator and for a customer in `tests/frontend/fixtures/demo-*.json` (`bun run
+  fixtures`: `scripts/refresh-fixtures.ts`, GET requests against the test container; the rules
+  that keep a refresh consistent are tested by `refreshFixtures.test.js` without a panel), with the
+  states the demo data does not have as edited copies (`fixtures/index.js`) and a 500-row list
+  generated from a captured row. `tests/test_check_locales.py` covers the locale check's own
+  rules for keys in data (`k('...')`) and its reading of `ar` and `he-IL`, where a path, address or
+  file name inside a sentence must be isolated (U+2066 ... U+2069) or the browser draws it out of
+  order (`direction_errors()`, docs/GLOSSARY.md "Right-to-left locales"). The shared components whose risk is the library's own
+  behaviour run on the real UI library in jsdom (`realLibrary.js`): the drawer of a card with its
+  form, footer, closing question, Enter and Ctrl+S (`cardPrimitivesLibrary.test.js`), the
+  progress drawer and the form primitives (`primitivesLibrary.test.js`).
+
+- PHP contracts without Plesk (`php:7.4-cli` and `php:8.2-cli`, stand-ins for Plesk's classes):
+  `tests/php/core.php`, `operations.php`, `isolation.php`, `saveapply.php` and `apiadditions.php`. `saveapply.php` drives the
+  real `ApiController` with a scripted helper behind `pm_ApiCli::callSbin()`: the field table of
+  *Save and apply* (§6) against `config()` and `limits()`, every apply mode with the helper calls
+  and web server regenerations it may make, the pending marker through every event that clears
+  or keeps it, the error codes, the overview's row fields and the log filter; `uiState()` runs
+  against `tests/frontend/fixtures/stateRows.json`, the rows the frontend's status model shares.
+  `apiadditions.php` drives it the same way for the interface preferences (`api/prefs`, the prefs
+  of `api/context`: unknown keys and values, one account against another, a session logged in as
+  the customer, malformed stored values, a request that reads a stale cache, five processes that
+  write at once through `tests/php/prefs-writer.php`, removal with the client and on uninstall),
+  the inspection of a
+  typed folder (`api/app?app_root=`: `..`, absolute paths and symbolic links refused before
+  anything is read), the limit defaults and overrides, `fieldLimits` against the validation, and
+  domain names instead of ids with and without access.
 
 - Local: `plesk/plesk` container (`scripts/plesk-dev.sh`), `tests/helper-smoke.sh` (root helper,
   fake domain id 999 with the reconcile pause flag), `tests/api-smoke.sh` (login link → cookies →
-  API calls; also the navigation entry of the Service Provider and the Power User view, no Runway
+  API calls; `RUNWAY_SMOKE_ONLY=saveapply` runs only its save and apply checks, which need no
+  network: live, restart, build and deferred saves with the main PID, the generated nginx
+  configuration and `MemoryMax` of the unit compared before and after, refusals while a deployment
+  runs, Start of a running application that keeps the pending marker, a trigger-file restart
+  that resolves it (one touch while `tmp/deploy.txt` does not exist), a live save that restarts
+  neither the process nor a trigger watcher, a server policy change that a
+  save without changes applies, and the log of one process; also the navigation entry of the Service Provider and the Power User view, no Runway
   tab on a subscription's page and the icon of a domain row, read from the JSON of the panel
   pages; document roots of the domain and the scratch subdomain changed through the API, checked
   in Plesk and through nginx, and restored, also by the cleanup trap), `tests/customer-smoke.sh`
@@ -1498,7 +1987,7 @@ may bind only their own port (`SocketBindAllow=tcp:<port_a>` or `tcp:<port_b>`,
 
 ### 12.9 Limits and administrator control
 
-Server settings (*Runway > Settings*, section "Zero-downtime deployments"):
+Server settings (*Runway > Server*, card "Zero-downtime deployments"):
 
 | Key | Meaning | Default |
 |---|---|---|
@@ -1565,7 +2054,7 @@ UI:
   go through `Mono` (`dir="ltr"`).
 - Logs card: unchanged tabs; for switchable applications a muted hint "Both versions write here; the
   prefix names the slot".
-- Server settings page: section "Zero-downtime deployments" with the three settings.
+- Server page: card "Zero-downtime deployments" with the three settings.
 - New texts: en-US and tr-TR; the other 30 locales follow (until then `tests/check_locales.py`
   reports only their missing keys).
 
@@ -1650,7 +2139,11 @@ rollback limitations, storage layout and validation coverage.
 `api/app` additionally returns `planPolicy` (null while disabled). `apps-list` includes helper
 resource `limits` for Reconcile. Plesk permissions `runtime_<key>` and limits `app_count`,
 `app_memory_mb`, `app_cpu_percent`, `app_tasks` are ignored until server setting `planPolicies`
-is enabled. Effective caps reach the helper without overwriting requested admin limits.
+is enabled. The runtime permissions follow the helper's runtime list (`Policies::runtimes()`), so a
+runtime it adds gets its permission too: the Permissions hook, which Plesk calls on almost every
+panel page, reads the keys that `Runtime::all()` last received (server setting `runtimeKeys`,
+refreshed by every Runway request and by post-install) and never starts the helper itself; the
+nine built-in permissions stay declared whatever that list holds. Effective caps reach the helper without overwriting requested admin limits.
 Reconcile reapplies/restarts when managed resource limits differ; runtime permission revocation
 alone does not stop existing applications.
 

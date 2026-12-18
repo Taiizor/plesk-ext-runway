@@ -14,6 +14,186 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
 
 ### Added
 
+- **A new interface: the guided task flow** ([docs/UI-REDESIGN.md](docs/UI-REDESIGN.md) is its
+  specification, [docs/DESIGN.md](docs/DESIGN.md) section 8 describes it as built). "What moved" below
+  says where the pages, tabs and buttons of 1.5.0 went; the help (**How deployment works**) leads to it.
+  - **Navigation.** Administrators move between **Applications**, **Toolchains** and **Server** with one
+    navigation at the top of each page (a menu below 560 px) instead of the Toolchains and Settings
+    buttons and the "Back to Runway" links. A job indicator at its end follows a running toolchain,
+    dependency or update job on all three pages and opens its progress with the live log, which stays
+    open when the job ends, with one notification at its end. The application page has "Runway" in the
+    Plesk breadcrumb; its title is the domain.
+  - **The Runway home** (`/overview`): task shortcuts (**Add an application**, **Needs attention** with
+    the count, for administrators **Install a runtime** and **Server**; **Hide shortcuts**), an
+    attention queue with the cause of each application that needs attention (an exit code, a crash, a
+    timeout, memory, a stopped additional process) and **View logs** or **Start again**, and the list:
+    applications sorted by attention, counted filters **All**, **Running**, **Stopped** and **Needs
+    attention** that always add up, **Not set up** (the domains without an application), **Not applied
+    yet**, a runtime filter, a search that also finds the toolchain, the port and the application root,
+    sorting and pages of 25, 50 or 100; filters, search, sort and page are in the address and are
+    restored on the way back. A row shows the state with its cause, the runtime, the memory, its next
+    step and a menu; every control of a row is named with its domain. **Restart** and **Build &
+    restart** ask unless the account chose **Do not ask again** (**View options** changes it back).
+    Bulk **Start**, **Restart**, **Build & restart** and **Stop** work on a selection across pages
+    (**Select all (N)**), ask with the number and the first ten names, run in chunks with "Done: N of M"
+    and **Cancel the rest**, keep the error of every failed row (**Show failed (N)**), and no longer
+    stop at 50 applications; leaving the page while one runs asks first. Polling updates the rows in
+    place ("The list has changed." offers a re-sort). A server without applications shows three first
+    steps; a customer with one domain sees just that application.
+  - **Add application** (`/add`, also **Set up** of a row and the page of a domain without an
+    application): a wizard of the domain, the code (your own with what Runway found in the folder, a
+    sample application, or a prebuilt binary or archive from an https URL), the runtime (one that
+    cannot be chosen says why; administrators install a missing one in place), how the application
+    starts and what the domain serves, and a review that says what happens, with **Deploy
+    application** and **Save without starting**. Nothing is saved before that; the answers survive a
+    reload, leaving with typed answers asks, the application limit and a missing runtime are said on
+    the first step, and **Configure manually** opens the form of Advanced mode.
+  - **The application page** (`/domain`) has two modes, **Simple** and **Advanced**, remembered per
+    account; every account starts in Simple. Simple mode: one status with its health, the cause in
+    plain words (with the last log lines of a failed application), the next step and the actions in one
+    place (**Stop** always asks; **Restart** and **Build & restart** ask in Simple and not in Advanced),
+    a banner for saved changes that wait for a restart, **Recommended next steps**, and the tasks,
+    settings and features as cards (**Your application**, **Features**, the administrator's cards and
+    the danger zone). A customer whose problem only the administrator can fix reads so, with **Copy
+    details**. A deployment shows its progress in a drawer (Simple) or in the header (Advanced). Below
+    768 px the actions are a bar at the bottom: the primary action and **More**.
+  - **Cards with drawers.** Code and runtime, Build and start commands, Environment variables (the
+    editor keeps comments and order, masks values, searches and imports a `.env` file), Web access,
+    Health check (**Test endpoint**, the health watch), Deploy triggers (the commands to copy),
+    Zero-downtime deployments (**Restart now** while a switch is due), Additional processes, Scheduled
+    tasks, Deployment history, Preflight checks (**Run diagnostics**), Releases and rollback,
+    Notifications (**Test webhook**, the events in four groups, **Failures only**), Backup and
+    recovery (Export asks when the file holds secrets; Restore checks the file in the browser and lists
+    what changes), and for administrators Resource limits (**Use the server default**) and Isolation
+    (**Save and rebuild**, always confirmed); **Disable or remove** confirms both (Remove needs "I
+    understand" and keeps the files). Customers see their limits and isolation as text.
+  - **One save model.** Before a save, a line and the button say what it does to the application: in
+    effect at once, a restart (**Save and restart**), a rebuild (**Save and deploy**) or nothing until a
+    stopped application starts (**Save**); variables and commands of a running application can wait
+    for the next restart (**Save, restart later**, then a banner until it happens). Settings of other
+    cards that a change also needs are listed with their old and new values and can be kept; a save
+    sends only what changed; during a deployment a change that does not touch the application is saved
+    when the deployment ends, and the rest waits with its reason. Enter never saves, Ctrl+S does, and a
+    changed drawer asks before it closes. Number fields show their allowed range.
+  - **Tasks.** **View logs** (the application log, also of one process, the build log or one
+    deployment's stored log, with **Live**, search with next and previous match, server or your own
+    time, copy, download and full screen; it pauses when you scroll up and counts the new lines), **Run
+    a command** (exit code, duration and output), **Resource usage** (four tiles with one range and the
+    charts), **Download a binary**, **Create a sample application** (it lists the files already in the
+    folder), **Roll back** and **How deployment works**.
+  - **Advanced mode** is a console: a compact header with the state, the actions, a running deployment
+    with its phase and "?" for the help, and the tabs **Overview** (the status with the health check,
+    the last deployment and the trigger files; how the application is reached with copyable values; its
+    processes, each zero-downtime instance with the serving one marked and a Logs link per process; the
+    metrics; a failed or unhealthy application shows the cause, the last log lines and its actions
+    first), **Deployments** (the history joined with the releases, a failed deployment marked, **View
+    log**, **Roll back** where a release can be activated, the activity with a filter by event type,
+    where the code lives and the preflight checks), **Logs** (as tall as the window), **Tasks** (**Run a
+    command** and the scheduled tasks, whose edited rows are saved together and ask before a save that
+    deletes) and **Settings** (the forms of the cards as sections with **Find a setting**, and one save
+    bar for the changes of several sections with their effect, **Review changes** and **Discard**: one
+    restart for all of them, a part the server refuses keeps its changes and links to the field).
+    Switching modes or leaving with unsaved changes asks; a link to a card, a task or a log opens its
+    place in either mode. A domain without an application gets the manual form with **Save and
+    deploy**.
+  - **The Server page** (`/settings`, formerly Settings): **Server health** with the build tools
+    (**Install missing** lists what it installs), the isolation tools, Runway itself (versions, **Check
+    now**, the release notes, **Update now**, the last background job), the system and the load;
+    **Policies** with resource limits, application ports, subscriptions, zero-downtime deployments, the
+    defaults for new applications, the server-wide webhook and updates, each with its own drawer and
+    save that sends only what changed (`/settings?card=ports` opens one), or all of them on one page
+    with one save bar (**Edit all policies on one page**). A resource profile lists the values it changes
+    before **Use these values**, with **Undo** until the save; **Show all values** lists every policy;
+    a **Server setup** list leads a new server through its first steps and is counted by the home's
+    **Server** shortcut, which names an available or failed update first.
+  - **Toolchains**: one list of the runtimes instead of nine cards. Each row says **Installed: N** and
+    **Used by: N** (a link to those applications on the home) and opens in place to its versions with
+    their location, use and **Remove**; PHP and Ruby say how to add a version, and a channel such as
+    Rust stable is updated from its row. **Add version** and **Install a runtime** open one drawer with
+    the newest stable version preselected (never a channel or a pre-release) and a checked field for any
+    other version or channel; the job's progress takes its place. Removing a version that applications
+    use lists them instead of failing. A missing build tool is said in one line with a link to its card.
+  - **Feedback.** Unsaved changes are no longer lost without a question: another tab, any link (also
+    the breadcrumb and the panel's navigation), Back and Forward ask "Leave without saving?", a reload
+    asks through the browser, and a form that was left unnoticed offers **Restore unsaved changes** until
+    it is saved. The open tab, card, task, log and filters are part of the address, so a reload keeps
+    them and Back returns. Results of actions are notifications where the user is (at most three, said
+    once to screen readers) instead of an alert at the top of the panel. Every page loads as a skeleton
+    of itself; a page that cannot load shows one plain sentence with **Retry** and **Back to
+    applications**, the server's answer folded under **Technical details** with **Copy details**; a part
+    that fails to render says so with **Retry** while the rest keeps working; a customer who opens
+    Toolchains or Server reads "This page is for server administrators." with a way back.
+  - **Accessibility and languages.** Every task works with the keyboard, the focus is visible and is
+    never dropped when a control goes away; texts, borders and focus rings keep their contrast in the
+    light and the dark theme (`bun run test:a11y` checks both and a keyboard pass); the bottom bar of a
+    narrow screen never covers the focused control. Charts have a value axis, the application's limit as
+    a dotted line, the second series dashed, **View as table**, a summary for screen readers and a cursor
+    for the arrow keys, with a palette of at least 3:1 contrast. In Arabic and Hebrew paths, addresses,
+    file names and sizes keep their order. The texts of the interface library's own controls follow the
+    panel language, and every new text is translated in all 32 languages (Turkish written by hand).
+- API for the new interface (all additive: a caller that sends and reads nothing new sees the old
+  behaviour; [docs/DESIGN.md](docs/DESIGN.md) section 6):
+  - `POST api/app/save` accepts `apply`: `full` (the default: build or restart whatever changed),
+    `auto` (the smallest sufficient step for the fields that changed: nothing, a render that does
+    not touch the process, a restart, or a build; it never starts an application the user
+    stopped) and `defer` (stored and rendered now, restarted or built later; only for the
+    variables, the start command and the build command of a running application). The answer adds
+    `effect`, `changed`, `applied` and `pending`. A save whose changed fields do not touch the web
+    server no longer regenerates the domain's web server configuration with `auto` (about 0.4 s
+    instead of 5 s and more in the test container).
+  - Pending changes: what a deferred save left waiting for a restart or a deployment is reported
+    as `pending` by `api/app`, `api/app/status` and the rows of `api/overview`, and resolved by
+    restarts and builds from the panel and, through the status, by those outside it (CLI, trigger
+    file, crash restart, reboot). **Start** of an application that already runs resolves nothing
+    (its process keeps the old values); a disabled application and a first save leave nothing
+    waiting.
+  - `GET api/context` adds `saveModel` (what a change of each field needs, and what may wait);
+    `GET api/app` adds `appLimit` (the subscription's limit of enabled applications and its use),
+    `serverWebhook` and `policyDrift` (the next save also applies changed server limits or plan
+    caps, also a save that changes nothing else).
+  - `GET api/overview`: rows add `result`, `startLimitHit`, `stopped`, `processesFailed` and
+    `pending`; `server=0` leaves the server facts out and `server_only=1` answers them alone.
+  - Error answers carry `code` and `params` where a client reacts to the kind of refusal
+    (`deployment_running`, `operation_in_progress`, `stopped_meanwhile`, `access_denied`,
+    `not_found`, `not_configured`, `plan_runtime`, `max_apps`); the message stays the translated
+    sentence. A customer who opens a domain of another account now reads "This domain was not
+    found or you cannot manage it." with a way back; the API answers such a domain exactly like
+    one that does not exist (`not_found`), so the answers do not tell which domain ids the server
+    has.
+  - `GET api/app/logs` and `api/app/log-download` accept `process` (`web` or the name of an
+    additional process; helper `app-logs` `process`) and return the log of that process alone.
+    An additional process can no longer be named `web`.
+  - The plan permissions of the runtimes follow the helper's runtime list instead of a fixed list
+    of nine, so a runtime added later gets its permission.
+  - Interface preferences per account: `GET`/`POST api/prefs` (the mode of the application page,
+    the restart question, the shortcut row and the page size of the home, the recommended next
+    steps and the Server page's first-run helper; unknown keys or values are refused and nothing is
+    stored), and `api/context` carries them with `userKey` (the account's key in the browser's
+    storage) and `prefsReadOnly`. They belong to the Plesk account (stored as its client
+    settings, one per chosen key, so changes made at once in several tabs or browsers are all
+    kept), and every browser of the account sees the same; while an administrator is logged in as
+    a customer the customer's preferences are shown and a change is not stored. They are removed
+    with the customer or reseller and when Runway is uninstalled. In the browser a change shows at
+    once, is kept under the account's key until the server's answer confirms that very value, goes
+    to the server one request at a time (so an earlier choice never lands after a later one), and
+    a failed save is sent again with the next change or page load instead of being reported.
+  - `GET api/app?app_root=<folder>` describes another folder of the home directory (project
+    detection, default commands, document root suggestions; `inspectedRoot` names it; a file is
+    told from a folder that does not exist yet, `inspect.not_dir`) without changing anything;
+    `..`, an absolute path outside the home directory and a symbolic link on the way are refused
+    before anything is read (helper `app-page` `no_links`).
+  - Limit defaults and overrides (administrators): `api/app` adds `limitDefaults` (what each
+    limit is while it follows the server default, capped by the plan like the limits) and
+    `limitOverrides`, and `api/app/save` accepts `"default"` for `memoryMb`, `cpuPercent` and
+    `tasks`, which takes that limit back to the server default. Only the limits a domain sets
+    itself are stored: changing one limit no longer freezes the other two at the server's values.
+  - `api/context` adds `fieldLimits`, the smallest and largest value of every number field.
+  - `api/app` and its sub-routes accept `domain=<name>` instead of `site_id`, with the same access
+    checks (an unknown or foreign name answers like an unknown id), and the domain page opens from
+    `/domain?domain=<name>`, for links from runbooks and monitoring alerts.
+  - `api/context` `urls` adds `add` (the wizard); `api/overview` rows add `appRoot` and `appLimit`
+    (the application limit of a free domain's subscription, which disables **Add application** with
+    the reason).
 - Webhook events `deploy_started`, `health_recovered` (first healthy check after a health-watch
   restart or pause), `app_crashed` (systemd restarted the application after it exited, or gave up
   after the start limit, with systemd's `Result` such as `oom-kill`; detected by the metrics timer),
@@ -21,13 +201,13 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
 - Webhook payload formats `teams` (Adaptive Card for Microsoft Teams Workflows), `google_chat` and
   `ntfy`; the `generic` payload adds `schema`, `title`, `severity` and `server`, and every request
   carries `X-Runway-Delivery` (the event id, stable across retries).
-- **Update these packages and retry** on the build and isolation dependency cards: when missing
+- **Update these packages and retry** on the **Build tools** and **Isolation tools** cards of the Server page: when missing
   packages need newer versions of installed system packages (such as `libc6` for `libc6-dev` on a
   server behind on security updates), the failed job lists them with installed and repository
   versions (`code: dependency_upgrade_required`, `upgrades`) and the administrator can approve
   exactly those updates (`approveUpgrades` of `api/build-deps` / `api/isolation-deps`). The APT
   transaction guard still refuses every other change, removals and downgrades.
-- Server-wide webhook for administrators (**Settings > Operations defaults > Server-wide webhook**,
+- Server-wide webhook for administrators (the **Server** page, card **Server-wide webhook**,
   `serverNotifications` in `api/settings`, `POST api/settings/test-notification`, helper command
   `server-notifications`): the selected events of every application, sent as the unprivileged
   `nobody` account with a write-only signing secret.
@@ -37,20 +217,20 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
   applications with a limit; `disk_low` for the server-wide webhook only (less than 10 % or 2 GiB
   free on the filesystem of `/var/www/vhosts`, at most every six hours while low, re-armed above
   15 % and 3 GiB). Domain webhooks and the per-domain template cannot select `disk_low`.
-- **Scheduled tasks** per application (new domain tab, `api/app/schedules`, helper command
+- **Scheduled tasks** per application (the card **Scheduled tasks**, the **Tasks** tab of Advanced mode, `api/app/schedules`, helper command
   `schedules`, internal entry point `_schedule`): up to 10 commands on a systemd calendar
-  expression (presets every 5 minutes, hourly, daily, weekly, or a custom expression checked with
-  `systemd-analyze`, at most once a minute), each a `runway-task-<id>-<n>` timer and oneshot service
-  that runs the command like **Run command** (subscription user, live release or slot, environment,
+  expression (built from a frequency, every N minutes, hourly, daily or weekly at a time, or typed as a
+  custom expression checked with `systemd-analyze`; at most once a minute), each a `runway-task-<id>-<n>` timer and oneshot service
+  that runs the command like **Run a command** (subscription user, live release or slot, environment,
   toolchain `PATH`, isolation) with its own timeout (10–21600 s) and never overlaps itself. Runs
-  are skipped while the application is disabled, suspended or stopped or a deployment runs; the tab
+  are skipped while the application is disabled, suspended or stopped or a deployment runs; the list
   shows the last run, the next run and the last 64 KiB of output (stored secrets redacted), and has
   **Run now**. Customers with the Runway permission can edit them. A failed run is the new webhook
   and audit event `schedule_failed` (`task`, `exit_code`, `timed_out`, `duration_seconds`; webhooks at
   most every ten minutes per domain). App removal, uninstallation and `reapply-all` remove or
   re-sync the units.
-- **Additional processes** per application (new **Additional processes** section of the domain
-  settings, config field `workers`, also for workers): up to 5 long-running commands such as a queue
+- **Additional processes** per application (the card **Additional processes** and its section of the
+  Settings tab, config field `workers`, also for workers): up to 5 long-running commands such as a queue
   worker or a scheduler, each with a name (`[a-z][a-z0-9-]{0,29}`), a command (the rules of the start
   command) and an **Enabled** switch. Every enabled process is a `runway-app-<id>-proc-<name>`
   service with the application's user, environment (plus `RUNWAY_PROCESS`), live execution directory
@@ -59,7 +239,7 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
   Stop, Restart, Recover, Build & restart, trigger files, fetches, rollbacks, saves, disabling,
   suspension, tamper containment, isolation changes, removal and uninstallation); after a
   zero-downtime switch they restart in place. `app-status` and `apps-list` report `processes`, the
-  status card lists them, the application log, resource metrics, Project Load and `app_crashed`
+  processes table of the Overview tab lists them, the application log, resource metrics, Project Load and `app_crashed`
   include them, and Reconcile restarts one that hit the start limit. Recovery backups carry them.
   Applications without processes keep byte-identical units.
 
@@ -72,6 +252,23 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
   counts values identical to en-US outside the English terms of the new `docs/GLOSSARY.md`
   (`--untranslated` lists them); `python build.py --check` fails when the release dates of
   `CHANGELOG.md` and `src/CHANGES.md` differ.
+- Development of the new interface: `scripts/seed-demo.sh` creates demo data in the local test
+  container (three applications in three states, a domain without an application, a deployment
+  history, scheduled tasks, webhooks pointing to `https://localhost`, the customer's permission) after
+  recording the clean state, and `scripts/unseed-demo.sh` restores that state and compares it item by
+  item. `bun run test:ui` opens every page, tab, card and task for both roles, light and dark, at 390
+  and 1440 px, the wizard to its review, the home with 500 domains, the loading and error states and
+  the leave questions, and in Finnish, German, Russian, Arabic and Hebrew at 390, 1024 and 1440 px;
+  it fails on console errors, horizontal overflow, cut labels, controls laid over text, mirrored chart
+  axes, texts left in English (also the library's own) and Latin text that a right-to-left sentence
+  would draw out of order. It selects by `data-rw-*` attributes instead of English text, aborts every
+  request to another host and refuses every write, as `bun run screenshots` does, which captures the
+  new set of screenshots and sets Plesk's own feedback survey aside. `bun run test:a11y` measures the
+  contrast of texts, borders and focus rings in both themes and walks the wizard, a card and the
+  console with the keyboard (also in CI). `python tests/check_locales.py` also fails on a new text left
+  in English, a changed `en-US` value (`--base`), a key no code uses and a path, address or size that
+  Arabic or Hebrew would draw out of order. The lint rules refuse inline styles, physical directions
+  and numbers formatted outside `lib/fmt.js`.
 - Webhook notifications are queued and delivered by a transient `runway-notify-<id>` unit instead of
   inside start/stop requests, deployments and the health watch, so a slow endpoint no longer delays
   them. Network errors, timeouts and HTTP 408/425/429/5xx are retried up to three attempts (5 s and
@@ -81,14 +278,88 @@ The extension catalog shows `src/CHANGES.md`; keep both files in sync when relea
   succeeded", …) and the event details as labelled lines.
 - The last notification attempt shows the event, the HTTP status or error class and the number of
   attempts; the **Test webhook** event has the same shape as real events.
+- Dates and times follow the language of the panel instead of the language of the browser, with
+  Latin digits in every language.
+- Helper `app-apply` makes only the `systemctl` calls that change something (H10 of
+  [docs/UI-REDESIGN.md](docs/UI-REDESIGN.md)): one `systemctl show` after the units are written
+  decides; `daemon-reload` runs only when a unit file changed (unit files are written only when
+  their content differs) or systemd reports an older copy, units are enabled only when they are not,
+  and a trigger watcher is restarted only when its unit file changed or it does not run. A save that
+  takes effect without a restart (`apply: "auto"` of the health check path) dropped from 0.9 s to
+  0.44 s in the test container (the helper's part from 0.68 s to 0.22 s); additional processes are
+  enabled the same way.
 
 ### Fixed
 
-- **Fill from server defaults** in Optional operations did nothing (a `TypeError` on the already
+- Touching `tmp/restart.txt` or `tmp/deploy.txt` was often ignored while the other trigger file did
+  not exist (5 and 6 of 10 touches lost in the test container): one systemd path unit watched both
+  files, and an event on the directory of the missing file made it drop the event of the touched
+  one. Each trigger file has its own watcher now, `runway-deploy-<id>.path` for `tmp/deploy.txt` and
+  the new `runway-deploy-<id>-restart.path` for `tmp/restart.txt`, both starting the deploy unit
+  (20 of 20 touches of each file alone, and 40 of 40 in 20 rounds of both files with deployments
+  and saves in between, were noticed).
+  The upgrade renders, enables and starts them (`reapply-all`); app removal, uninstallation and the
+  sweep of leftover units cover the new unit, and the status reports the trigger watchers as one.
+- Every save restarted the trigger watcher, so five saves within ten seconds made systemd give up on
+  it (`start-limit-hit`) and no trigger file was watched until a later save. A watcher is now
+  restarted only when needed, after its failed state and start counter are reset.
+- `POST api/bulk-control` named a domain of another account in the row that refused it (a
+  customer who sent foreign ids could read their domain names), and answered Plesk's English
+  sentence for an id that does not exist. Both rows now carry the translated "The domain was not
+  found." with the code `not_found` and name the domain `#<id>`.
+- **Fill from server defaults** of the operations settings (since 1.6.0 in the drawers of the operations
+  cards, with a preview) did nothing (a `TypeError` on the already
   converted excluded paths); it now loads the defaults into the form without touching paths or the
   stored signing secret.
 - Slack, Discord and Telegram notifications showed the event details as a Python dictionary
   (`{'deployment': …}`).
+- The help of a domain without an application (the **Help** tab of 1.5.0) opened an empty panel: the tab index was
+  counted over the visible tabs while the UI library also counts the hidden ones.
+- The deployment history (the card **Deployment history** and the **Deployments** tab) showed the kind and the result of a deployment
+  as the helper's English words ("build", "failed") in every language, the start time as a raw ISO
+  timestamp and the duration as "1.46s"; it now titles a deployment like its job (also "Build
+  (application stopped)" and "Restart skipped (application stopped)": the helper records whether the
+  application was stopped) and shows the time and the duration in the panel's language; the value column of a
+  facts list could be pushed out of a narrow screen by a long label
+  (Russian, 390 px), the labels now wrap; in a right-to-left language the time axis under a
+  metric chart ran the wrong way while the chart itself runs left to right (the series names in its
+  tooltip now follow the page's direction), and in the narrow layout of the application list the checkbox of a row covered the domain name.
+- The delete button and the **Hide value** icon of the environment variable editor, the **Start**
+  icon of the bulk actions and the download icon of the logs were invisible (icon names
+  that are not in the panel's sprite); the two editor buttons also have accessible names, and
+  `tests/frontend/icons.test.js` checks every icon name against the sprite.
+- In the narrow layout of the application list every row had a second checkbox that
+  selected all applications.
+- Pages no longer show "Looks like there's nothing here" (the home) or a blank area (the
+  application page, Toolchains, Server) while their data loads, and a failed load is no dead end: they show a
+  skeleton of the page, or the error with **Retry**. When only the request for the user's context
+  fails, the home and the application page say that a part of the page is missing, with **Retry**,
+  instead of silently leaving out the administrator's toolbar and the runtime names.
+- A confirmation dialog sent its request again for every further Enter or Space on the confirm
+  button, or a held key, while the first request was still running (removing an application or a
+  toolchain, rollback and restore, installing an update): the loading state
+  of the button only stopped the mouse. A confirmation is now sent once.
+- Restoring an exported recovery file could fail with "invalid value" when its values held many
+  non-ASCII characters: the panel measured the file with `json_encode`'s `\uXXXX` escapes (six bytes
+  for a two-byte character) against its 512 KiB limit, while the helper limits the export to 480 KiB
+  of UTF-8. The panel now counts UTF-8 bytes too, so every file the export writes can be restored.
+
+### What moved
+
+Where the pages, tabs and buttons of 1.5.0 are in 1.6.0 (the help, **How deployment works**, links
+here):
+
+| Before (1.5.0) | Now (1.6.0) |
+|---|---|
+| Overview | Applications (the Runway home) |
+| Overview, server facts; Toolchains, dependency panels; Settings | Server |
+| Domain, Status tab | The status at the top; Advanced, Overview |
+| Domain, Settings tab and its "Advanced" section | The cards under "Your application" and "Features"; Advanced, Settings |
+| Domain, Project tab | Card "Code and runtime"; tasks "Run a command", "Download a binary", "Create a sample application" |
+| Domain, Optional operations tab | Cards "Deployment history", "Preflight checks", "Releases and rollback", "Notifications", "Backup and recovery"; Advanced, Deployments |
+| Domain, Logs tab | Task "View logs"; Advanced, Logs |
+| Domain, Help tab and Danger zone | "How deployment works"; card "Disable or remove" |
+| "Save and apply" | "Save", "Save and restart" or "Save and deploy", depending on what changed; "Save, restart later" where the change may wait |
 
 ## [1.5.0] - 2026-12-02
 

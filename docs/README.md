@@ -6,7 +6,8 @@
 |---|---|
 | [Project README](../README.md) | Features, installation, configuration, CLI and local development |
 | [Design and contracts](DESIGN.md) | Current architecture, API, helper protocol, runtime adapters and deployments |
-| [Optional operations](OPERATIONS.md) | History, diagnostics, releases/shared storage, notifications, recovery and plan policies |
+| [Optional application operations](OPERATIONS.md) | History, diagnostics, releases/shared storage, notifications, recovery and plan policies |
+| [UI redesign](UI-REDESIGN.md) | The specification of the interface (the guided task flow): the home, the wizard, Simple and Advanced mode, the card and task catalogue, the save model, the design system, the texts and the review record |
 | [Application isolation](../README.md#application-isolation) | All-runtime confinement, writable folders, networking, prerequisites and remaining boundaries |
 | [Helper sources](../helper/README.md) | Source sections, manifest order, standalone generation and validation |
 | [Contributing](../CONTRIBUTING.md) | Tooling, code rules, tests and adding a runtime |

@@ -152,7 +152,8 @@ jobs:
               "```sh\nplesk bin extension --upgrade-url %s\n```\n\n"
               "or download `%s` and run `plesk bin extension --upgrade %s`, or upload it under "
               "*Extensions > My Extensions > Upload Extension*. Installed servers can also update "
-              "from the Runway overview or with `plesk ext runway --update`. Requires Plesk "
+              "from the **Runway** card of Runway's **Server** page or with "
+              "`plesk ext runway --update`. Requires Plesk "
               "Obsidian 18.0.55 or newer on Linux with systemd; see the [README](%s#readme) for the "
               "requirements and the [changelog](%s/blob/develop/CHANGELOG.md) for older versions."
               % (latest, package, package, repo, repo),

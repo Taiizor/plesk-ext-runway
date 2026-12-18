@@ -142,17 +142,23 @@ stale standalone helper. Normal package builds regenerate it, including with `--
 ## Screenshots
 
 The Plesk extension catalog shows `_meta/screenshots/*.png` from the package
-(`src/_meta/screenshots/1.png` domain page, `2.png` toolchains, `3.png` overview, 1024x768); the
-README shows `docs/screenshots/admin-overview.png`, `admin-toolchains.png` and
-`admin-domain.png`, and `docs/screenshots/` holds more views (dark theme, customer, drawers).
+(`src/_meta/screenshots/1.png` the application page in Simple mode, `2.png` the Runway home, `3.png`
+the Add application wizard, 1024x768); the README shows `docs/screenshots/admin-home.png`,
+`admin-app-failed.png`, `admin-wizard-runtime.png` and `admin-app-advanced-settings.png`, and
+`docs/screenshots/` holds the whole set of docs/UI-REDESIGN.md section 12.4 (the dark theme, 390 px,
+the card drawers, the console's tabs, Toolchains, the Server page, the customer).
 `build.py` prints a note when `src/_meta/screenshots/` is empty. To refresh them automatically:
 
-   Run `bun run screenshots` (or `CONTAINER=<name> bun run screenshots` for a container other than
-   `runway-plesk`). It uses headless
-   Chrome through `puppeteer-core` to capture all views in light and dark themes with dynamic
-   viewport height scaling (1440x<dynamic> up to 3000px without inner scroll clipping for documentation,
-   1024x768 for the catalog) with trial-license and cookie banners hidden. It covers all tabs,
-   drawers, settings forms, toolchain runtimes, and customer views.
+   Seed the demo data first (`bash scripts/seed-demo.sh`: a running, a stopped and a failed
+   application and a domain without one for the wizard), then run `bun run screenshots` (or
+   `CONTAINER=<name> bun run screenshots` for a container other than `runway-plesk`; from WSL run
+   `bun.exe scripts/capture-screenshots.ts`, and `SCREENSHOTS_ROOT=<folder>` writes a trial set
+   elsewhere). It drives Chrome through `puppeteer-core`: the documentation set at 1440 px (as high as
+   the page, or 900 px for a drawer), 390 px for the narrow views and 1024x768 for the catalog, in the
+   light and the dark theme, with the trial-license and cookie banners hidden and Plesk's own feedback
+   survey set aside. It aborts requests to other hosts and refuses every write to the API (a value
+   typed for a shot is never saved), and it ends with an exit code of 1 and the names of the shots it
+   could not take. Remove the demo data afterwards with `bash scripts/unseed-demo.sh`.
 
 ## Plesk extension catalog
 

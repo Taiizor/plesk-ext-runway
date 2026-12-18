@@ -129,7 +129,7 @@ Out of scope (by design):
   readiness timeout plus the drain period, each within the application's limits, so the
   application can use twice its memory and CPU limits for that time. Customers can only turn
   the setting on when the administrator allows it, and the administrator caps both timeouts
-  (*Runway > Settings*).
+  (*Runway > Server*, card *Zero-downtime deployments*).
 - Denial of service by a customer within the limits the administrator granted.
 - **Residual window of the socket check**: the socket directory belongs to the subscription's
   system user (the application must create its socket there), so a customer with shell access
@@ -196,8 +196,8 @@ clicking *Update now*.
 - Disable unrelated Plesk interpreters for Runway-only domains and keep application sources
   and secrets outside document roots. Apply disk quotas and database privileges separately.
 - On AlmaLinux/RHEL with SELinux in enforcing mode, nginx/Apache may need policy changes to
-  reach the applications (README, Requirements); the overview shows the SELinux mode.
-- Set default memory, CPU and task limits and build limits under *Runway > Settings*.
+  reach the applications (README, Requirements); the Server page (card *System*) shows the SELinux mode.
+- Set default memory, CPU and task limits and build limits under *Runway > Server* (card *Resource limits*).
 - Grant the **Runway applications management** permission only to plans that need it.
 - Keep Plesk, the OS (systemd 249+) and the installed toolchains up to date; remove toolchain
   versions that are no longer used.

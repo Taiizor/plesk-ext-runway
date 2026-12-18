@@ -1,8 +1,12 @@
 # Optional application operations
 
-Open a configured domain's **Optional operations** panel. History, diagnostics, preflight,
-isolated releases, notifications and recovery backups all start **off**. Save this panel
-separately from application settings; saving does not start, build or restart the application.
+Open the application page of a configured domain. Five cards hold these operations: **Deployment
+history**, **Preflight checks**, **Releases and rollback**, **Notifications** and **Backup and
+recovery** (under **Features** in Simple mode, the last ones behind **Show all features**; in Advanced
+mode their sections of the **Settings** tab, with the history, the releases and the preflight checks
+on the **Deployments** tab). History, diagnostics, preflight, isolated releases, notifications and
+recovery backups all start **off**. Each card saves only its own settings; saving them does not
+start, build or restart the application.
 The server-wide **Enforce Plesk service-plan policies** switch also starts off.
 
 ## Deployment history and audit
@@ -124,7 +128,7 @@ Set a public HTTPS endpoint, choose a **Payload format** and events, and enable 
 | `app_crashed` | The metrics timer (every minute) saw systemd restart the application after it exited (`NRestarts` grew; `detail.state` `restarted`), or give up after the start limit (`failed`); `detail.result` is systemd's `Result`, such as `exit-code`, `signal` or `oom-kill`. The units of enabled additional processes count as part of the application. Stopped, disabled and suspended applications never report it |
 | `app_tampered` | A unix-socket application was stopped because its socket path was tampered with |
 | `recovery_restored` | Recovery settings were imported |
-| `memory_high` | The metrics timer measured the application's memory use (without reclaimable file cache, the figure of the Metrics tab) at 90 % or more of its memory limit in five consecutive samples (one a minute); `detail`: `used_mb`, `limit_mb` (MiB), `percent`. Sent once; it is sent again only after a sample below 80 % |
+| `memory_high` | The metrics timer measured the application's memory use (without reclaimable file cache, the figure of **Resource usage**) at 90 % or more of its memory limit in five consecutive samples (one a minute); `detail`: `used_mb`, `limit_mb` (MiB), `percent`. Sent once; it is sent again only after a sample below 80 % |
 | `cpu_high` | The same for CPU: the measured CPU use at 95 % or more of the CPU limit in five consecutive samples, re-armed below 80 %; `detail`: `cpu_percent`, `limit_percent` (100 = one core) |
 | `schedule_failed` | A [scheduled task](../README.md#scheduled-tasks) ended with an exit code other than 0, timed out or could not be started (`exit_code` -1 for the last two); `detail`: `task` (its name), `exit_code`, `timed_out`, `duration_seconds`. Skipped runs (application disabled, suspended or stopped, deployment running) send nothing |
 | `disk_low` | Server-wide webhook only (see below): free space on the filesystem of the subscriptions is low |
@@ -174,7 +178,7 @@ URL/format/secret values.
 
 ### Server-wide webhook
 
-Administrators can add one more webhook under **Settings > Operations defaults > Server-wide
+Administrators can add one more webhook on the **Server** page of Runway, card **Server-wide
 webhook**. It receives the selected events of every application on the server, next to each
 domain's own webhook, with the same formats, retries and signing (default events:
 `deploy_failed`, `health_paused`, `app_crashed`, `app_tampered`). Only this webhook can select
@@ -219,7 +223,7 @@ pointers are not portable recovery state. Destination toolchains must already be
 
 ## Optional service-plan policies
 
-An administrator enables **Runway > Settings > Enforce Plesk service-plan policies**. Plesk plans
+An administrator enables **Enforce Plesk service-plan policies** (*Runway > Server*, card *Subscriptions*). Plesk plans
 and subscription overrides expose nine runtime permissions and these custom limits:
 
 | Limit | Meaning |
@@ -274,8 +278,11 @@ throttling, crash detection, the server-wide webhook and error isolation without
 removal).
 `tests/php/operations.php` covers plan enforcement, native recovery/backup and the server-wide
 webhook settings using Plesk fixtures.
-`tests/frontend/operations.test.js` covers document-root opt-in, settings conversion, loading
-server defaults into an edited form, delivery records and recovery parsing. CI runs these with the existing suites. Real Plesk backup/restore orchestration and
+`tests/frontend/operations.test.js` covers document-root opt-in, the option keys of each card and
+the changes its save sends, **Fill from server defaults** with its preview and **Undo**, delivery
+records, the deployment history joined with the releases and the rollback offer;
+`tests/frontend/recovery.test.js` covers the checks of a recovery file in the browser (size, shape,
+secrets, what a restore changes). CI runs these with the existing suites. Real Plesk backup/restore orchestration and
 runtime-specific release builds still need integration testing; fixtures do not validate those
 external services.
 
